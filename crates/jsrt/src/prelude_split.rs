@@ -241,6 +241,53 @@ pub fn fix_fp_lazy_prop_source(src: &str) -> Option<String> {
     Some(src.replacen(FP_LAZY_PROP_FAIL_OLD, FP_LAZY_PROP_FAIL_NEW, 1))
 }
 
+/// KYVELIX-W634A: env gate for [`compat_trim`]
+/// (`KYVELIX_JSC_TRIM_COMPAT=0` rolls the JSC prelude back to the untrimmed
+/// source — byte-identical to every build before this wave).
+#[allow(dead_code)]
+pub fn compat_trim_enabled() -> bool {
+    env_enabled("KYVELIX_JSC_TRIM_COMPAT")
+}
+
+/// KYVELIX-W634A: the **self-contained** compatibility-tail trim.
+///
+/// This is the same rewrite [`split_with_strip`] applies to the QuickJS dom
+/// prelude (`__kyEnumPass`'s duplicate global enumeration + `__kyStubGlobals`'
+/// redundant `prototype.constructor` redefinition), with the **table lift
+/// disabled**: the returned source is one standalone script with the
+/// encoding/IDNA/entity tables still inline, so a backend that has no
+/// lazy-table host fn (JSC has no bytecode serializer and never installs
+/// `__kyvelix_load_lazy_tables`) can compile and evaluate it unchanged.
+///
+/// Why this exists: the QuickJS path has run the trimmed prelude since
+/// W385A/W392A, but `JscEngine::compile_prelude` compiled the raw 4.18 MB
+/// source, so every JSC world — and every `<iframe>` realm — paid the
+/// untrimmed compatibility tail (two full `globalThis` enumerations and 617
+/// stub redefinitions). The rewrite is behaviour-neutral by construction and
+/// fail-closed: any missing anchor returns `None` and the caller compiles the
+/// source untouched.
+///
+/// `strip_source = false` on purpose: JSC keeps function source text visible
+/// (`Function.prototype.toString`), so the class-mask **candidate** pass must
+/// run; the strip variant of the rewrite (which deletes it) is QuickJS-only.
+#[allow(dead_code)]
+pub fn compat_trim(source: &str) -> Option<String> {
+    if !compat_trim_enabled() {
+        return None;
+    }
+    let flags = split_flags();
+    let enum_enabled = flags & 2 != 0;
+    let stubs_enabled = flags & 4 != 0;
+    if !enum_enabled && !stubs_enabled {
+        return None;
+    }
+    let mut out = source.to_string();
+    if !trim_compat_tail(&mut out, enum_enabled, stubs_enabled, false) {
+        return None;
+    }
+    Some(out)
+}
+
 /// The result of rewriting one prelude source.
 #[derive(Debug)]
 #[allow(dead_code)]

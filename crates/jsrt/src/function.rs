@@ -89,6 +89,76 @@ static REGISTRY: OnceLock<Mutex<Registry>> = OnceLock::new();
 /// previous registry state are never reused.
 static REGISTRY_GEN: AtomicU64 = AtomicU64::new(1);
 
+/// KYVELIX-W634A: process-wide interned host-fn names.
+///
+/// A page registers ~186 host fns per realm and a page with `<iframe>`s has
+/// one realm per frame, so the same ~186 names were re-allocated for every
+/// realm: `CString::new(name)` on the QuickJS path and `Arc::from(name)` (the
+/// per-realm `host_fns` map key) on the JSC path. The names are page-stable,
+/// so one `Arc<str>` + one `Arc<CString>` per distinct name is enough — the
+/// interner returns cheap clones and the registrations stop allocating.
+///
+/// Bounded: only names that were actually registered are stored, and the map
+/// stops interning past [`NAME_INTERN_MAX`] (a pathological page cannot grow
+/// it without bound). Never a correctness dependency — a miss just allocates.
+const NAME_INTERN_MAX: usize = 4096;
+
+struct InternedName {
+    arc: Arc<str>,
+    cstring: Arc<CString>,
+}
+
+static NAME_INTERN: OnceLock<Mutex<HashMap<Arc<str>, Arc<InternedName>>>> = OnceLock::new();
+
+fn name_intern() -> &'static Mutex<HashMap<Arc<str>, Arc<InternedName>>> {
+    NAME_INTERN.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+/// Intern one host-fn name: returns the shared `(Arc<str>, Arc<CString>)`.
+///
+/// `Arc<str>: Borrow<str>`, so the lookup takes the caller's `&str` without
+/// allocating a key; a poisoned lock or an over-cap map degrades to a fresh
+/// allocation (registration never fails because of the interner). `None` means
+/// the name is not a valid C string — the caller keeps its own error path.
+fn intern_host_fn_name(name: &str) -> Option<(Arc<str>, Arc<CString>)> {
+    if let Ok(guard) = name_intern().lock() {
+        if let Some(hit) = guard.get(name) {
+            return Some((Arc::clone(&hit.arc), Arc::clone(&hit.cstring)));
+        }
+    }
+    let cstring = CString::new(name).ok()?;
+    let entry = Arc::new(InternedName {
+        arc: Arc::from(name),
+        cstring: Arc::new(cstring),
+    });
+    if let Ok(mut guard) = name_intern().lock() {
+        if guard.len() < NAME_INTERN_MAX {
+            guard.insert(Arc::clone(&entry.arc), Arc::clone(&entry));
+        }
+    }
+    Some((Arc::clone(&entry.arc), Arc::clone(&entry.cstring)))
+}
+
+/// Interned `Arc<str>` form (the JSC per-realm `host_fns` map key).
+#[allow(dead_code)]
+pub(crate) fn intern_host_fn_arc(name: &str) -> Arc<str> {
+    match intern_host_fn_name(name) {
+        Some((arc, _)) => arc,
+        None => Arc::from(name),
+    }
+}
+
+/// Interned `Arc<CString>` form (the QuickJS `JS_DefinePropertyValueStr` name).
+///
+/// The error text is byte-identical to the `CString::new(name)` it replaces.
+#[allow(dead_code)]
+pub(crate) fn intern_host_fn_cstring(name: &str) -> Result<Arc<CString>, String> {
+    match intern_host_fn_name(name) {
+        Some((_, cstring)) => Ok(cstring),
+        None => Err("invalid function name".to_string()),
+    }
+}
+
 fn registry() -> &'static Mutex<Registry> {
     REGISTRY.get_or_init(|| {
         Mutex::new(Registry {
@@ -1012,11 +1082,16 @@ impl Context {
             if crate::profile::enabled() {
                 g.names.insert(id, name.to_string());
             }
-            REGISTRY_GEN.fetch_add(1, Ordering::Release);
+            // KYVELIX-W634A: no `REGISTRY_GEN` bump here. Ids are allocated
+            // monotonically and never reused, so a freshly registered id can
+            // never have a stale thread-local cache entry; only
+            // `unregister_host_fns` (which can retire a live id) needs the
+            // invalidation. This drops one atomic RMW on a process-shared
+            // cache line per host fn — ~186 per realm, one realm per iframe.
             id
         };
         let mut data = ffi::js_mkval(ffi::JS_TAG_INT, id);
-        let cname = CString::new(name).map_err(|_| "invalid function name")?;
+        let cname = intern_host_fn_cstring(name)?;
         let func = unsafe {
             ffi::JS_NewCFunctionData(self.raw(), host_trampoline, length, 0, 1, &mut data)
         };
