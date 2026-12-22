@@ -613,9 +613,11 @@ impl JsEngine for JscEngine {
         if !jsc_prelude_cache_enabled() {
             // Fallback to direct eval. KYVELIX-W432A: apply the fp-prelude
             // lazy-property failure fix before evaluating (no-op for the dom
-            // prelude / any non-fp source).
-            let fixed = crate::prelude_split::fix_fp_lazy_prop_source(source);
-            let source = fixed.as_deref().unwrap_or(source);
+            // prelude / any non-fp source). KYVELIX-W634A: the same funnel now
+            // also carries the dom-prelude compat trim, so the cache-off path
+            // evaluates exactly the source the cache-on path compiles.
+            let (_, effective) = resolve_prelude_source(source);
+            let source = effective.as_deref().unwrap_or(source);
             return ctx.eval_and_run_jobs(source, "prelude")
                 .map(|_| InstallMode::Direct)
                 .map_err(|e| e.to_string());
@@ -2838,7 +2840,10 @@ impl JsContextHandle for JscContext {
         >,
     ) -> Result<(), String> {
         let entry = Arc::new(HostFnEntry::Json(Arc::from(f)));
-        let key: Arc<str> = Arc::from(name);
+        // KYVELIX-W634A: the per-realm `host_fns` map key is interned — a page
+        // registers the same ~186 names in every realm, so the `Arc<str>` is
+        // shared instead of re-allocated per realm.
+        let key: Arc<str> = crate::function::intern_host_fn_arc(name);
         self.shared
             .host_fns
             .lock()
@@ -2859,7 +2864,8 @@ impl JsContextHandle for JscContext {
         >,
     ) -> Result<(), String> {
         let entry = Arc::new(HostFnEntry::Live(Arc::from(f)));
-        let key: Arc<str> = Arc::from(name);
+        // KYVELIX-W634A: interned per-realm map key (see `register_fn`).
+        let key: Arc<str> = crate::function::intern_host_fn_arc(name);
         self.shared
             .host_fns
             .lock()
@@ -3846,7 +3852,8 @@ fn parse_disk_blob(raw: &[u8], key: &PreludeKey) -> Option<JscPreludeBytecode> {
     Some(JscPreludeBytecode::from_bytes(*key, bytes, filename, String::new()))
 }
 
-/// KYVELIX-W454A: per-source memo for the prelude key + fp-prelude fix.
+/// KYVELIX-W454A: per-source memo for the prelude key + the *effective*
+/// source (fp-prelude fix, and since W634A the dom-prelude compat trim).
 ///
 /// Every world calls `compile_prelude` for the same dom/fp/console sources.
 /// Recomputing `PreludeKey::of` (SipHash over the 4.1 MB dom prelude) and
@@ -3854,13 +3861,23 @@ fn parse_disk_blob(raw: &[u8], key: &PreludeKey) -> Option<JscPreludeBytecode> {
 /// fp prelude) on every world cost ~1.6 ms + 206 KB of churn per world. The
 /// memo keys on (pointer, length, sampled head/mid/tail bytes) so a recycled
 /// allocation with different content misses; identical content hits.
+///
+/// KYVELIX-W634A: `effective` now also carries the W634A compatibility-tail
+/// trim of the dom prelude (`prelude_split::compat_trim`), so the one-time
+/// 4.18 MB rewrite is paid once per process and every realm reuses the same
+/// `Arc<str>` — no per-realm rewrite, no per-realm copy.
 struct SourceMemo {
     ptr: usize,
     len: usize,
     sample: u64,
     key: PreludeKey,
-    fixed: Option<Arc<str>>,
+    effective: Option<Arc<str>>,
 }
+
+/// KYVELIX-W634A: only the dom prelude (4.18 MB) is large enough to pay the
+/// compatibility-tail rewrite. The fp prelude (206 KB) keeps the existing
+/// fp-only fix so its lazy-install semantics stay exactly as they are on JSC.
+const JSC_COMPAT_TRIM_MIN_LEN: usize = 1_000_000;
 
 static SOURCE_MEMO: LazyLock<Mutex<Vec<SourceMemo>>> = LazyLock::new(|| Mutex::new(Vec::new()));
 
@@ -3892,12 +3909,28 @@ fn resolve_prelude_source(source: &str) -> (PreludeKey, Option<Arc<str>>) {
             .iter()
             .find(|e| e.ptr == ptr && e.len == len && e.sample == sample)
         {
-            return (e.key, e.fixed.clone());
+            return (e.key, e.effective.clone());
         }
     }
-    let fixed = crate::prelude_split::fix_fp_lazy_prop_source(source).map(Arc::<str>::from);
-    let effective = fixed.as_deref().unwrap_or(source);
-    let key = PreludeKey::of(effective);
+    // KYVELIX-W432A: the fp prelude's lazy-property failure fix (a correctness
+    // fix; a no-op for the dom prelude and any non-fp source).
+    // KYVELIX-W634A: the dom prelude additionally takes the self-contained
+    // compatibility-tail trim — the same behaviour-neutral rewrite the QuickJS
+    // path has run since W385A/W392A, which this backend never applied, so
+    // every JSC world and every `<iframe>` realm executed the untrimmed tail
+    // (two full `globalThis` enumerations + 617 stub redefinitions).
+    // Fail-closed: `compat_trim` returns `None` on any anchor mismatch.
+    let effective = crate::prelude_split::fix_fp_lazy_prop_source(source)
+        .map(Arc::<str>::from)
+        .or_else(|| {
+            if len >= JSC_COMPAT_TRIM_MIN_LEN {
+                crate::prelude_split::compat_trim(source).map(Arc::<str>::from)
+            } else {
+                None
+            }
+        });
+    let effective_src = effective.as_deref().unwrap_or(source);
+    let key = PreludeKey::of(effective_src);
     if let Ok(mut guard) = SOURCE_MEMO.lock() {
         if guard.len() >= 16 {
             guard.remove(0);
@@ -3907,10 +3940,10 @@ fn resolve_prelude_source(source: &str) -> (PreludeKey, Option<Arc<str>>) {
             len,
             sample,
             key,
-            fixed: fixed.clone(),
+            effective: effective.clone(),
         });
     }
-    (key, fixed)
+    (key, effective)
 }
 
 /// KYVELIX-W541A: bounded in-memory JSC prelude cache (same entry/byte caps
@@ -3971,12 +4004,16 @@ impl JscPreludeCache {
 
     /// Look up compiled prelude for `source` without compiling.
     pub fn lookup(&self, source: &str) -> Option<Arc<JscPreludeBytecode>> {
-        // KYVELIX-W432A: JSC does not run the QuickJS split/trim pass, so the
+        // KYVELIX-W432A: JSC does not run the QuickJS table-lift pass, so the
         // fp-prelude lazy-property failure fix is applied here (fail-closed:
         // only the exact fp anchor is rewritten; every other source is used
         // verbatim). Key and compiled script both see the fixed source.
-        // KYVELIX-W454A: key + fix are memoized per source (see SOURCE_MEMO).
-        let (key, _fixed) = resolve_prelude_source(source);
+        // KYVELIX-W634A: the dom prelude additionally takes the
+        // compatibility-tail trim (`prelude_split::compat_trim`), so the key
+        // and the compiled script see the trimmed source.
+        // KYVELIX-W454A: key + effective source are memoized per source (see
+        // SOURCE_MEMO).
+        let (key, _effective) = resolve_prelude_source(source);
         if let Some(hit) = self.mem_lookup(&key) {
             self.bump(|s| s.memory_hits += 1);
             return Some(hit);
@@ -4014,10 +4051,13 @@ impl JscPreludeCache {
     ) -> Result<Arc<JscPreludeBytecode>, String> {
         // KYVELIX-W432A: same fp-prelude failure-branch fix as `lookup`; the
         // compiled script must see the fixed source, not the raw one.
-        // KYVELIX-W454A: resolve key + fixed source once (memoized) instead
-        // of hashing the 4.1 MB dom prelude twice per world.
-        let (key, fixed) = resolve_prelude_source(source);
-        let source = fixed.as_deref().unwrap_or(source);
+        // KYVELIX-W634A: and the dom prelude's compatibility-tail trim — the
+        // compiled JSScript is what every realm evaluates, so it must be the
+        // trimmed text.
+        // KYVELIX-W454A: resolve key + effective source once (memoized)
+        // instead of hashing the 4.1 MB dom prelude twice per world.
+        let (key, effective) = resolve_prelude_source(source);
+        let source = effective.as_deref().unwrap_or(source);
         if let Some(hit) = self.mem_lookup(&key) {
             if hit.is_executable() {
                 self.bump(|s| s.memory_hits += 1);
@@ -4156,8 +4196,11 @@ pub fn jsc_install_prelude(
     if !wrapper.0.is_executable() {
         // KYVELIX-W432A: the source fallback must evaluate the same fixed
         // fp-prelude source the compile path used (see JscPreludeCache).
-        let fixed = crate::prelude_split::fix_fp_lazy_prop_source(source);
-        let source = fixed.as_deref().unwrap_or(source);
+        // KYVELIX-W634A: the effective source also carries the dom-prelude
+        // compat trim, and `resolve_prelude_source` memoizes it — so this
+        // fallback can never install a different prelude than the cache path.
+        let (_, effective) = resolve_prelude_source(source);
+        let source = effective.as_deref().unwrap_or(source);
         let fallback = JscPreludeBytecode::from_source(
             wrapper.0.key,
             source.to_string(),
@@ -4167,8 +4210,8 @@ pub fn jsc_install_prelude(
     }
     // KYVELIX-W477A: the cache entry retains no source; pass the (fixed)
     // source so a group that has no compiled script yet can parse it.
-    let (_, fixed) = resolve_prelude_source(source);
-    let src = fixed.as_deref().unwrap_or(source);
+    let (_, effective) = resolve_prelude_source(source);
+    let src = effective.as_deref().unwrap_or(source);
     wrapper.0.install_with_source(jsc_ctx, src)
 }
 
