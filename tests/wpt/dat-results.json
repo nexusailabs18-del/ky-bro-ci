@@ -1,0 +1,1722 @@
+[
+  {
+    "test": "adoption01.dat::0",
+    "file": "adoption01.dat",
+    "index": 0,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <html>\n|   <head>\n|   <body>\n|     <a>\n|     <p>\n|       <a>",
+    "actual": "#document\n| <html>\n|   <head>\n|   <body>\n|     <a>\n|     <p>\n|       <a>"
+  },
+  {
+    "test": "adoption01.dat::1",
+    "file": "adoption01.dat",
+    "index": 1,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <html>\n|   <head>\n|   <body>\n|     <a>\n|       \"1\"\n|     <p>\n|       <a>\n|         \"2\"\n|       \"3\"",
+    "actual": "#document\n| <html>\n|   <head>\n|   <body>\n|     <a>\n|       \"1\"\n|     <p>\n|       <a>\n|         \"2\"\n|       \"3\""
+  },
+  {
+    "test": "adoption01.dat::2",
+    "file": "adoption01.dat",
+    "index": 2,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <html>\n|   <head>\n|   <body>\n|     <a>\n|       \"1\"\n|     <button>\n|       <a>\n|         \"2\"\n|       \"3\"",
+    "actual": "#document\n| <html>\n|   <head>\n|   <body>\n|     <a>\n|       \"1\"\n|     <button>\n|       <a>\n|         \"2\"\n|       \"3\""
+  },
+  {
+    "test": "adoption02.dat::0",
+    "file": "adoption02.dat",
+    "index": 0,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <html>\n|   <head>\n|   <body>\n|     <b>\n|       \"1\"\n|       <i>\n|         \"2\"\n|     <i>\n|       <p>\n|         <b>\n|           \"3\"\n|         \"4\"",
+    "actual": "#document\n| <html>\n|   <head>\n|   <body>\n|     <b>\n|       \"1\"\n|       <i>\n|         \"2\"\n|     <i>\n|       <p>\n|         <b>\n|           \"3\"\n|         \"4\""
+  },
+  {
+    "test": "adoption02.dat::1",
+    "file": "adoption02.dat",
+    "index": 1,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <html>\n|   <head>\n|   <body>\n|     <a>\n|     <div>\n|       <a>\n|         <style>\n|       <address>\n|         <a>\n|         <a>",
+    "actual": "#document\n| <html>\n|   <head>\n|   <body>\n|     <a>\n|     <div>\n|       <a>\n|         <style>\n|       <address>\n|         <a>\n|         <a>"
+  },
+  {
+    "test": "adoption02.dat::2",
+    "file": "adoption02.dat",
+    "index": 2,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <html>\n|   <head>\n|   <body>\n|     <nobr>\n|       <marquee>\n|       <table>\n|     <nobr>",
+    "actual": "#document\n| <html>\n|   <head>\n|   <body>\n|     <nobr>\n|       <marquee>\n|       <table>\n|     <nobr>"
+  },
+  {
+    "test": "blocks.dat::0",
+    "file": "blocks.dat",
+    "index": 0,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <!DOCTYPE html>\n| <html>\n|   <head>\n|   <body>\n|     <p>\n|       \"foo\"\n|     <address>\n|       \"bar\"\n|       <p>\n|         \"baz\"",
+    "actual": "#document\n| <!DOCTYPE html>\n| <html>\n|   <head>\n|   <body>\n|     <p>\n|       \"foo\"\n|     <address>\n|       \"bar\"\n|       <p>\n|         \"baz\""
+  },
+  {
+    "test": "blocks.dat::1",
+    "file": "blocks.dat",
+    "index": 1,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <!DOCTYPE html>\n| <html>\n|   <head>\n|   <body>\n|     <address>\n|       <p>\n|         \"foo\"\n|     \"bar\"",
+    "actual": "#document\n| <!DOCTYPE html>\n| <html>\n|   <head>\n|   <body>\n|     <address>\n|       <p>\n|         \"foo\"\n|     \"bar\""
+  },
+  {
+    "test": "blocks.dat::2",
+    "file": "blocks.dat",
+    "index": 2,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <!DOCTYPE html>\n| <html>\n|   <head>\n|   <body>\n|     <p>\n|       \"foo\"\n|     <article>\n|       \"bar\"\n|       <p>\n|         \"baz\"",
+    "actual": "#document\n| <!DOCTYPE html>\n| <html>\n|   <head>\n|   <body>\n|     <p>\n|       \"foo\"\n|     <article>\n|       \"bar\"\n|       <p>\n|         \"baz\""
+  },
+  {
+    "test": "comments01.dat::0",
+    "file": "comments01.dat",
+    "index": 0,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <html>\n|   <head>\n|   <body>\n|     \"FOO\"\n|     <!--  BAR  -->\n|     \"BAZ\"",
+    "actual": "#document\n| <html>\n|   <head>\n|   <body>\n|     \"FOO\"\n|     <!--  BAR  -->\n|     \"BAZ\""
+  },
+  {
+    "test": "comments01.dat::1",
+    "file": "comments01.dat",
+    "index": 1,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <html>\n|   <head>\n|   <body>\n|     \"FOO\"\n|     <!--  BAR  -->\n|     \"BAZ\"",
+    "actual": "#document\n| <html>\n|   <head>\n|   <body>\n|     \"FOO\"\n|     <!--  BAR  -->\n|     \"BAZ\""
+  },
+  {
+    "test": "comments01.dat::2",
+    "file": "comments01.dat",
+    "index": 2,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <html>\n|   <head>\n|   <body>\n|     \"FOO\"\n|     <!--  BAR --! >BAZ -->",
+    "actual": "#document\n| <html>\n|   <head>\n|   <body>\n|     \"FOO\"\n|     <!--  BAR --! >BAZ -->"
+  },
+  {
+    "test": "doctype01.dat::0",
+    "file": "doctype01.dat",
+    "index": 0,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <!DOCTYPE html>\n| <html>\n|   <head>\n|   <body>\n|     \"Hello\"",
+    "actual": "#document\n| <!DOCTYPE html>\n| <html>\n|   <head>\n|   <body>\n|     \"Hello\""
+  },
+  {
+    "test": "doctype01.dat::1",
+    "file": "doctype01.dat",
+    "index": 1,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <!DOCTYPE html>\n| <html>\n|   <head>\n|   <body>\n|     \"Hello\"",
+    "actual": "#document\n| <!DOCTYPE html>\n| <html>\n|   <head>\n|   <body>\n|     \"Hello\""
+  },
+  {
+    "test": "doctype01.dat::2",
+    "file": "doctype01.dat",
+    "index": 2,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <!DOCTYPE html>\n| <html>\n|   <head>\n|   <body>\n|     \"Hello\"",
+    "actual": "#document\n| <!DOCTYPE html>\n| <html>\n|   <head>\n|   <body>\n|     \"Hello\""
+  },
+  {
+    "test": "domjs-unsafe.dat::0",
+    "file": "domjs-unsafe.dat",
+    "index": 0,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <html>\n|   <head>\n|   <body>\n|     <svg svg>\n|       \"foo\nbar\"",
+    "actual": "#document\n| <html>\n|   <head>\n|   <body>\n|     <svg svg>\n|       \"foo\nbar\""
+  },
+  {
+    "test": "domjs-unsafe.dat::1",
+    "file": "domjs-unsafe.dat",
+    "index": 1,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <html>\n|   <head>\n|   <body>\n|     <svg svg>\n|       \"foo\nbar\"",
+    "actual": "#document\n| <html>\n|   <head>\n|   <body>\n|     <svg svg>\n|       \"foo\nbar\""
+  },
+  {
+    "test": "domjs-unsafe.dat::2",
+    "file": "domjs-unsafe.dat",
+    "index": 2,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <html>\n|   <head>\n|   <body>\n|     <svg svg>\n|       \"foo\nbar\"",
+    "actual": "#document\n| <html>\n|   <head>\n|   <body>\n|     <svg svg>\n|       \"foo\nbar\""
+  },
+  {
+    "test": "entities01.dat::0",
+    "file": "entities01.dat",
+    "index": 0,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <html>\n|   <head>\n|   <body>\n|     \"FOO>BAR\"",
+    "actual": "#document\n| <html>\n|   <head>\n|   <body>\n|     \"FOO>BAR\""
+  },
+  {
+    "test": "entities01.dat::1",
+    "file": "entities01.dat",
+    "index": 1,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <html>\n|   <head>\n|   <body>\n|     \"FOO>BAR\"",
+    "actual": "#document\n| <html>\n|   <head>\n|   <body>\n|     \"FOO>BAR\""
+  },
+  {
+    "test": "entities01.dat::2",
+    "file": "entities01.dat",
+    "index": 2,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <html>\n|   <head>\n|   <body>\n|     \"FOO> BAR\"",
+    "actual": "#document\n| <html>\n|   <head>\n|   <body>\n|     \"FOO> BAR\""
+  },
+  {
+    "test": "entities02.dat::0",
+    "file": "entities02.dat",
+    "index": 0,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <html>\n|   <head>\n|   <body>\n|     <div>\n|       bar=\"ZZ>YY\"",
+    "actual": "#document\n| <html>\n|   <head>\n|   <body>\n|     <div>\n|       bar=\"ZZ>YY\""
+  },
+  {
+    "test": "entities02.dat::1",
+    "file": "entities02.dat",
+    "index": 1,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <html>\n|   <head>\n|   <body>\n|     <div>\n|       bar=\"ZZ&\"",
+    "actual": "#document\n| <html>\n|   <head>\n|   <body>\n|     <div>\n|       bar=\"ZZ&\""
+  },
+  {
+    "test": "entities02.dat::2",
+    "file": "entities02.dat",
+    "index": 2,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <html>\n|   <head>\n|   <body>\n|     <div>\n|       bar=\"ZZ&\"",
+    "actual": "#document\n| <html>\n|   <head>\n|   <body>\n|     <div>\n|       bar=\"ZZ&\""
+  },
+  {
+    "test": "foreign-fragment.dat::0",
+    "file": "foreign-fragment.dat",
+    "index": 0,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <nobr>\n|   \"X\"",
+    "actual": "#document\n| <nobr>\n|   \"X\""
+  },
+  {
+    "test": "foreign-fragment.dat::1",
+    "file": "foreign-fragment.dat",
+    "index": 1,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <font>\n|   color=\"\"\n| \"X\"",
+    "actual": "#document\n| <font>\n|   color=\"\"\n| \"X\""
+  },
+  {
+    "test": "foreign-fragment.dat::2",
+    "file": "foreign-fragment.dat",
+    "index": 2,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <svg font>\n| \"X\"",
+    "actual": "#document\n| <svg font>\n| \"X\""
+  },
+  {
+    "test": "html5test-com.dat::0",
+    "file": "html5test-com.dat",
+    "index": 0,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <html>\n|   <head>\n|   <body>\n|     <div<div>",
+    "actual": "#document\n| <html>\n|   <head>\n|   <body>\n|     <div<div>"
+  },
+  {
+    "test": "html5test-com.dat::1",
+    "file": "html5test-com.dat",
+    "index": 1,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <html>\n|   <head>\n|   <body>\n|     <div>\n|       foo<bar=\"\"",
+    "actual": "#document\n| <html>\n|   <head>\n|   <body>\n|     <div>\n|       foo<bar=\"\""
+  },
+  {
+    "test": "html5test-com.dat::2",
+    "file": "html5test-com.dat",
+    "index": 2,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <html>\n|   <head>\n|   <body>\n|     <div>\n|       foo=\"`bar`\"",
+    "actual": "#document\n| <html>\n|   <head>\n|   <body>\n|     <div>\n|       foo=\"`bar`\""
+  },
+  {
+    "test": "inbody01.dat::0",
+    "file": "inbody01.dat",
+    "index": 0,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <html>\n|   <head>\n|   <body>\n|     <button>\n|       \"1\"",
+    "actual": "#document\n| <html>\n|   <head>\n|   <body>\n|     <button>\n|       \"1\""
+  },
+  {
+    "test": "inbody01.dat::1",
+    "file": "inbody01.dat",
+    "index": 1,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <html>\n|   <head>\n|   <body>\n|     <foo>\n|       \"1\"\n|       <p>\n|         \"2\"",
+    "actual": "#document\n| <html>\n|   <head>\n|   <body>\n|     <foo>\n|       \"1\"\n|       <p>\n|         \"2\""
+  },
+  {
+    "test": "inbody01.dat::2",
+    "file": "inbody01.dat",
+    "index": 2,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <html>\n|   <head>\n|   <body>\n|     <dd>\n|       \"1\"",
+    "actual": "#document\n| <html>\n|   <head>\n|   <body>\n|     <dd>\n|       \"1\""
+  },
+  {
+    "test": "isindex.dat::0",
+    "file": "isindex.dat",
+    "index": 0,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <html>\n|   <head>\n|   <body>\n|     <isindex>",
+    "actual": "#document\n| <html>\n|   <head>\n|   <body>\n|     <isindex>"
+  },
+  {
+    "test": "isindex.dat::1",
+    "file": "isindex.dat",
+    "index": 1,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <html>\n|   <head>\n|   <body>\n|     <isindex>\n|       action=\"B\"\n|       foo=\"D\"\n|       name=\"A\"\n|       prompt=\"C\"",
+    "actual": "#document\n| <html>\n|   <head>\n|   <body>\n|     <isindex>\n|       action=\"B\"\n|       foo=\"D\"\n|       name=\"A\"\n|       prompt=\"C\""
+  },
+  {
+    "test": "isindex.dat::2",
+    "file": "isindex.dat",
+    "index": 2,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <html>\n|   <head>\n|   <body>\n|     <form>\n|       <isindex>",
+    "actual": "#document\n| <html>\n|   <head>\n|   <body>\n|     <form>\n|       <isindex>"
+  },
+  {
+    "test": "main-element.dat::0",
+    "file": "main-element.dat",
+    "index": 0,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <!DOCTYPE html>\n| <html>\n|   <head>\n|   <body>\n|     <p>\n|       \"foo\"\n|     <main>\n|       \"bar\"\n|       <p>\n|         \"baz\"",
+    "actual": "#document\n| <!DOCTYPE html>\n| <html>\n|   <head>\n|   <body>\n|     <p>\n|       \"foo\"\n|     <main>\n|       \"bar\"\n|       <p>\n|         \"baz\""
+  },
+  {
+    "test": "main-element.dat::1",
+    "file": "main-element.dat",
+    "index": 1,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <!DOCTYPE html>\n| <html>\n|   <head>\n|   <body>\n|     <main>\n|       <p>\n|         \"foo\"\n|     \"bar\"",
+    "actual": "#document\n| <!DOCTYPE html>\n| <html>\n|   <head>\n|   <body>\n|     <main>\n|       <p>\n|         \"foo\"\n|     \"bar\""
+  },
+  {
+    "test": "main-element.dat::2",
+    "file": "main-element.dat",
+    "index": 2,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <!DOCTYPE html>\n| <html>\n|   <head>\n|   <body>\n|     \"xxx\"\n|     <svg svg>\n|       <svg x>\n|         <svg g>\n|           <svg a>\n|             <svg main>\n|     <b>",
+    "actual": "#document\n| <!DOCTYPE html>\n| <html>\n|   <head>\n|   <body>\n|     \"xxx\"\n|     <svg svg>\n|       <svg x>\n|         <svg g>\n|           <svg a>\n|             <svg main>\n|     <b>"
+  },
+  {
+    "test": "math.dat::0",
+    "file": "math.dat",
+    "index": 0,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <math math>\n|   <math tr>\n|     <math td>\n|       <math mo>",
+    "actual": "#document\n| <math math>\n|   <math tr>\n|     <math td>\n|       <math mo>"
+  },
+  {
+    "test": "math.dat::1",
+    "file": "math.dat",
+    "index": 1,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <math math>\n|   <math tr>\n|     <math td>\n|       <math mo>",
+    "actual": "#document\n| <math math>\n|   <math tr>\n|     <math td>\n|       <math mo>"
+  },
+  {
+    "test": "math.dat::2",
+    "file": "math.dat",
+    "index": 2,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <math math>\n|   <math thead>\n|     <math mo>",
+    "actual": "#document\n| <math math>\n|   <math thead>\n|     <math mo>"
+  },
+  {
+    "test": "menuitem-element.dat::0",
+    "file": "menuitem-element.dat",
+    "index": 0,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <html>\n|   <head>\n|   <body>\n|     <menuitem>",
+    "actual": "#document\n| <html>\n|   <head>\n|   <body>\n|     <menuitem>"
+  },
+  {
+    "test": "menuitem-element.dat::1",
+    "file": "menuitem-element.dat",
+    "index": 1,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <html>\n|   <head>\n|   <body>",
+    "actual": "#document\n| <html>\n|   <head>\n|   <body>"
+  },
+  {
+    "test": "menuitem-element.dat::2",
+    "file": "menuitem-element.dat",
+    "index": 2,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <!DOCTYPE html>\n| <html>\n|   <head>\n|   <body>\n|     <menuitem>\n|       \"A\"",
+    "actual": "#document\n| <!DOCTYPE html>\n| <html>\n|   <head>\n|   <body>\n|     <menuitem>\n|       \"A\""
+  },
+  {
+    "test": "namespace-sensitivity.dat::0",
+    "file": "namespace-sensitivity.dat",
+    "index": 0,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <html>\n|   <head>\n|   <body>\n|     \"Foo\"\n|     <table>\n|       <tbody>\n|         <tr>\n|           <td>\n|             <svg svg>\n|               <svg td>\n|                 <svg foreignObject>\n|                   <span>",
+    "actual": "#document\n| <html>\n|   <head>\n|   <body>\n|     \"Foo\"\n|     <table>\n|       <tbody>\n|         <tr>\n|           <td>\n|             <svg svg>\n|               <svg td>\n|                 <svg foreignObject>\n|                   <span>"
+  },
+  {
+    "test": "pending-spec-changes-plain-text-unsafe.dat::0",
+    "file": "pending-spec-changes-plain-text-unsafe.dat",
+    "index": 0,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <html>\n|   <head>\n|   <body>\n|     \"fillertext\"\n|     <table>",
+    "actual": "#document\n| <html>\n|   <head>\n|   <body>\n|     \"fillertext\"\n|     <table>"
+  },
+  {
+    "test": "pending-spec-changes.dat::0",
+    "file": "pending-spec-changes.dat",
+    "index": 0,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <html>\n|   <head>\n|   <frameset>",
+    "actual": "#document\n| <html>\n|   <head>\n|   <frameset>"
+  },
+  {
+    "test": "pending-spec-changes.dat::1",
+    "file": "pending-spec-changes.dat",
+    "index": 1,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <!DOCTYPE html>\n| <html>\n|   <head>\n|   <body>\n|     <table>\n|       <caption>\n|         <svg svg>\n|           \"foo\"\n|     \"bar\"",
+    "actual": "#document\n| <!DOCTYPE html>\n| <html>\n|   <head>\n|   <body>\n|     <table>\n|       <caption>\n|         <svg svg>\n|           \"foo\"\n|     \"bar\""
+  },
+  {
+    "test": "pending-spec-changes.dat::2",
+    "file": "pending-spec-changes.dat",
+    "index": 2,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <html>\n|   <head>\n|   <body>\n|     <table>\n|       <tbody>\n|         <tr>\n|           <td>\n|             <svg svg>\n|               <svg desc>\n|           <td>\n|             <circle>",
+    "actual": "#document\n| <html>\n|   <head>\n|   <body>\n|     <table>\n|       <tbody>\n|         <tr>\n|           <td>\n|             <svg svg>\n|               <svg desc>\n|           <td>\n|             <circle>"
+  },
+  {
+    "test": "plain-text-unsafe.dat::0",
+    "file": "plain-text-unsafe.dat",
+    "index": 0,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <html>\n|   <head>\n|   <body>\n|     \"FOO\rZOO\"",
+    "actual": "#document\n| <html>\n|   <head>\n|   <body>\n|     \"FOO\rZOO\""
+  },
+  {
+    "test": "plain-text-unsafe.dat::1",
+    "file": "plain-text-unsafe.dat",
+    "index": 1,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <html>\n|   <head>\n|   <frameset>",
+    "actual": "#document\n| <html>\n|   <head>\n|   <frameset>"
+  },
+  {
+    "test": "plain-text-unsafe.dat::2",
+    "file": "plain-text-unsafe.dat",
+    "index": 2,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <html>\n|   <head>\n|   <frameset>",
+    "actual": "#document\n| <html>\n|   <head>\n|   <frameset>"
+  },
+  {
+    "test": "processing-instructions.dat::0",
+    "file": "processing-instructions.dat",
+    "index": 0,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <html>\n|   <head>\n|   <body>\n|     <?something ?>",
+    "actual": "#document\n| <html>\n|   <head>\n|   <body>\n|     <?something ?>"
+  },
+  {
+    "test": "processing-instructions.dat::1",
+    "file": "processing-instructions.dat",
+    "index": 1,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <html>\n|   <head>\n|   <body>\n|     <?something ?>\n|     <span>",
+    "actual": "#document\n| <html>\n|   <head>\n|   <body>\n|     <?something ?>\n|     <span>"
+  },
+  {
+    "test": "processing-instructions.dat::2",
+    "file": "processing-instructions.dat",
+    "index": 2,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <html>\n|   <head>\n|   <body>\n|     <?something good?>",
+    "actual": "#document\n| <html>\n|   <head>\n|   <body>\n|     <?something good?>"
+  },
+  {
+    "test": "quirks01.dat::0",
+    "file": "quirks01.dat",
+    "index": 0,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <!DOCTYPE html \"-//W3C//DTD XHTML 1.0 Frameset//EN\" \"http://www.w3.org/TR/xhtml1/DTD/xhtml1-frameset.dtd\">\n| <html>\n|   <head>\n|   <body>\n|     <p>\n|     <table>",
+    "actual": "#document\n| <!DOCTYPE html \"-//W3C//DTD XHTML 1.0 Frameset//EN\" \"http://www.w3.org/TR/xhtml1/DTD/xhtml1-frameset.dtd\">\n| <html>\n|   <head>\n|   <body>\n|     <p>\n|     <table>"
+  },
+  {
+    "test": "quirks01.dat::1",
+    "file": "quirks01.dat",
+    "index": 1,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <!DOCTYPE html \"\" \"http://www.ibm.com/data/dtd/v11/ibmxhtml1-transitional.dtd\">\n| <html>\n|   <head>\n|   <body>\n|     <p>\n|       <table>",
+    "actual": "#document\n| <!DOCTYPE html \"\" \"http://www.ibm.com/data/dtd/v11/ibmxhtml1-transitional.dtd\">\n| <html>\n|   <head>\n|   <body>\n|     <p>\n|       <table>"
+  },
+  {
+    "test": "quirks01.dat::2",
+    "file": "quirks01.dat",
+    "index": 2,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <!DOCTYPE html \"html\" \"\">\n| <html>\n|   <head>\n|   <body>\n|     <p>\n|       <table>",
+    "actual": "#document\n| <!DOCTYPE html \"html\" \"\">\n| <html>\n|   <head>\n|   <body>\n|     <p>\n|       <table>"
+  },
+  {
+    "test": "ruby.dat::0",
+    "file": "ruby.dat",
+    "index": 0,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <html>\n|   <head>\n|   <body>\n|     <ruby>\n|       \"a\"\n|       <rb>\n|         \"b\"\n|       <rb>",
+    "actual": "#document\n| <html>\n|   <head>\n|   <body>\n|     <ruby>\n|       \"a\"\n|       <rb>\n|         \"b\"\n|       <rb>"
+  },
+  {
+    "test": "ruby.dat::1",
+    "file": "ruby.dat",
+    "index": 1,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <html>\n|   <head>\n|   <body>\n|     <ruby>\n|       \"a\"\n|       <rb>\n|         \"b\"\n|       <rt>",
+    "actual": "#document\n| <html>\n|   <head>\n|   <body>\n|     <ruby>\n|       \"a\"\n|       <rb>\n|         \"b\"\n|       <rt>"
+  },
+  {
+    "test": "ruby.dat::2",
+    "file": "ruby.dat",
+    "index": 2,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <html>\n|   <head>\n|   <body>\n|     <ruby>\n|       \"a\"\n|       <rb>\n|         \"b\"\n|       <rtc>",
+    "actual": "#document\n| <html>\n|   <head>\n|   <body>\n|     <ruby>\n|       \"a\"\n|       <rb>\n|         \"b\"\n|       <rtc>"
+  },
+  {
+    "test": "scriptdata01.dat::0",
+    "file": "scriptdata01.dat",
+    "index": 0,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <html>\n|   <head>\n|   <body>\n|     \"FOO\"\n|     <script>\n|       \"'Hello'\"\n|     \"BAR\"",
+    "actual": "#document\n| <html>\n|   <head>\n|   <body>\n|     \"FOO\"\n|     <script>\n|       \"'Hello'\"\n|     \"BAR\""
+  },
+  {
+    "test": "scriptdata01.dat::1",
+    "file": "scriptdata01.dat",
+    "index": 1,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <html>\n|   <head>\n|   <body>\n|     \"FOO\"\n|     <script>\n|     \"BAR\"",
+    "actual": "#document\n| <html>\n|   <head>\n|   <body>\n|     \"FOO\"\n|     <script>\n|     \"BAR\""
+  },
+  {
+    "test": "scriptdata01.dat::2",
+    "file": "scriptdata01.dat",
+    "index": 2,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <html>\n|   <head>\n|   <body>\n|     \"FOO\"\n|     <script>\n|     \"BAR\"",
+    "actual": "#document\n| <html>\n|   <head>\n|   <body>\n|     \"FOO\"\n|     <script>\n|     \"BAR\""
+  },
+  {
+    "test": "scripted_adoption01.dat::0",
+    "file": "scripted_adoption01.dat",
+    "index": 0,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <html>\n|   <head>\n|   <body>\n|     <p>\n|       <b>\n|         id=\"B\"\n|         <script>\n|           \"document.getElementById(\"A\").id = \"B\"\"\n|     <b>\n|       id=\"A\"\n|       \"TEXT\"",
+    "actual": "#document\n| <html>\n|   <head>\n|   <body>\n|     <p>\n|       <b>\n|         id=\"B\"\n|         <script>\n|           \"document.getElementById(\"A\").id = \"B\"\"\n|     <b>\n|       id=\"A\"\n|       \"TEXT\""
+  },
+  {
+    "test": "scripted_ark.dat::0",
+    "file": "scripted_ark.dat",
+    "index": 0,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <html>\n|   <head>\n|   <body>\n|     <p>\n|       <font>\n|         size=\"4\"\n|         <font>\n|           size=\"4\"\n|           <font>\n|             size=\"5\"\n|             <script>\n|               \"document.getElementsByTagName(\"font\")[2].setAttribute(\"size\", \"5\");\"\n|             <font>\n|               size=\"4\"\n|     <p>\n|       <font>\n|         size=\"4\"\n|         <font>\n|           size=\"4\"\n|           <font>\n|             size=\"4\"\n|             \"X\"",
+    "actual": "#document\n| <html>\n|   <head>\n|   <body>\n|     <p>\n|       <font>\n|         size=\"4\"\n|         <font>\n|           size=\"4\"\n|           <font>\n|             size=\"5\"\n|             <script>\n|               \"document.getElementsByTagName(\"font\")[2].setAttribute(\"size\", \"5\");\"\n|             <font>\n|               size=\"4\"\n|     <p>\n|       <font>\n|         size=\"4\"\n|         <font>\n|           size=\"4\"\n|           <font>\n|             size=\"4\"\n|             \"X\""
+  },
+  {
+    "test": "scripted_foster01.dat::0",
+    "file": "scripted_foster01.dat",
+    "index": 0,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <table>\n|   <tbody>\n|     <tr>\n|       <script>\n|         \"var t=document.querySelector('table');document.documentElement.remove();document.appendChild(t)\"",
+    "actual": "#document\n| <table>\n|   <tbody>\n|     <tr>\n|       <script>\n|         \"var t=document.querySelector('table');document.documentElement.remove();document.appendChild(t)\""
+  },
+  {
+    "test": "scripted_foster01.dat::1",
+    "file": "scripted_foster01.dat",
+    "index": 1,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <table>\n|   <tbody>\n|     <tr>\n|       <script>\n|         \"var t=document.querySelector('table');document.documentElement.remove();document.appendChild(t)\"",
+    "actual": "#document\n| <table>\n|   <tbody>\n|     <tr>\n|       <script>\n|         \"var t=document.querySelector('table');document.documentElement.remove();document.appendChild(t)\""
+  },
+  {
+    "test": "scripted_webkit01.dat::0",
+    "file": "scripted_webkit01.dat",
+    "index": 0,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <html>\n|   <head>\n|   <body>\n|     \"1\"\n|     <script>\n|       \"document.write(\"2\")\"\n|     \"23\"",
+    "actual": "#document\n| <html>\n|   <head>\n|   <body>\n|     \"1\"\n|     <script>\n|       \"document.write(\"2\")\"\n|     \"23\""
+  },
+  {
+    "test": "scripted_webkit01.dat::1",
+    "file": "scripted_webkit01.dat",
+    "index": 1,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <html>\n|   <head>\n|   <body>\n|     \"1\"\n|     <script>\n|       \"document.write(\"<script>document.write('2')</scr\"+ \"ipt><script>document.write('3')</scr\" + \"ipt>\")\"\n|     <script>\n|       \"document.write('2')\"\n|     \"2\"\n|     <script>\n|       \"document.write('3')\"\n|     \"34\"",
+    "actual": "#document\n| <html>\n|   <head>\n|   <body>\n|     \"1\"\n|     <script>\n|       \"document.write(\"<script>document.write('2')</scr\"+ \"ipt><script>document.write('3')</scr\" + \"ipt>\")\"\n|     <script>\n|       \"document.write('2')\"\n|     \"2\"\n|     <script>\n|       \"document.write('3')\"\n|     \"34\""
+  },
+  {
+    "test": "search-element.dat::0",
+    "file": "search-element.dat",
+    "index": 0,
+    "description": "search start tag closes an open p element",
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <!DOCTYPE html>\n| <html>\n|   <head>\n|   <body>\n|     <p>\n|       \"foo\"\n|     <search>\n|       \"bar\"\n|       <p>\n|         \"baz\"",
+    "actual": "#document\n| <!DOCTYPE html>\n| <html>\n|   <head>\n|   <body>\n|     <p>\n|       \"foo\"\n|     <search>\n|       \"bar\"\n|       <p>\n|         \"baz\""
+  },
+  {
+    "test": "search-element.dat::1",
+    "file": "search-element.dat",
+    "index": 1,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <!DOCTYPE html>\n| <html>\n|   <head>\n|   <body>\n|     <search>\n|       <p>\n|         \"foo\"\n|     \"bar\"",
+    "actual": "#document\n| <!DOCTYPE html>\n| <html>\n|   <head>\n|   <body>\n|     <search>\n|       <p>\n|         \"foo\"\n|     \"bar\""
+  },
+  {
+    "test": "search-element.dat::2",
+    "file": "search-element.dat",
+    "index": 2,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <!DOCTYPE html>\n| <html>\n|   <head>\n|   <body>\n|     \"xxx\"\n|     <svg svg>\n|       <svg x>\n|         <svg g>\n|           <svg a>\n|             <svg search>\n|     <b>",
+    "actual": "#document\n| <!DOCTYPE html>\n| <html>\n|   <head>\n|   <body>\n|     \"xxx\"\n|     <svg svg>\n|       <svg x>\n|         <svg g>\n|           <svg a>\n|             <svg search>\n|     <b>"
+  },
+  {
+    "test": "svg.dat::0",
+    "file": "svg.dat",
+    "index": 0,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <svg svg>\n|   <svg tr>\n|     <svg td>\n|       <svg title>",
+    "actual": "#document\n| <svg svg>\n|   <svg tr>\n|     <svg td>\n|       <svg title>"
+  },
+  {
+    "test": "svg.dat::1",
+    "file": "svg.dat",
+    "index": 1,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <svg svg>\n|   <svg tr>\n|     <svg td>\n|       <svg title>",
+    "actual": "#document\n| <svg svg>\n|   <svg tr>\n|     <svg td>\n|       <svg title>"
+  },
+  {
+    "test": "svg.dat::2",
+    "file": "svg.dat",
+    "index": 2,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <svg svg>\n|   <svg thead>\n|     <svg title>",
+    "actual": "#document\n| <svg svg>\n|   <svg thead>\n|     <svg title>"
+  },
+  {
+    "test": "tables01.dat::0",
+    "file": "tables01.dat",
+    "index": 0,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <html>\n|   <head>\n|   <body>\n|     <table>\n|       <tbody>\n|         <tr>\n|           <th>",
+    "actual": "#document\n| <html>\n|   <head>\n|   <body>\n|     <table>\n|       <tbody>\n|         <tr>\n|           <th>"
+  },
+  {
+    "test": "tables01.dat::1",
+    "file": "tables01.dat",
+    "index": 1,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <html>\n|   <head>\n|   <body>\n|     <table>\n|       <tbody>\n|         <tr>\n|           <td>",
+    "actual": "#document\n| <html>\n|   <head>\n|   <body>\n|     <table>\n|       <tbody>\n|         <tr>\n|           <td>"
+  },
+  {
+    "test": "tables01.dat::2",
+    "file": "tables01.dat",
+    "index": 2,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <html>\n|   <head>\n|   <body>\n|     <table>\n|       <colgroup>\n|         <col>\n|           foo=\"bar\"",
+    "actual": "#document\n| <html>\n|   <head>\n|   <body>\n|     <table>\n|       <colgroup>\n|         <col>\n|           foo=\"bar\""
+  },
+  {
+    "test": "template.dat::0",
+    "file": "template.dat",
+    "index": 0,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <html>\n|   <head>\n|   <body>\n|     <template>\n|       content\n|         \"Hello\"",
+    "actual": "#document\n| <html>\n|   <head>\n|   <body>\n|     <template>\n|       content\n|         \"Hello\""
+  },
+  {
+    "test": "template.dat::1",
+    "file": "template.dat",
+    "index": 1,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <html>\n|   <head>\n|     <template>\n|       content\n|         \"Hello\"\n|   <body>",
+    "actual": "#document\n| <html>\n|   <head>\n|     <template>\n|       content\n|         \"Hello\"\n|   <body>"
+  },
+  {
+    "test": "template.dat::2",
+    "file": "template.dat",
+    "index": 2,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <html>\n|   <head>\n|     <template>\n|       content\n|   <body>\n|     <div>",
+    "actual": "#document\n| <html>\n|   <head>\n|     <template>\n|       content\n|   <body>\n|     <div>"
+  },
+  {
+    "test": "tests1.dat::0",
+    "file": "tests1.dat",
+    "index": 0,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <html>\n|   <head>\n|   <body>\n|     \"Test\"",
+    "actual": "#document\n| <html>\n|   <head>\n|   <body>\n|     \"Test\""
+  },
+  {
+    "test": "tests1.dat::1",
+    "file": "tests1.dat",
+    "index": 1,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <html>\n|   <head>\n|   <body>\n|     <p>\n|       \"One\"\n|     <p>\n|       \"Two\"",
+    "actual": "#document\n| <html>\n|   <head>\n|   <body>\n|     <p>\n|       \"One\"\n|     <p>\n|       \"Two\""
+  },
+  {
+    "test": "tests1.dat::2",
+    "file": "tests1.dat",
+    "index": 2,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <html>\n|   <head>\n|   <body>\n|     \"Line1\"\n|     <br>\n|     \"Line2\"\n|     <br>\n|     \"Line3\"\n|     <br>\n|     \"Line4\"",
+    "actual": "#document\n| <html>\n|   <head>\n|   <body>\n|     \"Line1\"\n|     <br>\n|     \"Line2\"\n|     <br>\n|     \"Line3\"\n|     <br>\n|     \"Line4\""
+  },
+  {
+    "test": "tests10.dat::0",
+    "file": "tests10.dat",
+    "index": 0,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <!DOCTYPE html>\n| <html>\n|   <head>\n|   <body>\n|     <svg svg>",
+    "actual": "#document\n| <!DOCTYPE html>\n| <html>\n|   <head>\n|   <body>\n|     <svg svg>"
+  },
+  {
+    "test": "tests10.dat::1",
+    "file": "tests10.dat",
+    "index": 1,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <!DOCTYPE html>\n| <html>\n|   <head>\n|   <body>\n|     <svg svg>\n|     <!-- [CDATA[a]] -->",
+    "actual": "#document\n| <!DOCTYPE html>\n| <html>\n|   <head>\n|   <body>\n|     <svg svg>\n|     <!-- [CDATA[a]] -->"
+  },
+  {
+    "test": "tests10.dat::2",
+    "file": "tests10.dat",
+    "index": 2,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <!DOCTYPE html>\n| <html>\n|   <head>\n|   <body>\n|     <svg svg>",
+    "actual": "#document\n| <!DOCTYPE html>\n| <html>\n|   <head>\n|   <body>\n|     <svg svg>"
+  },
+  {
+    "test": "tests11.dat::0",
+    "file": "tests11.dat",
+    "index": 0,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <!DOCTYPE html>\n| <html>\n|   <head>\n|   <body>\n|     <svg svg>\n|       attributeName=\"\"\n|       attributeType=\"\"\n|       baseFrequency=\"\"\n|       baseProfile=\"\"\n|       calcMode=\"\"\n|       clipPathUnits=\"\"\n|       diffuseConstant=\"\"\n|       edgeMode=\"\"\n|       filterUnits=\"\"\n|       glyphRef=\"\"\n|       gradientTransform=\"\"\n|       gradientUnits=\"\"\n|       kernelMatrix=\"\"\n|       kernelUnitLength=\"\"\n|       keyPoints=\"\"\n|       keySplines=\"\"\n|       keyTimes=\"\"\n|       lengthAdjust=\"\"\n|       limitingConeAngle=\"\"\n|       markerHeight=\"\"\n|       markerUnits=\"\"\n|       markerWidth=\"\"\n|       maskContentUnits=\"\"\n|       maskUnits=\"\"\n|       numOctaves=\"\"\n|       pathLength=\"\"\n|       patternContentUnits=\"\"\n|       patternTransform=\"\"\n|       patternUnits=\"\"\n|       pointsAtX=\"\"\n|       pointsAtY=\"\"\n|       pointsAtZ=\"\"\n|       preserveAlpha=\"\"\n|       preserveAspectRatio=\"\"\n|       primitiveUnits=\"\"\n|       refX=\"\"\n|       refY=\"\"\n|       repeatCount=\"\"\n|       repeatDur=\"\"\n|       requiredExtensions=\"\"\n|       requiredFeatures=\"\"\n|       specularConstant=\"\"\n|       specularExponent=\"\"\n|       spreadMethod=\"\"\n|       startOffset=\"\"\n|       stdDeviation=\"\"\n|       stitchTiles=\"\"\n|       surfaceScale=\"\"\n|       systemLanguage=\"\"\n|       tableValues=\"\"\n|       targetX=\"\"\n|       targetY=\"\"\n|       textLength=\"\"\n|       viewBox=\"\"\n|       viewTarget=\"\"\n|       xChannelSelector=\"\"\n|       yChannelSelector=\"\"\n|       zoomAndPan=\"\"",
+    "actual": "#document\n| <!DOCTYPE html>\n| <html>\n|   <head>\n|   <body>\n|     <svg svg>\n|       attributeName=\"\"\n|       attributeType=\"\"\n|       baseFrequency=\"\"\n|       baseProfile=\"\"\n|       calcMode=\"\"\n|       clipPathUnits=\"\"\n|       diffuseConstant=\"\"\n|       edgeMode=\"\"\n|       filterUnits=\"\"\n|       glyphRef=\"\"\n|       gradientTransform=\"\"\n|       gradientUnits=\"\"\n|       kernelMatrix=\"\"\n|       kernelUnitLength=\"\"\n|       keyPoints=\"\"\n|       keySplines=\"\"\n|       keyTimes=\"\"\n|       lengthAdjust=\"\"\n|       limitingConeAngle=\"\"\n|       markerHeight=\"\"\n|       markerUnits=\"\"\n|       markerWidth=\"\"\n|       maskContentUnits=\"\"\n|       maskUnits=\"\"\n|       numOctaves=\"\"\n|       pathLength=\"\"\n|       patternContentUnits=\"\"\n|       patternTransform=\"\"\n|       patternUnits=\"\"\n|       pointsAtX=\"\"\n|       pointsAtY=\"\"\n|       pointsAtZ=\"\"\n|       preserveAlpha=\"\"\n|       preserveAspectRatio=\"\"\n|       primitiveUnits=\"\"\n|       refX=\"\"\n|       refY=\"\"\n|       repeatCount=\"\"\n|       repeatDur=\"\"\n|       requiredExtensions=\"\"\n|       requiredFeatures=\"\"\n|       specularConstant=\"\"\n|       specularExponent=\"\"\n|       spreadMethod=\"\"\n|       startOffset=\"\"\n|       stdDeviation=\"\"\n|       stitchTiles=\"\"\n|       surfaceScale=\"\"\n|       systemLanguage=\"\"\n|       tableValues=\"\"\n|       targetX=\"\"\n|       targetY=\"\"\n|       textLength=\"\"\n|       viewBox=\"\"\n|       viewTarget=\"\"\n|       xChannelSelector=\"\"\n|       yChannelSelector=\"\"\n|       zoomAndPan=\"\""
+  },
+  {
+    "test": "tests11.dat::1",
+    "file": "tests11.dat",
+    "index": 1,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <!DOCTYPE html>\n| <html>\n|   <head>\n|   <body>\n|     <svg svg>\n|       attributeName=\"\"\n|       attributeType=\"\"\n|       baseFrequency=\"\"\n|       baseProfile=\"\"\n|       calcMode=\"\"\n|       clipPathUnits=\"\"\n|       diffuseConstant=\"\"\n|       edgeMode=\"\"\n|       filterUnits=\"\"\n|       glyphRef=\"\"\n|       gradientTransform=\"\"\n|       gradientUnits=\"\"\n|       kernelMatrix=\"\"\n|       kernelUnitLength=\"\"\n|       keyPoints=\"\"\n|       keySplines=\"\"\n|       keyTimes=\"\"\n|       lengthAdjust=\"\"\n|       limitingConeAngle=\"\"\n|       markerHeight=\"\"\n|       markerUnits=\"\"\n|       markerWidth=\"\"\n|       maskContentUnits=\"\"\n|       maskUnits=\"\"\n|       numOctaves=\"\"\n|       pathLength=\"\"\n|       patternContentUnits=\"\"\n|       patternTransform=\"\"\n|       patternUnits=\"\"\n|       pointsAtX=\"\"\n|       pointsAtY=\"\"\n|       pointsAtZ=\"\"\n|       preserveAlpha=\"\"\n|       preserveAspectRatio=\"\"\n|       primitiveUnits=\"\"\n|       refX=\"\"\n|       refY=\"\"\n|       repeatCount=\"\"\n|       repeatDur=\"\"\n|       requiredExtensions=\"\"\n|       requiredFeatures=\"\"\n|       specularConstant=\"\"\n|       specularExponent=\"\"\n|       spreadMethod=\"\"\n|       startOffset=\"\"\n|       stdDeviation=\"\"\n|       stitchTiles=\"\"\n|       surfaceScale=\"\"\n|       systemLanguage=\"\"\n|       tableValues=\"\"\n|       targetX=\"\"\n|       targetY=\"\"\n|       textLength=\"\"\n|       viewBox=\"\"\n|       viewTarget=\"\"\n|       xChannelSelector=\"\"\n|       yChannelSelector=\"\"\n|       zoomAndPan=\"\"",
+    "actual": "#document\n| <!DOCTYPE html>\n| <html>\n|   <head>\n|   <body>\n|     <svg svg>\n|       attributeName=\"\"\n|       attributeType=\"\"\n|       baseFrequency=\"\"\n|       baseProfile=\"\"\n|       calcMode=\"\"\n|       clipPathUnits=\"\"\n|       diffuseConstant=\"\"\n|       edgeMode=\"\"\n|       filterUnits=\"\"\n|       glyphRef=\"\"\n|       gradientTransform=\"\"\n|       gradientUnits=\"\"\n|       kernelMatrix=\"\"\n|       kernelUnitLength=\"\"\n|       keyPoints=\"\"\n|       keySplines=\"\"\n|       keyTimes=\"\"\n|       lengthAdjust=\"\"\n|       limitingConeAngle=\"\"\n|       markerHeight=\"\"\n|       markerUnits=\"\"\n|       markerWidth=\"\"\n|       maskContentUnits=\"\"\n|       maskUnits=\"\"\n|       numOctaves=\"\"\n|       pathLength=\"\"\n|       patternContentUnits=\"\"\n|       patternTransform=\"\"\n|       patternUnits=\"\"\n|       pointsAtX=\"\"\n|       pointsAtY=\"\"\n|       pointsAtZ=\"\"\n|       preserveAlpha=\"\"\n|       preserveAspectRatio=\"\"\n|       primitiveUnits=\"\"\n|       refX=\"\"\n|       refY=\"\"\n|       repeatCount=\"\"\n|       repeatDur=\"\"\n|       requiredExtensions=\"\"\n|       requiredFeatures=\"\"\n|       specularConstant=\"\"\n|       specularExponent=\"\"\n|       spreadMethod=\"\"\n|       startOffset=\"\"\n|       stdDeviation=\"\"\n|       stitchTiles=\"\"\n|       surfaceScale=\"\"\n|       systemLanguage=\"\"\n|       tableValues=\"\"\n|       targetX=\"\"\n|       targetY=\"\"\n|       textLength=\"\"\n|       viewBox=\"\"\n|       viewTarget=\"\"\n|       xChannelSelector=\"\"\n|       yChannelSelector=\"\"\n|       zoomAndPan=\"\""
+  },
+  {
+    "test": "tests11.dat::2",
+    "file": "tests11.dat",
+    "index": 2,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <!DOCTYPE html>\n| <html>\n|   <head>\n|   <body>\n|     <svg svg>\n|       attributeName=\"\"\n|       attributeType=\"\"\n|       baseFrequency=\"\"\n|       baseProfile=\"\"\n|       calcMode=\"\"\n|       clipPathUnits=\"\"\n|       diffuseConstant=\"\"\n|       edgeMode=\"\"\n|       filterUnits=\"\"\n|       filterres=\"\"\n|       glyphRef=\"\"\n|       gradientTransform=\"\"\n|       gradientUnits=\"\"\n|       kernelMatrix=\"\"\n|       kernelUnitLength=\"\"\n|       keyPoints=\"\"\n|       keySplines=\"\"\n|       keyTimes=\"\"\n|       lengthAdjust=\"\"\n|       limitingConeAngle=\"\"\n|       markerHeight=\"\"\n|       markerUnits=\"\"\n|       markerWidth=\"\"\n|       maskContentUnits=\"\"\n|       maskUnits=\"\"\n|       numOctaves=\"\"\n|       pathLength=\"\"\n|       patternContentUnits=\"\"\n|       patternTransform=\"\"\n|       patternUnits=\"\"\n|       pointsAtX=\"\"\n|       pointsAtY=\"\"\n|       pointsAtZ=\"\"\n|       preserveAlpha=\"\"\n|       preserveAspectRatio=\"\"\n|       primitiveUnits=\"\"\n|       refX=\"\"\n|       refY=\"\"\n|       repeatCount=\"\"\n|       repeatDur=\"\"\n|       requiredExtensions=\"\"\n|       requiredFeatures=\"\"\n|       specularConstant=\"\"\n|       specularExponent=\"\"\n|       spreadMethod=\"\"\n|       startOffset=\"\"\n|       stdDeviation=\"\"\n|       stitchTiles=\"\"\n|       surfaceScale=\"\"\n|       systemLanguage=\"\"\n|       tableValues=\"\"\n|       targetX=\"\"\n|       targetY=\"\"\n|       textLength=\"\"\n|       viewBox=\"\"\n|       viewTarget=\"\"\n|       xChannelSelector=\"\"\n|       yChannelSelector=\"\"\n|       zoomAndPan=\"\"",
+    "actual": "#document\n| <!DOCTYPE html>\n| <html>\n|   <head>\n|   <body>\n|     <svg svg>\n|       attributeName=\"\"\n|       attributeType=\"\"\n|       baseFrequency=\"\"\n|       baseProfile=\"\"\n|       calcMode=\"\"\n|       clipPathUnits=\"\"\n|       diffuseConstant=\"\"\n|       edgeMode=\"\"\n|       filterUnits=\"\"\n|       filterres=\"\"\n|       glyphRef=\"\"\n|       gradientTransform=\"\"\n|       gradientUnits=\"\"\n|       kernelMatrix=\"\"\n|       kernelUnitLength=\"\"\n|       keyPoints=\"\"\n|       keySplines=\"\"\n|       keyTimes=\"\"\n|       lengthAdjust=\"\"\n|       limitingConeAngle=\"\"\n|       markerHeight=\"\"\n|       markerUnits=\"\"\n|       markerWidth=\"\"\n|       maskContentUnits=\"\"\n|       maskUnits=\"\"\n|       numOctaves=\"\"\n|       pathLength=\"\"\n|       patternContentUnits=\"\"\n|       patternTransform=\"\"\n|       patternUnits=\"\"\n|       pointsAtX=\"\"\n|       pointsAtY=\"\"\n|       pointsAtZ=\"\"\n|       preserveAlpha=\"\"\n|       preserveAspectRatio=\"\"\n|       primitiveUnits=\"\"\n|       refX=\"\"\n|       refY=\"\"\n|       repeatCount=\"\"\n|       repeatDur=\"\"\n|       requiredExtensions=\"\"\n|       requiredFeatures=\"\"\n|       specularConstant=\"\"\n|       specularExponent=\"\"\n|       spreadMethod=\"\"\n|       startOffset=\"\"\n|       stdDeviation=\"\"\n|       stitchTiles=\"\"\n|       surfaceScale=\"\"\n|       systemLanguage=\"\"\n|       tableValues=\"\"\n|       targetX=\"\"\n|       targetY=\"\"\n|       textLength=\"\"\n|       viewBox=\"\"\n|       viewTarget=\"\"\n|       xChannelSelector=\"\"\n|       yChannelSelector=\"\"\n|       zoomAndPan=\"\""
+  },
+  {
+    "test": "tests12.dat::0",
+    "file": "tests12.dat",
+    "index": 0,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <!DOCTYPE html>\n| <html>\n|   <head>\n|   <body>\n|     <p>\n|       \"foo\"\n|       <math math>\n|         <math mtext>\n|           <i>\n|             \"baz\"\n|         <math annotation-xml>\n|           <svg svg>\n|             <svg desc>\n|               <b>\n|                 \"eggs\"\n|             <svg g>\n|               <svg foreignObject>\n|                 <p>\n|                   \"spam\"\n|                 <table>\n|                   <tbody>\n|                     <tr>\n|                       <td>\n|                         <img>\n|             <svg g>\n|               \"quux\"\n|       \"bar\"",
+    "actual": "#document\n| <!DOCTYPE html>\n| <html>\n|   <head>\n|   <body>\n|     <p>\n|       \"foo\"\n|       <math math>\n|         <math mtext>\n|           <i>\n|             \"baz\"\n|         <math annotation-xml>\n|           <svg svg>\n|             <svg desc>\n|               <b>\n|                 \"eggs\"\n|             <svg g>\n|               <svg foreignObject>\n|                 <p>\n|                   \"spam\"\n|                 <table>\n|                   <tbody>\n|                     <tr>\n|                       <td>\n|                         <img>\n|             <svg g>\n|               \"quux\"\n|       \"bar\""
+  },
+  {
+    "test": "tests12.dat::1",
+    "file": "tests12.dat",
+    "index": 1,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <!DOCTYPE html>\n| <html>\n|   <head>\n|   <body>\n|     \"foo\"\n|     <math math>\n|       <math mtext>\n|         <i>\n|           \"baz\"\n|       <math annotation-xml>\n|         <svg svg>\n|           <svg desc>\n|             <b>\n|               \"eggs\"\n|           <svg g>\n|             <svg foreignObject>\n|               <p>\n|                 \"spam\"\n|               <table>\n|                 <tbody>\n|                   <tr>\n|                     <td>\n|                       <img>\n|           <svg g>\n|             \"quux\"\n|     \"bar\"",
+    "actual": "#document\n| <!DOCTYPE html>\n| <html>\n|   <head>\n|   <body>\n|     \"foo\"\n|     <math math>\n|       <math mtext>\n|         <i>\n|           \"baz\"\n|       <math annotation-xml>\n|         <svg svg>\n|           <svg desc>\n|             <b>\n|               \"eggs\"\n|           <svg g>\n|             <svg foreignObject>\n|               <p>\n|                 \"spam\"\n|               <table>\n|                 <tbody>\n|                   <tr>\n|                     <td>\n|                       <img>\n|           <svg g>\n|             \"quux\"\n|     \"bar\""
+  },
+  {
+    "test": "tests14.dat::0",
+    "file": "tests14.dat",
+    "index": 0,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <!DOCTYPE html>\n| <html>\n|   <head>\n|   <body>\n|     <xyz:abc>",
+    "actual": "#document\n| <!DOCTYPE html>\n| <html>\n|   <head>\n|   <body>\n|     <xyz:abc>"
+  },
+  {
+    "test": "tests14.dat::1",
+    "file": "tests14.dat",
+    "index": 1,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <!DOCTYPE html>\n| <html>\n|   <head>\n|   <body>\n|     <xyz:abc>\n|     <span>",
+    "actual": "#document\n| <!DOCTYPE html>\n| <html>\n|   <head>\n|   <body>\n|     <xyz:abc>\n|     <span>"
+  },
+  {
+    "test": "tests14.dat::2",
+    "file": "tests14.dat",
+    "index": 2,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <!DOCTYPE html>\n| <html>\n|   abc:def=\"gh\"\n|   <head>\n|   <body>\n|     <xyz:abc>",
+    "actual": "#document\n| <!DOCTYPE html>\n| <html>\n|   abc:def=\"gh\"\n|   <head>\n|   <body>\n|     <xyz:abc>"
+  },
+  {
+    "test": "tests15.dat::0",
+    "file": "tests15.dat",
+    "index": 0,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <!DOCTYPE html>\n| <html>\n|   <head>\n|   <body>\n|     <p>\n|       <b>\n|         <i>\n|           <u>\n|     <b>\n|       <i>\n|         <u>\n|           \" \"\n|           <p>\n|             \"X\"",
+    "actual": "#document\n| <!DOCTYPE html>\n| <html>\n|   <head>\n|   <body>\n|     <p>\n|       <b>\n|         <i>\n|           <u>\n|     <b>\n|       <i>\n|         <u>\n|           \" \"\n|           <p>\n|             \"X\""
+  },
+  {
+    "test": "tests15.dat::1",
+    "file": "tests15.dat",
+    "index": 1,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <html>\n|   <head>\n|   <body>\n|     <p>\n|       <b>\n|         <i>\n|           <u>\n|     <b>\n|       <i>\n|         <u>\n|           \"\n\"\n|           <p>\n|             \"X\"",
+    "actual": "#document\n| <html>\n|   <head>\n|   <body>\n|     <p>\n|       <b>\n|         <i>\n|           <u>\n|     <b>\n|       <i>\n|         <u>\n|           \"\n\"\n|           <p>\n|             \"X\""
+  },
+  {
+    "test": "tests15.dat::2",
+    "file": "tests15.dat",
+    "index": 2,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <!DOCTYPE html>\n| <html>\n|   <head>\n|   <body>\n|     \" \"",
+    "actual": "#document\n| <!DOCTYPE html>\n| <html>\n|   <head>\n|   <body>\n|     \" \""
+  },
+  {
+    "test": "tests16.dat::0",
+    "file": "tests16.dat",
+    "index": 0,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <!DOCTYPE html>\n| <html>\n|   <head>\n|     <script>\n|   <body>",
+    "actual": "#document\n| <!DOCTYPE html>\n| <html>\n|   <head>\n|     <script>\n|   <body>"
+  },
+  {
+    "test": "tests16.dat::1",
+    "file": "tests16.dat",
+    "index": 1,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <!DOCTYPE html>\n| <html>\n|   <head>\n|     <script>\n|       \"a\"\n|   <body>",
+    "actual": "#document\n| <!DOCTYPE html>\n| <html>\n|   <head>\n|     <script>\n|       \"a\"\n|   <body>"
+  },
+  {
+    "test": "tests16.dat::2",
+    "file": "tests16.dat",
+    "index": 2,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <!DOCTYPE html>\n| <html>\n|   <head>\n|     <script>\n|       \"<\"\n|   <body>",
+    "actual": "#document\n| <!DOCTYPE html>\n| <html>\n|   <head>\n|     <script>\n|       \"<\"\n|   <body>"
+  },
+  {
+    "test": "tests17.dat::0",
+    "file": "tests17.dat",
+    "index": 0,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <!DOCTYPE html>\n| <html>\n|   <head>\n|   <body>\n|     <select>\n|     <table>\n|       <tbody>\n|         <tr>",
+    "actual": "#document\n| <!DOCTYPE html>\n| <html>\n|   <head>\n|   <body>\n|     <select>\n|     <table>\n|       <tbody>\n|         <tr>"
+  },
+  {
+    "test": "tests17.dat::1",
+    "file": "tests17.dat",
+    "index": 1,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <!DOCTYPE html>\n| <html>\n|   <head>\n|   <body>\n|     <select>\n|     <table>\n|       <tbody>\n|         <tr>\n|           <td>",
+    "actual": "#document\n| <!DOCTYPE html>\n| <html>\n|   <head>\n|   <body>\n|     <select>\n|     <table>\n|       <tbody>\n|         <tr>\n|           <td>"
+  },
+  {
+    "test": "tests17.dat::2",
+    "file": "tests17.dat",
+    "index": 2,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <!DOCTYPE html>\n| <html>\n|   <head>\n|   <body>\n|     <table>\n|       <tbody>\n|         <tr>\n|           <td>\n|             <select>\n|           <td>",
+    "actual": "#document\n| <!DOCTYPE html>\n| <html>\n|   <head>\n|   <body>\n|     <table>\n|       <tbody>\n|         <tr>\n|           <td>\n|             <select>\n|           <td>"
+  },
+  {
+    "test": "tests18.dat::0",
+    "file": "tests18.dat",
+    "index": 0,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <html>\n|   <head>\n|   <body>\n|     <plaintext>\n|       \"</plaintext>\"",
+    "actual": "#document\n| <html>\n|   <head>\n|   <body>\n|     <plaintext>\n|       \"</plaintext>\""
+  },
+  {
+    "test": "tests18.dat::1",
+    "file": "tests18.dat",
+    "index": 1,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <!DOCTYPE html>\n| <html>\n|   <head>\n|   <body>\n|     <plaintext>\n|       \"</plaintext>\"",
+    "actual": "#document\n| <!DOCTYPE html>\n| <html>\n|   <head>\n|   <body>\n|     <plaintext>\n|       \"</plaintext>\""
+  },
+  {
+    "test": "tests18.dat::2",
+    "file": "tests18.dat",
+    "index": 2,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <!DOCTYPE html>\n| <html>\n|   <head>\n|   <body>\n|     <plaintext>\n|       \"</plaintext>\"",
+    "actual": "#document\n| <!DOCTYPE html>\n| <html>\n|   <head>\n|   <body>\n|     <plaintext>\n|       \"</plaintext>\""
+  },
+  {
+    "test": "tests19.dat::0",
+    "file": "tests19.dat",
+    "index": 0,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <!DOCTYPE html>\n| <html>\n|   <head>\n|   <body>\n|     <math math>\n|       <math mn>\n|         definitionURL=\"foo\"",
+    "actual": "#document\n| <!DOCTYPE html>\n| <html>\n|   <head>\n|   <body>\n|     <math math>\n|       <math mn>\n|         definitionURL=\"foo\""
+  },
+  {
+    "test": "tests19.dat::1",
+    "file": "tests19.dat",
+    "index": 1,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <!DOCTYPE html>\n| <html>\n|   <!-- foo -->\n|   <head>\n|   <body>",
+    "actual": "#document\n| <!DOCTYPE html>\n| <html>\n|   <!-- foo -->\n|   <head>\n|   <body>"
+  },
+  {
+    "test": "tests19.dat::2",
+    "file": "tests19.dat",
+    "index": 2,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <!DOCTYPE html>\n| <html>\n|   <head>\n|   <!-- foo -->\n|   <body>",
+    "actual": "#document\n| <!DOCTYPE html>\n| <html>\n|   <head>\n|   <!-- foo -->\n|   <body>"
+  },
+  {
+    "test": "tests2.dat::0",
+    "file": "tests2.dat",
+    "index": 0,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <!DOCTYPE html>\n| <html>\n|   <head>\n|   <body>\n|     \"Test\"",
+    "actual": "#document\n| <!DOCTYPE html>\n| <html>\n|   <head>\n|   <body>\n|     \"Test\""
+  },
+  {
+    "test": "tests2.dat::1",
+    "file": "tests2.dat",
+    "index": 1,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <html>\n|   <head>\n|   <body>\n|     <textarea>\n|       \"test</div>test\"",
+    "actual": "#document\n| <html>\n|   <head>\n|   <body>\n|     <textarea>\n|       \"test</div>test\""
+  },
+  {
+    "test": "tests2.dat::2",
+    "file": "tests2.dat",
+    "index": 2,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <html>\n|   <head>\n|   <body>\n|     <table>\n|       <tbody>\n|         <tr>\n|           <td>",
+    "actual": "#document\n| <html>\n|   <head>\n|   <body>\n|     <table>\n|       <tbody>\n|         <tr>\n|           <td>"
+  },
+  {
+    "test": "tests20.dat::0",
+    "file": "tests20.dat",
+    "index": 0,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <!DOCTYPE html>\n| <html>\n|   <head>\n|   <body>\n|     <p>\n|       <button>\n|       <button>",
+    "actual": "#document\n| <!DOCTYPE html>\n| <html>\n|   <head>\n|   <body>\n|     <p>\n|       <button>\n|       <button>"
+  },
+  {
+    "test": "tests20.dat::1",
+    "file": "tests20.dat",
+    "index": 1,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <!DOCTYPE html>\n| <html>\n|   <head>\n|   <body>\n|     <p>\n|       <button>\n|         <address>",
+    "actual": "#document\n| <!DOCTYPE html>\n| <html>\n|   <head>\n|   <body>\n|     <p>\n|       <button>\n|         <address>"
+  },
+  {
+    "test": "tests20.dat::2",
+    "file": "tests20.dat",
+    "index": 2,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <!DOCTYPE html>\n| <html>\n|   <head>\n|   <body>\n|     <p>\n|       <button>\n|         <article>",
+    "actual": "#document\n| <!DOCTYPE html>\n| <html>\n|   <head>\n|   <body>\n|     <p>\n|       <button>\n|         <article>"
+  },
+  {
+    "test": "tests21.dat::0",
+    "file": "tests21.dat",
+    "index": 0,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <html>\n|   <head>\n|   <body>\n|     <svg svg>\n|       \"foo\"",
+    "actual": "#document\n| <html>\n|   <head>\n|   <body>\n|     <svg svg>\n|       \"foo\""
+  },
+  {
+    "test": "tests21.dat::1",
+    "file": "tests21.dat",
+    "index": 1,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <html>\n|   <head>\n|   <body>\n|     <math math>\n|       \"foo\"",
+    "actual": "#document\n| <html>\n|   <head>\n|   <body>\n|     <math math>\n|       \"foo\""
+  },
+  {
+    "test": "tests21.dat::2",
+    "file": "tests21.dat",
+    "index": 2,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <html>\n|   <head>\n|   <body>\n|     <div>\n|       <!-- [CDATA[foo]] -->",
+    "actual": "#document\n| <html>\n|   <head>\n|   <body>\n|     <div>\n|       <!-- [CDATA[foo]] -->"
+  },
+  {
+    "test": "tests22.dat::0",
+    "file": "tests22.dat",
+    "index": 0,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <html>\n|   <head>\n|   <body>\n|     <a>\n|       <b>\n|         <big>\n|           <em>\n|             <strong>\n|     <big>\n|       <em>\n|         <strong>\n|           <div>\n|             <a>\n|               \"X\"",
+    "actual": "#document\n| <html>\n|   <head>\n|   <body>\n|     <a>\n|       <b>\n|         <big>\n|           <em>\n|             <strong>\n|     <big>\n|       <em>\n|         <strong>\n|           <div>\n|             <a>\n|               \"X\""
+  },
+  {
+    "test": "tests22.dat::1",
+    "file": "tests22.dat",
+    "index": 1,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <html>\n|   <head>\n|   <body>\n|     <a>\n|       <b>\n|     <b>\n|       <div>\n|         id=\"1\"\n|         <a>\n|         <div>\n|           id=\"2\"\n|           <a>\n|           <div>\n|             id=\"3\"\n|             <a>\n|             <div>\n|               id=\"4\"\n|               <a>\n|               <div>\n|                 id=\"5\"\n|                 <a>\n|                 <div>\n|                   id=\"6\"\n|                   <a>\n|                   <div>\n|                     id=\"7\"\n|                     <a>\n|                     <div>\n|                       id=\"8\"\n|                       <a>\n|                         \"A\"",
+    "actual": "#document\n| <html>\n|   <head>\n|   <body>\n|     <a>\n|       <b>\n|     <b>\n|       <div>\n|         id=\"1\"\n|         <a>\n|         <div>\n|           id=\"2\"\n|           <a>\n|           <div>\n|             id=\"3\"\n|             <a>\n|             <div>\n|               id=\"4\"\n|               <a>\n|               <div>\n|                 id=\"5\"\n|                 <a>\n|                 <div>\n|                   id=\"6\"\n|                   <a>\n|                   <div>\n|                     id=\"7\"\n|                     <a>\n|                     <div>\n|                       id=\"8\"\n|                       <a>\n|                         \"A\""
+  },
+  {
+    "test": "tests22.dat::2",
+    "file": "tests22.dat",
+    "index": 2,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <html>\n|   <head>\n|   <body>\n|     <a>\n|       <b>\n|     <b>\n|       <div>\n|         id=\"1\"\n|         <a>\n|         <div>\n|           id=\"2\"\n|           <a>\n|           <div>\n|             id=\"3\"\n|             <a>\n|             <div>\n|               id=\"4\"\n|               <a>\n|               <div>\n|                 id=\"5\"\n|                 <a>\n|                 <div>\n|                   id=\"6\"\n|                   <a>\n|                   <div>\n|                     id=\"7\"\n|                     <a>\n|                     <div>\n|                       id=\"8\"\n|                       <a>\n|                         <div>\n|                           id=\"9\"\n|                           \"A\"",
+    "actual": "#document\n| <html>\n|   <head>\n|   <body>\n|     <a>\n|       <b>\n|     <b>\n|       <div>\n|         id=\"1\"\n|         <a>\n|         <div>\n|           id=\"2\"\n|           <a>\n|           <div>\n|             id=\"3\"\n|             <a>\n|             <div>\n|               id=\"4\"\n|               <a>\n|               <div>\n|                 id=\"5\"\n|                 <a>\n|                 <div>\n|                   id=\"6\"\n|                   <a>\n|                   <div>\n|                     id=\"7\"\n|                     <a>\n|                     <div>\n|                       id=\"8\"\n|                       <a>\n|                         <div>\n|                           id=\"9\"\n|                           \"A\""
+  },
+  {
+    "test": "tests23.dat::0",
+    "file": "tests23.dat",
+    "index": 0,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <html>\n|   <head>\n|   <body>\n|     <p>\n|       <font>\n|         size=\"4\"\n|         <font>\n|           color=\"red\"\n|           <font>\n|             size=\"4\"\n|             <font>\n|               size=\"4\"\n|               <font>\n|                 size=\"4\"\n|                 <font>\n|                   size=\"4\"\n|                   <font>\n|                     size=\"4\"\n|                     <font>\n|                       color=\"red\"\n|     <p>\n|       <font>\n|         color=\"red\"\n|         <font>\n|           size=\"4\"\n|           <font>\n|             size=\"4\"\n|             <font>\n|               size=\"4\"\n|               <font>\n|                 color=\"red\"\n|                 \"X\"",
+    "actual": "#document\n| <html>\n|   <head>\n|   <body>\n|     <p>\n|       <font>\n|         size=\"4\"\n|         <font>\n|           color=\"red\"\n|           <font>\n|             size=\"4\"\n|             <font>\n|               size=\"4\"\n|               <font>\n|                 size=\"4\"\n|                 <font>\n|                   size=\"4\"\n|                   <font>\n|                     size=\"4\"\n|                     <font>\n|                       color=\"red\"\n|     <p>\n|       <font>\n|         color=\"red\"\n|         <font>\n|           size=\"4\"\n|           <font>\n|             size=\"4\"\n|             <font>\n|               size=\"4\"\n|               <font>\n|                 color=\"red\"\n|                 \"X\""
+  },
+  {
+    "test": "tests23.dat::1",
+    "file": "tests23.dat",
+    "index": 1,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <html>\n|   <head>\n|   <body>\n|     <p>\n|       <font>\n|         size=\"4\"\n|         <font>\n|           size=\"4\"\n|           <font>\n|             size=\"4\"\n|             <font>\n|               size=\"4\"\n|     <p>\n|       <font>\n|         size=\"4\"\n|         <font>\n|           size=\"4\"\n|           <font>\n|             size=\"4\"\n|             \"X\"",
+    "actual": "#document\n| <html>\n|   <head>\n|   <body>\n|     <p>\n|       <font>\n|         size=\"4\"\n|         <font>\n|           size=\"4\"\n|           <font>\n|             size=\"4\"\n|             <font>\n|               size=\"4\"\n|     <p>\n|       <font>\n|         size=\"4\"\n|         <font>\n|           size=\"4\"\n|           <font>\n|             size=\"4\"\n|             \"X\""
+  },
+  {
+    "test": "tests23.dat::2",
+    "file": "tests23.dat",
+    "index": 2,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <html>\n|   <head>\n|   <body>\n|     <p>\n|       <font>\n|         size=\"4\"\n|         <font>\n|           size=\"4\"\n|           <font>\n|             size=\"4\"\n|             <font>\n|               size=\"5\"\n|               <font>\n|                 size=\"4\"\n|     <p>\n|       <font>\n|         size=\"4\"\n|         <font>\n|           size=\"4\"\n|           <font>\n|             size=\"5\"\n|             <font>\n|               size=\"4\"\n|               \"X\"",
+    "actual": "#document\n| <html>\n|   <head>\n|   <body>\n|     <p>\n|       <font>\n|         size=\"4\"\n|         <font>\n|           size=\"4\"\n|           <font>\n|             size=\"4\"\n|             <font>\n|               size=\"5\"\n|               <font>\n|                 size=\"4\"\n|     <p>\n|       <font>\n|         size=\"4\"\n|         <font>\n|           size=\"4\"\n|           <font>\n|             size=\"5\"\n|             <font>\n|               size=\"4\"\n|               \"X\""
+  },
+  {
+    "test": "tests24.dat::0",
+    "file": "tests24.dat",
+    "index": 0,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <!DOCTYPE html>\n| <html>\n|   <head>\n|   <body>\n|     \"≂̸\"",
+    "actual": "#document\n| <!DOCTYPE html>\n| <html>\n|   <head>\n|   <body>\n|     \"≂̸\""
+  },
+  {
+    "test": "tests24.dat::1",
+    "file": "tests24.dat",
+    "index": 1,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <!DOCTYPE html>\n| <html>\n|   <head>\n|   <body>\n|     \"≂̸A\"",
+    "actual": "#document\n| <!DOCTYPE html>\n| <html>\n|   <head>\n|   <body>\n|     \"≂̸A\""
+  },
+  {
+    "test": "tests24.dat::2",
+    "file": "tests24.dat",
+    "index": 2,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <!DOCTYPE html>\n| <html>\n|   <head>\n|   <body>\n|     \"  \"",
+    "actual": "#document\n| <!DOCTYPE html>\n| <html>\n|   <head>\n|   <body>\n|     \"  \""
+  },
+  {
+    "test": "tests25.dat::0",
+    "file": "tests25.dat",
+    "index": 0,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <!DOCTYPE html>\n| <html>\n|   <head>\n|   <body>\n|     <foo>\n|       \"A\"",
+    "actual": "#document\n| <!DOCTYPE html>\n| <html>\n|   <head>\n|   <body>\n|     <foo>\n|       \"A\""
+  },
+  {
+    "test": "tests25.dat::1",
+    "file": "tests25.dat",
+    "index": 1,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <!DOCTYPE html>\n| <html>\n|   <head>\n|   <body>\n|     <area>\n|     \"A\"",
+    "actual": "#document\n| <!DOCTYPE html>\n| <html>\n|   <head>\n|   <body>\n|     <area>\n|     \"A\""
+  },
+  {
+    "test": "tests25.dat::2",
+    "file": "tests25.dat",
+    "index": 2,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <!DOCTYPE html>\n| <html>\n|   <head>\n|   <body>\n|     <base>\n|     \"A\"",
+    "actual": "#document\n| <!DOCTYPE html>\n| <html>\n|   <head>\n|   <body>\n|     <base>\n|     \"A\""
+  },
+  {
+    "test": "tests26.dat::0",
+    "file": "tests26.dat",
+    "index": 0,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <!DOCTYPE html>\n| <html>\n|   <head>\n|   <body>\n|     <a>\n|       href=\"#1\"\n|       <nobr>\n|         \"1\"\n|       <nobr>\n|     <nobr>\n|       <br>\n|       <a>\n|         href=\"#2\"\n|     <a>\n|       href=\"#2\"\n|       <nobr>\n|         \"2\"\n|       <nobr>\n|     <nobr>\n|       <br>\n|       <a>\n|         href=\"#3\"\n|     <a>\n|       href=\"#3\"\n|       <nobr>\n|         \"3\"\n|       <nobr>",
+    "actual": "#document\n| <!DOCTYPE html>\n| <html>\n|   <head>\n|   <body>\n|     <a>\n|       href=\"#1\"\n|       <nobr>\n|         \"1\"\n|       <nobr>\n|     <nobr>\n|       <br>\n|       <a>\n|         href=\"#2\"\n|     <a>\n|       href=\"#2\"\n|       <nobr>\n|         \"2\"\n|       <nobr>\n|     <nobr>\n|       <br>\n|       <a>\n|         href=\"#3\"\n|     <a>\n|       href=\"#3\"\n|       <nobr>\n|         \"3\"\n|       <nobr>"
+  },
+  {
+    "test": "tests26.dat::1",
+    "file": "tests26.dat",
+    "index": 1,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <!DOCTYPE html>\n| <html>\n|   <head>\n|   <body>\n|     <b>\n|       <nobr>\n|         \"1\"\n|       <nobr>\n|     <nobr>\n|       <i>\n|     <i>\n|       <nobr>\n|         \"2\"\n|       <nobr>\n|     <nobr>\n|       \"3\"",
+    "actual": "#document\n| <!DOCTYPE html>\n| <html>\n|   <head>\n|   <body>\n|     <b>\n|       <nobr>\n|         \"1\"\n|       <nobr>\n|     <nobr>\n|       <i>\n|     <i>\n|       <nobr>\n|         \"2\"\n|       <nobr>\n|     <nobr>\n|       \"3\""
+  },
+  {
+    "test": "tests26.dat::2",
+    "file": "tests26.dat",
+    "index": 2,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <!DOCTYPE html>\n| <html>\n|   <head>\n|   <body>\n|     <b>\n|       <nobr>\n|         \"1\"\n|         <nobr>\n|           <i>\n|         <i>\n|           <nobr>\n|             \"2\"\n|           <nobr>\n|         <nobr>\n|           \"3\"\n|         <table>",
+    "actual": "#document\n| <!DOCTYPE html>\n| <html>\n|   <head>\n|   <body>\n|     <b>\n|       <nobr>\n|         \"1\"\n|         <nobr>\n|           <i>\n|         <i>\n|           <nobr>\n|             \"2\"\n|           <nobr>\n|         <nobr>\n|           \"3\"\n|         <table>"
+  },
+  {
+    "test": "tests3.dat::0",
+    "file": "tests3.dat",
+    "index": 0,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <html>\n|   <head>\n|     <style>\n|   <body>",
+    "actual": "#document\n| <html>\n|   <head>\n|     <style>\n|   <body>"
+  },
+  {
+    "test": "tests3.dat::1",
+    "file": "tests3.dat",
+    "index": 1,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <html>\n|   <head>\n|     <script>\n|   <body>",
+    "actual": "#document\n| <html>\n|   <head>\n|     <script>\n|   <body>"
+  },
+  {
+    "test": "tests3.dat::2",
+    "file": "tests3.dat",
+    "index": 2,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <html>\n|   <head>\n|     <style>\n|     <script>\n|   <!--   -->\n|   <!--   -->\n|   <body>",
+    "actual": "#document\n| <html>\n|   <head>\n|     <style>\n|     <script>\n|   <!--   -->\n|   <!--   -->\n|   <body>"
+  },
+  {
+    "test": "tests4.dat::0",
+    "file": "tests4.dat",
+    "index": 0,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| \"direct div content\"",
+    "actual": "#document\n| \"direct div content\""
+  },
+  {
+    "test": "tests4.dat::1",
+    "file": "tests4.dat",
+    "index": 1,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| \"direct textarea content\"",
+    "actual": "#document\n| \"direct textarea content\""
+  },
+  {
+    "test": "tests4.dat::2",
+    "file": "tests4.dat",
+    "index": 2,
+    "description": "textarea context puts the tokenizer in RCDATA, so tags are text",
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| \"textarea content with <em>pseudo</em> <foo>markup\"",
+    "actual": "#document\n| \"textarea content with <em>pseudo</em> <foo>markup\""
+  },
+  {
+    "test": "tests5.dat::0",
+    "file": "tests5.dat",
+    "index": 0,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <html>\n|   <head>\n|     <style>\n|       \" <!-- \"\n|   <body>\n|     \"x\"",
+    "actual": "#document\n| <html>\n|   <head>\n|     <style>\n|       \" <!-- \"\n|   <body>\n|     \"x\""
+  },
+  {
+    "test": "tests5.dat::1",
+    "file": "tests5.dat",
+    "index": 1,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <html>\n|   <head>\n|     <style>\n|       \" <!-- \"\n|     \" \"\n|   <body>\n|     \"--> x\"",
+    "actual": "#document\n| <html>\n|   <head>\n|     <style>\n|       \" <!-- \"\n|     \" \"\n|   <body>\n|     \"--> x\""
+  },
+  {
+    "test": "tests5.dat::2",
+    "file": "tests5.dat",
+    "index": 2,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <html>\n|   <head>\n|     <style>\n|       \" <!--> \"\n|   <body>\n|     \"x\"",
+    "actual": "#document\n| <html>\n|   <head>\n|     <style>\n|       \" <!--> \"\n|   <body>\n|     \"x\""
+  },
+  {
+    "test": "tests6.dat::0",
+    "file": "tests6.dat",
+    "index": 0,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <!DOCTYPE html>\n| <html>\n|   <head>\n|   \" \"\n|   <body>",
+    "actual": "#document\n| <!DOCTYPE html>\n| <html>\n|   <head>\n|   \" \"\n|   <body>"
+  },
+  {
+    "test": "tests6.dat::1",
+    "file": "tests6.dat",
+    "index": 1,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <!DOCTYPE html>\n| <html>\n|   <head>\n|   <body>\n|     <form>\n|       <div>\n|         <div>",
+    "actual": "#document\n| <!DOCTYPE html>\n| <html>\n|   <head>\n|   <body>\n|     <form>\n|       <div>\n|         <div>"
+  },
+  {
+    "test": "tests6.dat::2",
+    "file": "tests6.dat",
+    "index": 2,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <!DOCTYPE html>\n| <html>\n|   <head>\n|     <title>\n|       \"&\"\n|   <body>",
+    "actual": "#document\n| <!DOCTYPE html>\n| <html>\n|   <head>\n|     <title>\n|       \"&\"\n|   <body>"
+  },
+  {
+    "test": "tests7.dat::0",
+    "file": "tests7.dat",
+    "index": 0,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <!DOCTYPE html>\n| <html>\n|   <head>\n|   <body>\n|     <title>\n|       \"X\"",
+    "actual": "#document\n| <!DOCTYPE html>\n| <html>\n|   <head>\n|   <body>\n|     <title>\n|       \"X\""
+  },
+  {
+    "test": "tests7.dat::1",
+    "file": "tests7.dat",
+    "index": 1,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <!DOCTYPE html>\n| <html>\n|   <head>\n|   <body>\n|     <title>\n|       \"X\"\n|     <table>",
+    "actual": "#document\n| <!DOCTYPE html>\n| <html>\n|   <head>\n|   <body>\n|     <title>\n|       \"X\"\n|     <table>"
+  },
+  {
+    "test": "tests7.dat::2",
+    "file": "tests7.dat",
+    "index": 2,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <!DOCTYPE html>\n| <html>\n|   <head>\n|     <title>\n|       \"X\"\n|   <body>",
+    "actual": "#document\n| <!DOCTYPE html>\n| <html>\n|   <head>\n|     <title>\n|       \"X\"\n|   <body>"
+  },
+  {
+    "test": "tests8.dat::0",
+    "file": "tests8.dat",
+    "index": 0,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <html>\n|   <head>\n|   <body>\n|     <div>\n|       \"\n\"\n|       <div>\n|       \"\nx\"",
+    "actual": "#document\n| <html>\n|   <head>\n|   <body>\n|     <div>\n|       \"\n\"\n|       <div>\n|       \"\nx\""
+  },
+  {
+    "test": "tests8.dat::1",
+    "file": "tests8.dat",
+    "index": 1,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <html>\n|   <head>\n|   <body>\n|     <div>\n|       \"x\"\n|       <div>\n|       \"\nx\"",
+    "actual": "#document\n| <html>\n|   <head>\n|   <body>\n|     <div>\n|       \"x\"\n|       <div>\n|       \"\nx\""
+  },
+  {
+    "test": "tests8.dat::2",
+    "file": "tests8.dat",
+    "index": 2,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <html>\n|   <head>\n|   <body>\n|     <div>\n|       \"x\"\n|       <div>\n|       \"xx\"",
+    "actual": "#document\n| <html>\n|   <head>\n|   <body>\n|     <div>\n|       \"x\"\n|       <div>\n|       \"xx\""
+  },
+  {
+    "test": "tests9.dat::0",
+    "file": "tests9.dat",
+    "index": 0,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <!DOCTYPE html>\n| <html>\n|   <head>\n|   <body>\n|     <math math>",
+    "actual": "#document\n| <!DOCTYPE html>\n| <html>\n|   <head>\n|   <body>\n|     <math math>"
+  },
+  {
+    "test": "tests9.dat::1",
+    "file": "tests9.dat",
+    "index": 1,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <!DOCTYPE html>\n| <html>\n|   <head>\n|   <body>\n|     <math math>",
+    "actual": "#document\n| <!DOCTYPE html>\n| <html>\n|   <head>\n|   <body>\n|     <math math>"
+  },
+  {
+    "test": "tests9.dat::2",
+    "file": "tests9.dat",
+    "index": 2,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <!DOCTYPE html>\n| <html>\n|   <head>\n|   <body>\n|     <math math>\n|       <math mi>",
+    "actual": "#document\n| <!DOCTYPE html>\n| <html>\n|   <head>\n|   <body>\n|     <math math>\n|       <math mi>"
+  },
+  {
+    "test": "tests_innerHTML_1.dat::0",
+    "file": "tests_innerHTML_1.dat",
+    "index": 0,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <span>",
+    "actual": "#document\n| <span>"
+  },
+  {
+    "test": "tests_innerHTML_1.dat::1",
+    "file": "tests_innerHTML_1.dat",
+    "index": 1,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <span>",
+    "actual": "#document\n| <span>"
+  },
+  {
+    "test": "tests_innerHTML_1.dat::2",
+    "file": "tests_innerHTML_1.dat",
+    "index": 2,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <span>",
+    "actual": "#document\n| <span>"
+  },
+  {
+    "test": "tricky01.dat::0",
+    "file": "tricky01.dat",
+    "index": 0,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <html>\n|   <head>\n|   <body>\n|     <b>\n|     <p>\n|       <b>\n|         \"Bold \"\n|       \" Not bold\"\n|     \"\nAlso not bold.\"",
+    "actual": "#document\n| <html>\n|   <head>\n|   <body>\n|     <b>\n|     <p>\n|       <b>\n|         \"Bold \"\n|       \" Not bold\"\n|     \"\nAlso not bold.\""
+  },
+  {
+    "test": "tricky01.dat::1",
+    "file": "tricky01.dat",
+    "index": 1,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <html>\n|   <head>\n|   <body>\n|     <font>\n|       color=\"red\"\n|       <i>\n|         \"Italic and Red\"\n|     <i>\n|       <p>\n|         <font>\n|           color=\"red\"\n|           \"Italic and Red \"\n|         \" Just italic.\"\n|       \" Italic only.\"\n|     \" Plain\n\"\n|     <p>\n|       \"I should not be red. \"\n|       <font>\n|         color=\"red\"\n|         \"Red. \"\n|         <i>\n|           \"Italic and red.\"\n|     <font>\n|       color=\"red\"\n|       <i>\n|         \"\n\"\n|     <p>\n|       <font>\n|         color=\"red\"\n|         <i>\n|           \"Italic and red. \"\n|         \" Red.\"\n|       \" I should not be red.\"\n|     \"\n\"\n|     <b>\n|       \"Bold \"\n|       <i>\n|         \"Bold and italic\"\n|     <i>\n|       \" Only Italic \"\n|     \" Plain\"",
+    "actual": "#document\n| <html>\n|   <head>\n|   <body>\n|     <font>\n|       color=\"red\"\n|       <i>\n|         \"Italic and Red\"\n|     <i>\n|       <p>\n|         <font>\n|           color=\"red\"\n|           \"Italic and Red \"\n|         \" Just italic.\"\n|       \" Italic only.\"\n|     \" Plain\n\"\n|     <p>\n|       \"I should not be red. \"\n|       <font>\n|         color=\"red\"\n|         \"Red. \"\n|         <i>\n|           \"Italic and red.\"\n|     <font>\n|       color=\"red\"\n|       <i>\n|         \"\n\"\n|     <p>\n|       <font>\n|         color=\"red\"\n|         <i>\n|           \"Italic and red. \"\n|         \" Red.\"\n|       \" I should not be red.\"\n|     \"\n\"\n|     <b>\n|       \"Bold \"\n|       <i>\n|         \"Bold and italic\"\n|     <i>\n|       \" Only Italic \"\n|     \" Plain\""
+  },
+  {
+    "test": "tricky01.dat::2",
+    "file": "tricky01.dat",
+    "index": 2,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <html>\n|   <head>\n|   <body>\n|     \"\n\"\n|     <p>\n|       <font>\n|         size=\"7\"\n|         \"First paragraph.\"\n|     <font>\n|       size=\"7\"\n|       \"\n\"\n|       <p>\n|         \"Second paragraph.\"\n|     \"\n\"\n|     <b>\n|     <p>\n|       <b>\n|         <i>\n|           \"Bold and Italic\"\n|       <i>\n|         \" Italic\"",
+    "actual": "#document\n| <html>\n|   <head>\n|   <body>\n|     \"\n\"\n|     <p>\n|       <font>\n|         size=\"7\"\n|         \"First paragraph.\"\n|     <font>\n|       size=\"7\"\n|       \"\n\"\n|       <p>\n|         \"Second paragraph.\"\n|     \"\n\"\n|     <b>\n|     <p>\n|       <b>\n|         <i>\n|           \"Bold and Italic\"\n|       <i>\n|         \" Italic\""
+  },
+  {
+    "test": "void-in-phrasing.dat::0",
+    "file": "void-in-phrasing.dat",
+    "index": 0,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <!DOCTYPE html>\n| <html>\n|   <head>\n|   <body>\n|     <p>\n|       <br>",
+    "actual": "#document\n| <!DOCTYPE html>\n| <html>\n|   <head>\n|   <body>\n|     <p>\n|       <br>"
+  },
+  {
+    "test": "void-in-phrasing.dat::1",
+    "file": "void-in-phrasing.dat",
+    "index": 1,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <!DOCTYPE html>\n| <html>\n|   <head>\n|   <body>\n|     <p>\n|       <br>\n|       \"text\"",
+    "actual": "#document\n| <!DOCTYPE html>\n| <html>\n|   <head>\n|   <body>\n|     <p>\n|       <br>\n|       \"text\""
+  },
+  {
+    "test": "void-in-phrasing.dat::2",
+    "file": "void-in-phrasing.dat",
+    "index": 2,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <!DOCTYPE html>\n| <html>\n|   <head>\n|   <body>\n|     <p>\n|       \"before\"\n|       <br>\n|       \"after\"",
+    "actual": "#document\n| <!DOCTYPE html>\n| <html>\n|   <head>\n|   <body>\n|     <p>\n|       \"before\"\n|       <br>\n|       \"after\""
+  },
+  {
+    "test": "webkit01.dat::0",
+    "file": "webkit01.dat",
+    "index": 0,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <html>\n|   <head>\n|   <body>\n|     \"Test\"",
+    "actual": "#document\n| <html>\n|   <head>\n|   <body>\n|     \"Test\""
+  },
+  {
+    "test": "webkit01.dat::1",
+    "file": "webkit01.dat",
+    "index": 1,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <html>\n|   <head>\n|   <body>\n|     <div>",
+    "actual": "#document\n| <html>\n|   <head>\n|   <body>\n|     <div>"
+  },
+  {
+    "test": "webkit01.dat::2",
+    "file": "webkit01.dat",
+    "index": 2,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <html>\n|   <head>\n|   <body>\n|     <div>\n|       \"Test\"",
+    "actual": "#document\n| <html>\n|   <head>\n|   <body>\n|     <div>\n|       \"Test\""
+  },
+  {
+    "test": "webkit02.dat::0",
+    "file": "webkit02.dat",
+    "index": 0,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <html>\n|   <head>\n|   <body>\n|     <foo>\n|       bar=\"qux/\"",
+    "actual": "#document\n| <html>\n|   <head>\n|   <body>\n|     <foo>\n|       bar=\"qux/\""
+  },
+  {
+    "test": "webkit02.dat::1",
+    "file": "webkit02.dat",
+    "index": 1,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <html>\n|   <head>\n|   <body>\n|     <p>\n|       id=\"status\"\n|       <noscript>\n|         \"<strong>A</strong>\"\n|       <span>\n|         \"B\"",
+    "actual": "#document\n| <html>\n|   <head>\n|   <body>\n|     <p>\n|       id=\"status\"\n|       <noscript>\n|         \"<strong>A</strong>\"\n|       <span>\n|         \"B\""
+  },
+  {
+    "test": "webkit02.dat::2",
+    "file": "webkit02.dat",
+    "index": 2,
+    "description": null,
+    "status": "Pass",
+    "pattern": null,
+    "expected": "#document\n| <html>\n|   <head>\n|   <body>\n|     <div>\n|       <sarcasm>\n|         <div>",
+    "actual": "#document\n| <html>\n|   <head>\n|   <body>\n|     <div>\n|       <sarcasm>\n|         <div>"
+  }
+]
