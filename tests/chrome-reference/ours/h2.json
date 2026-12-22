@@ -1,0 +1,52 @@
+{
+  "meta": {
+    "engine": "kyvelix",
+    "note": "No live H2 capture is possible: the KYVELIX TLS stack offers ALPN http/1.1 only, so HTTP/2 is never negotiated. This is the engine DECLARED profile, for comparison against the Chrome reference.",
+    "capturedAt": "2026-10-30T05:26:44.383Z"
+  },
+  "h2": {
+    "source": "crates/net/src/h2/fingerprint.rs H2Profile::chrome_131_windows()",
+    "alpnOffered": [
+      "http/1.1"
+    ],
+    "alpnSource": "crates/net/src/tls.rs:75 (default_connector)",
+    "settings": [
+      {
+        "id": 1,
+        "name": "SETTINGS_HEADER_TABLE_SIZE",
+        "value": 65536
+      },
+      {
+        "id": 2,
+        "name": "SETTINGS_ENABLE_PUSH",
+        "value": 0
+      },
+      {
+        "id": 3,
+        "name": "SETTINGS_MAX_CONCURRENT_STREAMS",
+        "value": 1000
+      },
+      {
+        "id": 4,
+        "name": "SETTINGS_INITIAL_WINDOW_SIZE",
+        "value": 6291456
+      },
+      {
+        "id": 5,
+        "name": "SETTINGS_MAX_FRAME_SIZE",
+        "value": 16384
+      },
+      {
+        "id": 6,
+        "name": "SETTINGS_MAX_HEADER_LIST_SIZE",
+        "value": 262144
+      }
+    ],
+    "sendPriority": false,
+    "initialConnectionWindowUpdate": 15663106,
+    "initialStreamWindow": 6291456,
+    "usePriorityUpdate": true,
+    "wired": false,
+    "wiringNote": "H2Profile/build_client_preface are re-exported from crates/net/src/lib.rs:31 but never called by crates/net/src/client.rs — the h2 module is dead code."
+  }
+}

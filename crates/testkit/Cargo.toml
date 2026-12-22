@@ -1,0 +1,156 @@
+[package]
+name = "testkit"
+version = "0.1.0"
+edition = "2021"
+description = "Test kit: WPT runner, test262 runner, benchmarks"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/kyvelix/kyvelix"
+
+[[bin]]
+name = "kyvelix-bench-gate"
+path = "src/bench_gate.rs"
+
+[[bin]]
+name = "kyvelix-wpt"
+path = "src/wpt_main.rs"
+
+[[bin]]
+name = "kyvelix-test262"
+path = "src/test262_main.rs"
+
+[[bin]]
+name = "kyvelix-soak"
+path = "src/soak.rs"
+
+[[bin]]
+name = "kyvelix-phases"
+path = "src/phases.rs"
+
+[[bin]]
+name = "kyvelix-gate-runner"
+path = "src/gate_runner.rs"
+
+# KYVELIX-W342A: the five-way decomposition of the js-labelled interval
+# (JS CPU / Rust callback CPU / network blocking / timer waiting / lock
+# contention) from the W338A tracer + `[net]`/`[perf]` evidence.
+[[bin]]
+name = "kyvelix-breakdown"
+path = "src/breakdown_main.rs"
+
+# KYVELIX-W342A: harness-independent readiness (lifecycle events + CDP
+# Performance timing, no settle window, no paint poll) for KYVELIX AND
+# native Chrome under an identical page and network.
+[[bin]]
+name = "kyvelix-baseline"
+path = "src/baseline.rs"
+
+# KYVELIX-W375A: scraping performance benchmark — event-driven
+# time-to-correct-extraction (no paint poll, no fixed settle), legacy waits
+# behind --legacy-waits, QuickJS vs JSC on the live scraping corpus.
+[[bin]]
+name = "kyvelix-scrape"
+path = "src/scrape_main.rs"
+
+# KYVELIX-W384A: sprint acceptance — structured extraction parity across
+# JSC/QuickJS/native Chrome 131, tree RSS/PSS/CPU, and 1/20-tab throughput.
+[[bin]]
+name = "kyvelix-acceptance"
+path = "src/acceptance_main.rs"
+
+# KYVELIX-W386A: the five demanded measurements — host-call overhead, DOM
+# bridge cost, world-init attribution, navigation critical path, no-paint mode.
+[[bin]]
+name = "kyvelix-w386"
+path = "src/w386_main.rs"
+
+# KYVELIX-W391A: HN DCL-pump + script-execute attribution (baseline phase
+# table + CDP-instrumented callback/host/microtask attribution).
+[[bin]]
+name = "kyvelix-w391"
+path = "src/w391_main.rs"
+
+[dependencies]
+kyvelix-core = { package = "core", path = "../core" }
+dom = { path = "../dom" }
+css = { path = "../css" }
+layout = { path = "../layout" }
+jsrt = { path = "../jsrt", features = ["backend-jsc"] }
+# cdp is intentionally NOT a testkit dependency: the CDP client lives in
+# testkit::harness (tungstenite-based). Kept out to avoid pulling in cdp's
+# pre-existing dispatch.rs compile errors into the testkit build graph.
+kyvelix-fp = { package = "fp", path = "../fp" }
+quickjs-ng = { path = "../../third_party/quickjs-ng" }
+thiserror = { workspace = true }
+smallvec = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+tokio = { workspace = true }
+criterion = { workspace = true }
+proptest = { workspace = true }
+# rustls backend (same as cdp): the native-tls backend links the SYSTEM
+# OpenSSL, which breaks the -static-pie release link (libcrypto.a needs
+# -lz/-lzstd/-ljitterentropy that -nodefaultlibs drops) and segfaults at
+# runtime on mismatched libcrypto.so.3.
+tungstenite = { version = "0.21", default-features = false, features = ["rustls-tls-webpki-roots", "handshake"] }
+tokio-tungstenite = { version = "0.21", default-features = false, features = ["rustls-tls-webpki-roots", "connect"] }
+futures = { workspace = true }
+url = { workspace = true }
+anyhow = { workspace = true }
+ureq = { workspace = true }
+# KYVELIX-W405A: deterministic 3-mode local replay (A extraction /
+# B extraction+visual-block / C full_compat) over saved loopback fixtures.
+[[bin]]
+name = "kyvelix-replay"
+path = "src/replay_main.rs"
+
+# KYVELIX-W419A: per-tab memory ledger + duplicate-representation profiler
+# (native Rust DOM/CSS structural bytes vs JS/QuickJS heap, net buffers,
+# post-close retention; read-only on every non-testkit crate).
+[[bin]]
+name = "kyvelix-w419"
+path = "src/w419_main.rs"
+
+# KYVELIX-W425A: global bottleneck sweep A–Z — 10 deterministic site-class
+# fixtures + live sites, QuickJS default + JSC opt-in + Chrome 131 CDP
+# comparison, per-phase timing / requests / bytes / RSS / PSS / CPU.
+[[bin]]
+name = "kyvelix-w425"
+path = "src/w425_main.rs"
+
+# KYVELIX-W434A: extraction-mode synchronous resource-loading diagnosis —
+# reuses the W425A fixtures, adds per-request server timing + per-type
+# response delay (RTT vs parse-CPU discriminator), derived no-img/64-img
+# fixtures, parseFragment span attribution, and the QuickJS timeout repro.
+[[bin]]
+name = "kyvelix-w434"
+path = "src/w434_main.rs"
+
+# KYVELIX-W453A: deterministic async content readiness harness — old
+# extraction predicate vs visible-text + quiescence contract over loopback
+# fixtures (setTimeout(0), fetch().then, MutationObserver, rAF, 200 ms
+# delayed script, shadow DOM, iframe, script-source trap, hanging fetch).
+[[bin]]
+name = "kyvelix-async-ready"
+path = "src/async_ready_main.rs"
+
+# KYVELIX-W458A: deterministic jobs/sec benchmark — tab pool (per-tab CDP
+# connections) vs single connection vs new-tab vs soak, QuickJS/JSC/Chrome,
+# per-job breakdown, PSS/CPU, first-job vs steady-state attribution.
+[[bin]]
+name = "kyvelix-w458"
+path = "src/w458_main.rs"
+
+# KYVELIX-W464A: per-job CPU/time attribution harness — single-tab phase
+# breakdown (attach/enable, navigate, doc fetch, parse/load, readiness,
+# extraction, CDP JSON, teardown), stderr pipe/null/file cost, and deferred
+# native-fastpath materialization probe.
+[[bin]]
+name = "kyvelix-w464"
+path = "src/w464_main.rs"
+
+# KYVELIX-W469A: native readiness + native extraction default path — parity
+# (native vs JS-shim extraction on static/ssr/spa replay + HN/example) and
+# default-wiring verification (native-first, JS fallback, deferred preserved).
+[[bin]]
+name = "kyvelix-w469"
+path = "src/w469_main.rs"

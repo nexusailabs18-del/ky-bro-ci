@@ -1,0 +1,338 @@
+{
+  "meta": {
+    "chromeVersion": "Chrome/131.0.6778.33/@99e6d712212c16b4aaf9747203cd21f893692475",
+    "oursVersion": "Chrome/131.0.6778.33/@kyvelix",
+    "chromeUserAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/131.0.0.0 Safari/537.36",
+    "oursUserAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.6778.33 Safari/537.36",
+    "probeFieldCount": 212,
+    "matched": 190,
+    "divergent": 22,
+    "generatedAt": "2026-11-19T23:27:30.481Z"
+  },
+  "counts": {
+    "P0": 5,
+    "P1": 11,
+    "P2": 4,
+    "P3": 2
+  },
+  "divergences": [
+    {
+      "field": "CSS.computed.body",
+      "kind": "value-diff",
+      "severity": "P0",
+      "chrome": "{\"fontFamily\":\"system-ui, sans-serif\",\"fontSize\":\"16px\",\"color\":\"rgb(0, 0, 0)\",\"backgroundColor\":\"rgba(0, 0, 0, 0)\",\"lineHeight\":\"25.6px\"}",
+      "ours": "{\"fontFamily\":\"\\\"Times New Roman\\\"\",\"fontSize\":\"16px\",\"color\":\"rgb(0, 0, 0)\",\"backgroundColor\":\"rgba(0, 0, 0, 0)\",\"lineHeight\":\"normal\"}"
+    },
+    {
+      "field": "Canvas2D.fontMetrics",
+      "kind": "value-diff",
+      "severity": "P1",
+      "chrome": "{\"width\":126.2734375,\"actualBoundingBoxAscent\":12,\"actualBoundingBoxDescent\":3,\"fontBoundingBoxAscent\":14}",
+      "ours": "{\"width\":133.76,\"actualBoundingBoxAscent\":12,\"actualBoundingBoxDescent\":3.2,\"fontBoundingBoxAscent\":14.4}"
+    },
+    {
+      "field": "Canvas2D.geometryHash",
+      "kind": "value-diff",
+      "severity": "P1",
+      "chrome": "20be3b68",
+      "ours": "73e1e8dc"
+    },
+    {
+      "field": "Canvas2D.textHash",
+      "kind": "value-diff",
+      "severity": "P1",
+      "chrome": "3ac8e890",
+      "ours": "17998ea8"
+    },
+    {
+      "field": "Error.stack.format",
+      "kind": "value-diff",
+      "severity": "P0",
+      "chrome": "TypeError: Cannot read properties of null (reading 'x') ||     at <anonymous>:226:16",
+      "ours": "TypeError: Cannot read properties of null (reading 'x') ||     at <anonymous>:227:11"
+    },
+    {
+      "field": "Math.random.firstTwo",
+      "kind": "value-diff",
+      "severity": "P3",
+      "chrome": "0.4187072518828993|0.2698928007083847",
+      "ours": "0.0004937126607462|0.9241237781836658"
+    },
+    {
+      "field": "Math.random.samples",
+      "kind": "value-diff",
+      "severity": "P3",
+      "chrome": "[0.12997624140602304,0.5123647648537135,0.5954202683668532,0.8639323443303948,0.9565711848666043,0.330504475773685,0.15841073215394363,0.2737832339498538]",
+      "ours": "[0.779867457221217,0.9051504601301674,0.6592484909887828,0.3279821622455841,0.3050838930199298,0.18877511968278182,0.04349959642560264,0.8561472185771042]"
+    },
+    {
+      "field": "document.documentElement.clientWidth",
+      "kind": "value-diff",
+      "severity": "P1",
+      "chrome": 1265,
+      "ours": 1280
+    },
+    {
+      "field": "misc.globalThis.keys",
+      "kind": "value-diff",
+      "severity": "P0",
+      "chrome": "1156:AbortController,AbortSignal,AbsoluteOrientationSensor,AbstractRange,Accelerometer",
+      "ours": "616:AbortController,AbortSignal,AbstractRange,AggregateError,Animation"
+    },
+    {
+      "field": "misc.window.keys",
+      "kind": "value-diff",
+      "severity": "P0",
+      "chrome": "1156:AbortController,AbortSignal,AbsoluteOrientationSensor,AbstractRange,Accelerometer",
+      "ours": "616:AbortController,AbortSignal,AbstractRange,AggregateError,Animation"
+    },
+    {
+      "field": "navigator.appVersion",
+      "kind": "value-diff",
+      "severity": "P0",
+      "chrome": "5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/131.0.0.0 Safari/537.36",
+      "ours": "5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.6778.33 Safari/537.36"
+    },
+    {
+      "field": "navigator.connection",
+      "kind": "value-diff",
+      "severity": "P2",
+      "chrome": "{\"effectiveType\":\"4g\",\"downlink\":1.35,\"rtt\":100,\"saveData\":false}",
+      "ours": "{\"effectiveType\":\"4g\",\"downlink\":10,\"rtt\":100,\"saveData\":false}"
+    },
+    {
+      "field": "navigator.hardwareConcurrency",
+      "kind": "value-diff",
+      "severity": "P2",
+      "chrome": 12,
+      "ours": 8
+    },
+    {
+      "field": "navigator.languages",
+      "kind": "value-diff",
+      "severity": "P2",
+      "chrome": "[\"en-US\"]",
+      "ours": "[\"en-US\",\"en\"]"
+    },
+    {
+      "field": "navigator.userAgent",
+      "kind": "value-diff",
+      "severity": "P2",
+      "chrome": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/131.0.0.0 Safari/537.36",
+      "ours": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.6778.33 Safari/537.36"
+    },
+    {
+      "field": "screen.availHeight",
+      "kind": "value-diff",
+      "severity": "P1",
+      "chrome": 600,
+      "ours": 1040
+    },
+    {
+      "field": "screen.availWidth",
+      "kind": "value-diff",
+      "severity": "P1",
+      "chrome": 800,
+      "ours": 1920
+    },
+    {
+      "field": "screen.height",
+      "kind": "value-diff",
+      "severity": "P1",
+      "chrome": 600,
+      "ours": 1080
+    },
+    {
+      "field": "screen.width",
+      "kind": "value-diff",
+      "severity": "P1",
+      "chrome": 800,
+      "ours": 1920
+    },
+    {
+      "field": "window.outerHeight",
+      "kind": "value-diff",
+      "severity": "P1",
+      "chrome": 720,
+      "ours": 808
+    },
+    {
+      "field": "window.screenX",
+      "kind": "value-diff",
+      "severity": "P1",
+      "chrome": 10,
+      "ours": 0
+    },
+    {
+      "field": "window.screenY",
+      "kind": "value-diff",
+      "severity": "P1",
+      "chrome": 10,
+      "ours": 0
+    }
+  ],
+  "bySeverity": {
+    "P0": [
+      {
+        "field": "CSS.computed.body",
+        "kind": "value-diff",
+        "severity": "P0",
+        "chrome": "{\"fontFamily\":\"system-ui, sans-serif\",\"fontSize\":\"16px\",\"color\":\"rgb(0, 0, 0)\",\"backgroundColor\":\"rgba(0, 0, 0, 0)\",\"lineHeight\":\"25.6px\"}",
+        "ours": "{\"fontFamily\":\"\\\"Times New Roman\\\"\",\"fontSize\":\"16px\",\"color\":\"rgb(0, 0, 0)\",\"backgroundColor\":\"rgba(0, 0, 0, 0)\",\"lineHeight\":\"normal\"}"
+      },
+      {
+        "field": "Error.stack.format",
+        "kind": "value-diff",
+        "severity": "P0",
+        "chrome": "TypeError: Cannot read properties of null (reading 'x') ||     at <anonymous>:226:16",
+        "ours": "TypeError: Cannot read properties of null (reading 'x') ||     at <anonymous>:227:11"
+      },
+      {
+        "field": "misc.globalThis.keys",
+        "kind": "value-diff",
+        "severity": "P0",
+        "chrome": "1156:AbortController,AbortSignal,AbsoluteOrientationSensor,AbstractRange,Accelerometer",
+        "ours": "616:AbortController,AbortSignal,AbstractRange,AggregateError,Animation"
+      },
+      {
+        "field": "misc.window.keys",
+        "kind": "value-diff",
+        "severity": "P0",
+        "chrome": "1156:AbortController,AbortSignal,AbsoluteOrientationSensor,AbstractRange,Accelerometer",
+        "ours": "616:AbortController,AbortSignal,AbstractRange,AggregateError,Animation"
+      },
+      {
+        "field": "navigator.appVersion",
+        "kind": "value-diff",
+        "severity": "P0",
+        "chrome": "5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/131.0.0.0 Safari/537.36",
+        "ours": "5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.6778.33 Safari/537.36"
+      }
+    ],
+    "P1": [
+      {
+        "field": "Canvas2D.fontMetrics",
+        "kind": "value-diff",
+        "severity": "P1",
+        "chrome": "{\"width\":126.2734375,\"actualBoundingBoxAscent\":12,\"actualBoundingBoxDescent\":3,\"fontBoundingBoxAscent\":14}",
+        "ours": "{\"width\":133.76,\"actualBoundingBoxAscent\":12,\"actualBoundingBoxDescent\":3.2,\"fontBoundingBoxAscent\":14.4}"
+      },
+      {
+        "field": "Canvas2D.geometryHash",
+        "kind": "value-diff",
+        "severity": "P1",
+        "chrome": "20be3b68",
+        "ours": "73e1e8dc"
+      },
+      {
+        "field": "Canvas2D.textHash",
+        "kind": "value-diff",
+        "severity": "P1",
+        "chrome": "3ac8e890",
+        "ours": "17998ea8"
+      },
+      {
+        "field": "document.documentElement.clientWidth",
+        "kind": "value-diff",
+        "severity": "P1",
+        "chrome": 1265,
+        "ours": 1280
+      },
+      {
+        "field": "screen.availHeight",
+        "kind": "value-diff",
+        "severity": "P1",
+        "chrome": 600,
+        "ours": 1040
+      },
+      {
+        "field": "screen.availWidth",
+        "kind": "value-diff",
+        "severity": "P1",
+        "chrome": 800,
+        "ours": 1920
+      },
+      {
+        "field": "screen.height",
+        "kind": "value-diff",
+        "severity": "P1",
+        "chrome": 600,
+        "ours": 1080
+      },
+      {
+        "field": "screen.width",
+        "kind": "value-diff",
+        "severity": "P1",
+        "chrome": 800,
+        "ours": 1920
+      },
+      {
+        "field": "window.outerHeight",
+        "kind": "value-diff",
+        "severity": "P1",
+        "chrome": 720,
+        "ours": 808
+      },
+      {
+        "field": "window.screenX",
+        "kind": "value-diff",
+        "severity": "P1",
+        "chrome": 10,
+        "ours": 0
+      },
+      {
+        "field": "window.screenY",
+        "kind": "value-diff",
+        "severity": "P1",
+        "chrome": 10,
+        "ours": 0
+      }
+    ],
+    "P2": [
+      {
+        "field": "navigator.connection",
+        "kind": "value-diff",
+        "severity": "P2",
+        "chrome": "{\"effectiveType\":\"4g\",\"downlink\":1.35,\"rtt\":100,\"saveData\":false}",
+        "ours": "{\"effectiveType\":\"4g\",\"downlink\":10,\"rtt\":100,\"saveData\":false}"
+      },
+      {
+        "field": "navigator.hardwareConcurrency",
+        "kind": "value-diff",
+        "severity": "P2",
+        "chrome": 12,
+        "ours": 8
+      },
+      {
+        "field": "navigator.languages",
+        "kind": "value-diff",
+        "severity": "P2",
+        "chrome": "[\"en-US\"]",
+        "ours": "[\"en-US\",\"en\"]"
+      },
+      {
+        "field": "navigator.userAgent",
+        "kind": "value-diff",
+        "severity": "P2",
+        "chrome": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/131.0.0.0 Safari/537.36",
+        "ours": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.6778.33 Safari/537.36"
+      }
+    ],
+    "P3": [
+      {
+        "field": "Math.random.firstTwo",
+        "kind": "value-diff",
+        "severity": "P3",
+        "chrome": "0.4187072518828993|0.2698928007083847",
+        "ours": "0.0004937126607462|0.9241237781836658"
+      },
+      {
+        "field": "Math.random.samples",
+        "kind": "value-diff",
+        "severity": "P3",
+        "chrome": "[0.12997624140602304,0.5123647648537135,0.5954202683668532,0.8639323443303948,0.9565711848666043,0.330504475773685,0.15841073215394363,0.2737832339498538]",
+        "ours": "[0.779867457221217,0.9051504601301674,0.6592484909887828,0.3279821622455841,0.3050838930199298,0.18877511968278182,0.04349959642560264,0.8561472185771042]"
+      }
+    ]
+  }
+}

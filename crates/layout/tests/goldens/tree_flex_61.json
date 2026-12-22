@@ -1,0 +1,156 @@
+{
+  "kind": "tree",
+  "name": "tree_flex_61",
+  "viewport": [
+    800.0,
+    600.0
+  ],
+  "mode": "flex",
+  "nodes": [
+    {
+      "name": "c",
+      "type": "flex",
+      "style": {
+        "width": "800px",
+        "height": "600px",
+        "margin": null,
+        "padding": null,
+        "border": null,
+        "position": null,
+        "left": null,
+        "top": null,
+        "right": null,
+        "bottom": null,
+        "float": null,
+        "clear": null,
+        "col_start": null,
+        "col_end": null,
+        "row_start": null,
+        "row_end": null,
+        "grow": null,
+        "shrink": null,
+        "basis": null,
+        "flex": {
+          "direction": "column",
+          "wrap": null,
+          "justify": null,
+          "align_items": "flex-end",
+          "gap": null
+        },
+        "grid": null
+      },
+      "children": [
+        {
+          "name": "i0",
+          "type": "block",
+          "style": {
+            "width": "100px",
+            "height": "50px",
+            "margin": null,
+            "padding": null,
+            "border": null,
+            "position": null,
+            "left": null,
+            "top": null,
+            "right": null,
+            "bottom": null,
+            "float": null,
+            "clear": null,
+            "col_start": null,
+            "col_end": null,
+            "row_start": null,
+            "row_end": null,
+            "grow": null,
+            "shrink": null,
+            "basis": null,
+            "flex": null,
+            "grid": null
+          },
+          "children": []
+        },
+        {
+          "name": "i1",
+          "type": "block",
+          "style": {
+            "width": "100px",
+            "height": "50px",
+            "margin": null,
+            "padding": null,
+            "border": null,
+            "position": null,
+            "left": null,
+            "top": null,
+            "right": null,
+            "bottom": null,
+            "float": null,
+            "clear": null,
+            "col_start": null,
+            "col_end": null,
+            "row_start": null,
+            "row_end": null,
+            "grow": null,
+            "shrink": null,
+            "basis": null,
+            "flex": null,
+            "grid": null
+          },
+          "children": []
+        },
+        {
+          "name": "i2",
+          "type": "block",
+          "style": {
+            "width": "100px",
+            "height": "50px",
+            "margin": null,
+            "padding": null,
+            "border": null,
+            "position": null,
+            "left": null,
+            "top": null,
+            "right": null,
+            "bottom": null,
+            "float": null,
+            "clear": null,
+            "col_start": null,
+            "col_end": null,
+            "row_start": null,
+            "row_end": null,
+            "grow": null,
+            "shrink": null,
+            "basis": null,
+            "flex": null,
+            "grid": null
+          },
+          "children": []
+        }
+      ]
+    }
+  ],
+  "expected": {
+    "c": {
+      "x": 0.0,
+      "y": 0.0,
+      "w": 800.0,
+      "h": 600.0
+    },
+    "i0": {
+      "x": 0.0,
+      "y": 0.0,
+      "w": 100.0,
+      "h": 50.0
+    },
+    "i1": {
+      "x": 0.0,
+      "y": 50.0,
+      "w": 100.0,
+      "h": 50.0
+    },
+    "i2": {
+      "x": 0.0,
+      "y": 100.0,
+      "w": 100.0,
+      "h": 50.0
+    }
+  }
+}

@@ -1,0 +1,10 @@
+[2m2026-10-26T02:40:34.137430Z[0m [32m INFO[0m [2mkyvelix::boot[0m[2m:[0m Starting KYVELIX boot sequence
+[2m2026-10-26T02:40:34.137653Z[0m [32m INFO[0m [2mkyvelix::boot[0m[2m:[0m Scheduler initialized (253.071µs)
+[2m2026-10-26T02:40:34.137674Z[0m [32m INFO[0m [2mkyvelix::boot[0m[2m:[0m Event bus initialized (275.174µs)
+[2m2026-10-26T02:40:34.137779Z[0m [32m INFO[0m [2mkyvelix::boot[0m[2m:[0m Browser core initialized (380.453µs)
+[2m2026-10-26T02:40:34.137810Z[0m [32m INFO[0m [2mkyvelix::boot[0m[2m:[0m JS engine selected: quickjs (reason: Forced)
+[2m2026-10-26T02:40:34.137856Z[0m [32m INFO[0m [2mkyvelix::boot[0m[2m:[0m Persona profile: chrome131-win11
+[2m2026-10-26T02:40:34.139447Z[0m [32m INFO[0m [2mkyvelix::boot[0m[2m:[0m CDP server started at ws://127.0.0.1:9481 (2.044934ms)
+[2m2026-10-26T02:40:34.139481Z[0m [32m INFO[0m [2mkyvelix::boot[0m[2m:[0m Boot complete in 2.080467ms (target: <=500ms for M1)
+[2m2026-10-26T02:40:34.139519Z[0m [32m INFO[0m [2mcdp::server[0m[2m:[0m CDP listening on 127.0.0.1:9481
+DevTools listening on ws://127.0.0.1:9481/devtools/browser/01m5v19gavy22r7gwkp7e77es0

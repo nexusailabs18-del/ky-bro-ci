@@ -1,0 +1,1568 @@
+[
+  {
+    "test": "css/cssom/cssom-setProperty-shorthand.html",
+    "status": "Pass",
+    "duration_ms": 589,
+    "message": null
+  },
+  {
+    "test": "css/cssom/getComputedStyle-style-element-updates.html",
+    "status": "Fail",
+    "duration_ms": 571,
+    "message": "testharness: Inserting a new CSS element that overrides the old one updates the computed style: assert_equals: expected \"32px\" but got \"24px\""
+  },
+  {
+    "test": "css/cssom/getComputedStyle-display-none-002.html",
+    "status": "Fail",
+    "duration_ms": 551,
+    "message": "testharness: getComputedStyle gets invalidated in display: none subtrees due to rule matching changes: assert_equals: expected \"rgb(255, 0, 0)\" but got undefined"
+  },
+  {
+    "test": "css/cssom/medialist-appendmedium-parse-single-and-dedup.html",
+    "status": "Fail",
+    "duration_ms": 555,
+    "message": "testharness: appendMedium with a comma-separated list is a no-op: comma-separated list must not append anything: expected 0 but got 1"
+  },
+  {
+    "test": "css/cssom/HTMLLinkElement-disabled-003.html",
+    "status": "Fail",
+    "duration_ms": 45221,
+    "message": "testharness: HTMLLinkElement.disabled's explicitly enabled state persists when disconnected and connected again: "
+  },
+  {
+    "test": "css/cssom/at-namespace.html",
+    "status": "Fail",
+    "duration_ms": 561,
+    "message": "testharness: test: assert_throws_dom: did not throw"
+  },
+  {
+    "test": "css/cssom/CSSStyleSheet-constructable-invalidation.html",
+    "status": "Fail",
+    "duration_ms": 552,
+    "message": "testharness: mutating constructed CSSStyleSheet applied to root invalidates styles: Sheet should apply: expected \"rgb(255, 0, 0)\" but got \"var(--color, red)\""
+  },
+  {
+    "test": "css/cssom/historical.html",
+    "status": "Pass",
+    "duration_ms": 554,
+    "message": null
+  },
+  {
+    "test": "css/cssom/preferred-stylesheet-reversed-order.html",
+    "status": "Pass",
+    "duration_ms": 561,
+    "message": null
+  },
+  {
+    "test": "css/cssom/cssstyledeclaration-mutationrecord-002.html",
+    "status": "Pass",
+    "duration_ms": 546,
+    "message": null
+  },
+  {
+    "test": "css/cssom/CSSStyleRule-selectorText-setter.html",
+    "status": "Pass",
+    "duration_ms": 556,
+    "message": null
+  },
+  {
+    "test": "css/cssom/caretRangeFromPoint.tentative.html",
+    "status": "Pass",
+    "duration_ms": 548,
+    "message": null
+  },
+  {
+    "test": "css/cssom/getComputedStyle-pseudo-picker-icon.html",
+    "status": "Fail",
+    "duration_ms": 552,
+    "message": "testharness: Resolution of width is correct when pseudo-element argument is ignored (due to single-colon): assert_equals: expected \"\" but got \"321px\""
+  },
+  {
+    "test": "css/cssom/getComputedStyle-important.html",
+    "status": "Fail",
+    "duration_ms": 553,
+    "message": "testharness: getComputedStyle should return !important stylesheet value over inline style: assert_equals: expected \"none\" but got \"block\""
+  },
+  {
+    "test": "css/cssom/CSSStyleSheet-modify-after-removal.html",
+    "status": "Pass",
+    "duration_ms": 766,
+    "message": null
+  },
+  {
+    "test": "css/cssom/HTMLLinkElement-disabled-004.html",
+    "status": "Fail",
+    "duration_ms": 45254,
+    "message": "testharness: HTMLLinkElement.disabled's explicitly enabled state doesn't persist on clones: "
+  },
+  {
+    "test": "css/cssom/CSSStyleSheet-replace-detach-old-rules.html",
+    "status": "Fail",
+    "duration_ms": 562,
+    "message": "testharness: replaceSync() nullifies parentStyleSheet on old rules: old rule's parentStyleSheet should be null after replacement: expected null but got [object CSSStyleSheet]"
+  },
+  {
+    "test": "css/cssom/CSSStyleDeclaration-iterator.html",
+    "status": "Fail",
+    "duration_ms": 561,
+    "message": "testharness: test: expected true"
+  },
+  {
+    "test": "css/cssom/cssstyledeclaration-cssfontrule.tentative.html",
+    "status": "Pass",
+    "duration_ms": 554,
+    "message": null
+  },
+  {
+    "test": "css/cssom/getComputedStyle-line-height.html",
+    "status": "Fail",
+    "duration_ms": 556,
+    "message": "testharness: line-height: 1: 1 should compute to 16px: expected \"16px\" but got \"1\""
+  },
+  {
+    "test": "css/cssom/ttwf-cssom-document-extension.html",
+    "status": "Pass",
+    "duration_ms": 558,
+    "message": null
+  },
+  {
+    "test": "css/cssom/getComputedStyle-shadow-inherit.html",
+    "status": "Fail",
+    "duration_ms": 560,
+    "message": "testharness: Sanity check: initial value: expected \"visible\" but got \"inherit\""
+  },
+  {
+    "test": "css/cssom/StyleSheetList-constructable-shadow.html",
+    "status": "Fail",
+    "duration_ms": 558,
+    "message": "testharness: shadowRoot.styleSheets does not include adopted style sheets: cannot read property 'length' of undefined"
+  },
+  {
+    "test": "css/cssom/font-shorthand-serialization.html",
+    "status": "Fail",
+    "duration_ms": 558,
+    "message": "testharness: The font shorthand should be serialized just like any other shorthand.: assert_equals: expected \"font: 10px / 1 Ahem;\" but got \"font: 10px/1 Ahem;\""
+  },
+  {
+    "test": "css/cssom/getComputedStyle-dynamic-subdoc.html",
+    "status": "Fail",
+    "duration_ms": 645,
+    "message": "testharness: getComputedStyle cross-doc properly reflects media query changes: style should have been updated to account for media query changes: expected \"rgb(0, 128, 0)\" but got \"rgb(255, 0, 0)\""
+  },
+  {
+    "test": "css/cssom/HTMLLinkElement-disabled-001.html",
+    "status": "Fail",
+    "duration_ms": 45342,
+    "message": "testharness: <link disabled> prevents the stylesheet from being in document.styleSheets (from parser): assert_equals: expected 0 but got 1"
+  },
+  {
+    "test": "css/cssom/cssstyledeclaration-csstext.html",
+    "status": "Fail",
+    "duration_ms": 560,
+    "message": "testharness: uppercase property: assert_equals: expected \"\" but got \"color: red;\""
+  },
+  {
+    "test": "css/cssom/overflow-serialization.html",
+    "status": "KnownFail",
+    "duration_ms": 571,
+    "message": "testharness: Overflow-x/y longhands with same CSS-wide keyword should serialize correctly.: assert_equals: expected \"overflow: initial;\" but got \"overflow-x: initial; overflow-y: initial;\""
+  },
+  {
+    "test": "css/cssom/style-sheet-interfaces-002.html",
+    "status": "Pass",
+    "duration_ms": 570,
+    "message": null
+  },
+  {
+    "test": "css/cssom/getComputedStyle-insets-absolute-roundtrip.html",
+    "status": "Pass",
+    "duration_ms": 570,
+    "message": null
+  },
+  {
+    "test": "css/cssom/HTMLLinkElement-load-event.html",
+    "status": "Fail",
+    "duration_ms": 576,
+    "message": "testharness: Link element load event doesn't block the parser.: Load event should've fired for all links: expected 2 but got 0"
+  },
+  {
+    "test": "css/cssom/StyleSheetList-constructable-shadow-with-style-recalc.html",
+    "status": "Fail",
+    "duration_ms": 569,
+    "message": "testharness: shadowRoot.styleSheets does not include adopted style sheets: cannot read property 'length' of undefined"
+  },
+  {
+    "test": "css/cssom/page-descriptors.html",
+    "status": "Pass",
+    "duration_ms": 567,
+    "message": null
+  },
+  {
+    "test": "css/cssom/caretPositionFromPoint-audioVideo.html",
+    "status": "Fail",
+    "duration_ms": 566,
+    "message": "testharness: document.caretPositionFromPoint() should return a CaretPosition over audio elements: not a function"
+  },
+  {
+    "test": "css/cssom/getComputedStyle-insets-sticky.html",
+    "status": "KnownFail",
+    "duration_ms": 616,
+    "message": "testharness ran zero sub-tests (missing resources or harness gap)"
+  },
+  {
+    "test": "css/cssom/style-set-custom-property.html",
+    "status": "Pass",
+    "duration_ms": 606,
+    "message": null
+  },
+  {
+    "test": "css/cssom/style-background-shorthand-overwrite.html",
+    "status": "Fail",
+    "duration_ms": 566,
+    "message": "testharness: overwrite, specified: style: expected \"center top\" but got \"top\""
+  },
+  {
+    "test": "css/cssom/resolved-border-width.html",
+    "status": "Fail",
+    "duration_ms": 592,
+    "message": "testharness: checkbox: border-width: expected \"5px\" but got \"\""
+  },
+  {
+    "test": "css/cssom/CSSConditionRule-conditionText.html",
+    "status": "Fail",
+    "duration_ms": 620,
+    "message": "testharness: test: CSSConditionRule is not defined"
+  },
+  {
+    "test": "css/cssom/CSSFontFaceRule.html",
+    "status": "Pass",
+    "duration_ms": 624,
+    "message": null
+  },
+  {
+    "test": "css/cssom/HTMLStyleElement-load-event.html",
+    "status": "Fail",
+    "duration_ms": 741,
+    "message": "testharness: async_test: Load event should've fired for all nodes: expected 3 but got 0"
+  },
+  {
+    "test": "css/cssom/getComputedStyle-display-none-001.html",
+    "status": "Fail",
+    "duration_ms": 771,
+    "message": "testharness: getComputedStyle gets invalidated in display: none subtrees due to inherited changes to an ancestor: assert_equals: expected \"rgb(255, 0, 0)\" but got undefined"
+  },
+  {
+    "test": "css/cssom/CSSStyleSheet.html",
+    "status": "Fail",
+    "duration_ms": 770,
+    "message": "testharness: insertRule with no argument throws: assert_throws_js: did not throw"
+  },
+  {
+    "test": "css/cssom/insertRule-no-index.html",
+    "status": "Fail",
+    "duration_ms": 779,
+    "message": "testharness: insertRule with omitted index argument: assert_equals: expected \"p { color: green; }\" but got \"nosuchelement { color: red; }\""
+  },
+  {
+    "test": "css/cssom/cssom-fontfacerule.html",
+    "status": "Pass",
+    "duration_ms": 608,
+    "message": null
+  },
+  {
+    "test": "css/cssom/serialize-custom-props.html",
+    "status": "Fail",
+    "duration_ms": 618,
+    "message": "testharness: z-index can take a custom property set to a 4-digit integer: assert_equals: expected \"1111\" but got \"var(--three)\""
+  },
+  {
+    "test": "css/cssom/CSSGroupingRule-insertRule-computed.html",
+    "status": "Fail",
+    "duration_ms": 646,
+    "message": "testharness: Styles should be recomputed correctly after insertRule and deleteRule on a CSSGroupingRule.: The initial color should be blue: expected \"rgb(0, 0, 255)\" but got \"rgb(0, 0, 0)\""
+  },
+  {
+    "test": "css/cssom/rule-restrictions.html",
+    "status": "Fail",
+    "duration_ms": 599,
+    "message": "testharness: @keyframe: animation-name doesn't apply to keyframes: expected 1 but got 2"
+  },
+  {
+    "test": "css/cssom/CSSStyleSheet-replace-parse-errors.html",
+    "status": "Fail",
+    "duration_ms": 622,
+    "message": "testharness: replace() with completely invalid CSS clears existing rules: garbage input should result in no rules: expected 0 but got 1"
+  },
+  {
+    "test": "css/cssom/getComputedStyle-shadow-host.html",
+    "status": "Fail",
+    "duration_ms": 585,
+    "message": "testharness: test: assert_equals: expected \"rgb(255, 0, 0)\" but got undefined"
+  },
+  {
+    "test": "css/cssom/style-sheet-interfaces-001.html",
+    "status": "Fail",
+    "duration_ms": 569,
+    "message": "testharness: disabled attribute getter/setter: expected false"
+  },
+  {
+    "test": "css/cssom/caretRangeFromPoint-replace-document.tentative.html",
+    "status": "Pass",
+    "duration_ms": 564,
+    "message": null
+  },
+  {
+    "test": "css/cssom/style-font-shorthand.html",
+    "status": "Fail",
+    "duration_ms": 571,
+    "message": "testharness: should get normalized value for font shorthand: assert_equals: expected \"bold 4px sans-serif\" but got \"normal bold 4px sans-serif\""
+  },
+  {
+    "test": "css/cssom/CSSNamespaceRule.html",
+    "status": "Fail",
+    "duration_ms": 559,
+    "message": "testharness: test: CSSNamespaceRule cssText attribute: expected \"@namespace svg url(\\\"http://servo\\\");\" but got \"@namespace svg url(http://servo);\""
+  },
+  {
+    "test": "css/cssom/getComputedStyle-root.html",
+    "status": "Pass",
+    "duration_ms": 552,
+    "message": null
+  },
+  {
+    "test": "css/cssom/getComputedStyle-pseudo-class.html",
+    "status": "Pass",
+    "duration_ms": 559,
+    "message": null
+  },
+  {
+    "test": "css/cssom/style-element-inline-important.html",
+    "status": "Fail",
+    "duration_ms": 564,
+    "message": "testharness: test: value: expected \"1px\" but got \"1px !important\""
+  },
+  {
+    "test": "css/cssom/cssstyledeclaration-mutationrecord-003.html",
+    "status": "Pass",
+    "duration_ms": 565,
+    "message": null
+  },
+  {
+    "test": "css/cssom/caretRangeFromPoint-textarea-transform.tentative.html",
+    "status": "Pass",
+    "duration_ms": 562,
+    "message": null
+  },
+  {
+    "test": "css/cssom/insertRule-across-context.html",
+    "status": "Pass",
+    "duration_ms": 647,
+    "message": null
+  },
+  {
+    "test": "css/cssom/style-attr-stray-braces.tentative.html",
+    "status": "Fail",
+    "duration_ms": 575,
+    "message": "testharness: style attribute: }color: red: assert_equals: expected \"\" but got \"color: red;\""
+  },
+  {
+    "test": "css/cssom/CSSStyleRule-set-selectorText.html",
+    "status": "KnownFail",
+    "duration_ms": 564,
+    "message": "testharness: CSSStyleRule: Invalid CSS selector: !!: assert_equals: expected \".style0\" but got \"!!\""
+  },
+  {
+    "test": "css/cssom/cssstyledeclaration-custom-properties.html",
+    "status": "Fail",
+    "duration_ms": 554,
+    "message": "testharness: Custom properties are included in computed style: Should be after all the non-custom properties: expected \"--foo\" but got undefined"
+  },
+  {
+    "test": "css/cssom/flex-serialization.html",
+    "status": "KnownFail",
+    "duration_ms": 587,
+    "message": "testharness: Single value flex with non-CSS-wide value should serialize correctly.: flex: 0; not in array"
+  },
+  {
+    "test": "css/cssom/getComputedStyle-insets-fixed.html",
+    "status": "KnownFail",
+    "duration_ms": 556,
+    "message": "testharness ran zero sub-tests (missing resources or harness gap)"
+  },
+  {
+    "test": "css/cssom/style-attr-update-across-documents.html",
+    "status": "Pass",
+    "duration_ms": 792,
+    "message": null
+  },
+  {
+    "test": "css/cssom/style-background-position-longhands.html",
+    "status": "Fail",
+    "duration_ms": 3020,
+    "message": "testharness: background-position sets background-position-x and background-position-y: x longhand: expected \"left 10px\" but got \"\""
+  },
+  {
+    "test": "css/cssom/CSSKeyframesRule.html",
+    "status": "Fail",
+    "duration_ms": 3280,
+    "message": "testharness: name, cssRules, appendRule, findRule, deleteRule: CSSKeyframesRule findRule function: expected \"50% { top: 100px; }\" but got \"0% { top: 0px; }\""
+  },
+  {
+    "test": "css/cssom/StyleSheetList-constructable.html",
+    "status": "Pass",
+    "duration_ms": 564,
+    "message": null
+  },
+  {
+    "test": "css/cssom/CSSStyleSheet-constructable-baseURL.html",
+    "status": "Fail",
+    "duration_ms": 570,
+    "message": "testharness: Constructing sheet with invalid base URL throws a NotAllowedError: assert_throws_dom: did not throw"
+  },
+  {
+    "test": "css/cssom/cssimportrule-sheet-identity.html",
+    "status": "Fail",
+    "duration_ms": 562,
+    "message": "testharness: CSSImportRule has different sheets even if referencing the same URL: expected different values"
+  },
+  {
+    "test": "css/cssom/style-border-shorthand-var.html",
+    "status": "Fail",
+    "duration_ms": 586,
+    "message": "testharness: test: border: expected \"\" but got \"0.1rem solid var(--my-color-value)\""
+  },
+  {
+    "test": "css/cssom/CSS-escape-numeric-id.html",
+    "status": "Fail",
+    "duration_ms": 570,
+    "message": "testharness: ID selector matches with CSS.escape(): Failed to execute querySelector: \"#000\" is not a valid selector."
+  },
+  {
+    "test": "css/cssom/CSSStyleDeclaration-indexed-properties.html",
+    "status": "Fail",
+    "duration_ms": 573,
+    "message": "testharness: indexed access returns property names in insertion order: assert_equals: expected \"color\" but got \"\""
+  },
+  {
+    "test": "css/cssom/cssstyledeclaration-registered-custom-properties.html",
+    "status": "Fail",
+    "duration_ms": 554,
+    "message": "testharness: Registered custom properties are included in CSSComputedStyleDeclaration: expected different values"
+  },
+  {
+    "test": "css/cssom/getComputedStyle-root-variables.html",
+    "status": "Fail",
+    "duration_ms": 574,
+    "message": "testharness: getComputedStyle should return CSS variables defined on :root: assert_equals: expected \"red\" but got \"\""
+  },
+  {
+    "test": "css/cssom/getComputedStyle-math-function-percentage.html",
+    "status": "Fail",
+    "duration_ms": 567,
+    "message": "testharness: getComputedStyle() returns computed value for width: calc(100% - 1rem): assert_equals: expected \"calc(100% - 16px)\" but got \"calc(100% - 1rem)\""
+  },
+  {
+    "test": "css/cssom/cssstyledeclaration-setter-form-controls.html",
+    "status": "Pass",
+    "duration_ms": 552,
+    "message": null
+  },
+  {
+    "test": "css/cssom/CSSGroupingRule-insertRule.html",
+    "status": "Fail",
+    "duration_ms": 561,
+    "message": "testharness: index not specified: expected different values"
+  },
+  {
+    "test": "css/cssom/delete-namespace-rule-when-child-rule-exists.html",
+    "status": "Fail",
+    "duration_ms": 569,
+    "message": "testharness: Deleting a @namespace rule when list contains anything other than @import or @namespace rules should throw InvalidStateError.: assert_throws_dom: did not throw"
+  },
+  {
+    "test": "css/cssom/CSS-supports.html",
+    "status": "Fail",
+    "duration_ms": 564,
+    "message": "testharness: CSS.supports(property, value) with invalid inputs: Invalid value for color should return false"
+  },
+  {
+    "test": "css/cssom/idlharness.html",
+    "status": "KnownFail",
+    "duration_ms": 696,
+    "message": "testharness ran zero sub-tests (missing resources or harness gap)"
+  },
+  {
+    "test": "css/cssom/medialist-interfaces-004.html",
+    "status": "Pass",
+    "duration_ms": 562,
+    "message": null
+  },
+  {
+    "test": "css/cssom/getComputedStyle-insets-sticky-container-for-abspos.html",
+    "status": "KnownFail",
+    "duration_ms": 555,
+    "message": "testharness ran zero sub-tests (missing resources or harness gap)"
+  },
+  {
+    "test": "css/cssom/adoptedstylesheets-observablearray-removal.html",
+    "status": "Fail",
+    "duration_ms": 561,
+    "message": "testharness: ShadowRoot: setting length to 0 removes the adopted styles: assert_equals: expected \"rgb(255, 0, 0)\" but got undefined"
+  },
+  {
+    "test": "css/cssom/getComputedStyle-margins-roundtrip.html",
+    "status": "Pass",
+    "duration_ms": 563,
+    "message": null
+  },
+  {
+    "test": "css/cssom/css-style-reparse.html",
+    "status": "Fail",
+    "duration_ms": 560,
+    "message": "testharness: style.textContent modification: assert_equals: expected \"42px\" but got \"0px\""
+  },
+  {
+    "test": "css/cssom/getComputedStyle-resolved-min-size-auto.html",
+    "status": "Fail",
+    "duration_ms": 620,
+    "message": "testharness: Resolved value of min-width & min-height 'auto' keyword behaves as expected on element with id=\"block-box\": block-box: 'min-width:auto' should be converted to 0px in getComputedStyle (as initial value): expected \"0px\" but got undefined"
+  },
+  {
+    "test": "css/cssom/CSSKeyframeRule.html",
+    "status": "KnownFail",
+    "duration_ms": 561,
+    "message": "testharness: CSSKeyframeRule: style property has [PutForwards]: margin-left: expected \"50%\" but got undefined"
+  },
+  {
+    "test": "css/cssom/cssstyledeclaration-removeProperty-all.html",
+    "status": "Fail",
+    "duration_ms": 566,
+    "message": "testharness: test: all is a shorthand of all properties, so should remove the property: expected 0 but got 1"
+  },
+  {
+    "test": "css/cssom/cssimportrule.html",
+    "status": "Fail",
+    "duration_ms": 572,
+    "message": "testharness: Type of CSSRule#type and constant values: assert_equals: expected 1 but got undefined"
+  },
+  {
+    "test": "css/cssom/HTMLLinkElement-disabled-005.html",
+    "status": "Fail",
+    "duration_ms": 45345,
+    "message": "testharness: HTMLLinkElement.disabled's explicitly enabled state persists regardless of rel: "
+  },
+  {
+    "test": "css/cssom/getComputedStyle-insets-relative.html",
+    "status": "KnownFail",
+    "duration_ms": 572,
+    "message": "testharness ran zero sub-tests (missing resources or harness gap)"
+  },
+  {
+    "test": "css/cssom/ttwf-cssom-doc-ext-load-tree-order.html",
+    "status": "Pass",
+    "duration_ms": 566,
+    "message": null
+  },
+  {
+    "test": "css/cssom/stylesheet-title.html",
+    "status": "Fail",
+    "duration_ms": 567,
+    "message": "testharness: Preferred style sheet name: Preferred style should apply: expected \"rgb(0, 128, 0)\" but got \"rgb(255, 0, 0)\""
+  },
+  {
+    "test": "css/cssom/getComputedStyle-resolved-min-max-clamping.html",
+    "status": "Fail",
+    "duration_ms": 572,
+    "message": "testharness: Resolved value of width / height when there's no used value isn't clamped by min/max properties: non-replaced-inline: width with percentages returns percentages: expected \"10%\" but got undefined"
+  },
+  {
+    "test": "css/cssom/shorthand-serialization.html",
+    "status": "Fail",
+    "duration_ms": 561,
+    "message": "testharness: Shorthand serialization with just longhands.: assert_equals: expected \"margin: 10px;\" but got \"margin-right: 10px; margin-left: 10px; margin-top: 10px; margin-bottom: 10px;\""
+  },
+  {
+    "test": "css/cssom/insertRule-font-face.html",
+    "status": "Pass",
+    "duration_ms": 549,
+    "message": null
+  },
+  {
+    "test": "css/cssom/border-shorthand-serialization.html",
+    "status": "Pass",
+    "duration_ms": 555,
+    "message": null
+  },
+  {
+    "test": "css/cssom/getComputedStyle-insets-static.html",
+    "status": "KnownFail",
+    "duration_ms": 565,
+    "message": "testharness ran zero sub-tests (missing resources or harness gap)"
+  },
+  {
+    "test": "css/cssom/insertRule-syntax-error-01.html",
+    "status": "Fail",
+    "duration_ms": 656,
+    "message": "testharness: A syntax error in insertRule should throw and not affect the style of the page: assert_throws_dom: did not throw"
+  },
+  {
+    "test": "css/cssom/CSSImportRule-media-identity.html",
+    "status": "Fail",
+    "duration_ms": 557,
+    "message": "testharness: async_test: cannot read property 'media' of null"
+  },
+  {
+    "test": "css/cssom/cssstyledeclaration-mutationrecord-004.html",
+    "status": "Pass",
+    "duration_ms": 560,
+    "message": null
+  },
+  {
+    "test": "css/cssom/getComputedStyle-width-scroll.tentative.html",
+    "status": "Pass",
+    "duration_ms": 555,
+    "message": null
+  },
+  {
+    "test": "css/cssom/getComputedStyle-layout-dependent-removed-ib-sibling.html",
+    "status": "Fail",
+    "duration_ms": 553,
+    "message": "testharness: getComputedStyle() should return the correct used value for nodes that have had an IB-split sibling removed: Should return the used value for width"
+  },
+  {
+    "test": "css/cssom/insertRule-namespace-after-import.html",
+    "status": "Fail",
+    "duration_ms": 568,
+    "message": "testharness: insertRule places an @namespace rule after a single @import rule: namespace URI round-trips: expected \"http://example.com/ns\" but got \"\\\"http://example.com/ns\\\"\""
+  },
+  {
+    "test": "css/cssom/cssstyledeclaration-setter-attr.html",
+    "status": "Pass",
+    "duration_ms": 558,
+    "message": null
+  },
+  {
+    "test": "css/cssom/medialist-mutation-after-owner-gc.html",
+    "status": "Fail",
+    "duration_ms": 45175,
+    "message": "testharness: CSSMediaRule media: mediaText setter after owner GC: garbageCollect is not defined"
+  },
+  {
+    "test": "css/cssom/cssom-ruleTypeAndOrder.html",
+    "status": "Pass",
+    "duration_ms": 564,
+    "message": null
+  },
+  {
+    "test": "css/cssom/HTMLLinkElement-disabled-002.html",
+    "status": "Fail",
+    "duration_ms": 45333,
+    "message": "testharness: HTMLLinkElement.disabled reflects the <link disabled> attribute, and behaves consistently, when the sheet is an alternate: "
+  },
+  {
+    "test": "css/cssom/cssstyledeclaration-csstext-setter.window.js",
+    "status": "Fail",
+    "duration_ms": 567,
+    "message": "testharness: cssText setter and selector invalidation: assert_equals: expected \"rgb(255, 0, 0)\" but got undefined"
+  },
+  {
+    "test": "css/cssom/CSSStyleRule-set-selectorText-namespace.html",
+    "status": "KnownFail",
+    "duration_ms": 560,
+    "message": "testharness: CSSStyleRule: selectorText value: |.style1| isMatch: false: assert_equals: expected \"rgb(255, 0, 255)\" but got \"\""
+  },
+  {
+    "test": "css/cssom/CSSStyleSheet-constructable-disallow-import.tentative.html",
+    "status": "Fail",
+    "duration_ms": 565,
+    "message": "testharness: Inserting an @import rule through insertRule on a constructed stylesheet throws an exception: assert_throws_dom: did not throw"
+  },
+  {
+    "test": "css/cssom/cssstyledeclaration-csstext-all-shorthand.html",
+    "status": "Fail",
+    "duration_ms": 708,
+    "message": "testharness: 'all' shorthand with 'width' and 'height': assert_equals: expected \"all: inherit;\" but got \"width: 100px; all: inherit; height: inherit;\""
+  },
+  {
+    "test": "css/cssom/medialist-deletemedium-parse-and-remove-all.html",
+    "status": "Fail",
+    "duration_ms": 555,
+    "message": "testharness: deleteMedium matches a query that differs only in whitespace: Failed to execute deleteMedium: the medium is not in the list"
+  },
+  {
+    "test": "css/cssom/adoptedstylesheets-cascade-order.html",
+    "status": "Fail",
+    "duration_ms": 553,
+    "message": "testharness: Reordering adopted stylesheets with media queries updates cascade order: assert_equals: expected \"rgb(0, 128, 0)\" but got undefined"
+  },
+  {
+    "test": "css/cssom/medialist-interfaces-002.html",
+    "status": "Fail",
+    "duration_ms": 561,
+    "message": "testharness: deleteMedium_called_without_argument: assert_throws_js: expected TypeError got DOMException"
+  },
+  {
+    "test": "css/cssom/shadow-dom-style-sheet.html",
+    "status": "Pass",
+    "duration_ms": 556,
+    "message": null
+  },
+  {
+    "test": "css/cssom/escape.html",
+    "status": "Fail",
+    "duration_ms": 559,
+    "message": "testharness: Number of arguments: assert_throws_js: did not throw"
+  },
+  {
+    "test": "css/cssom/getComputedStyle-pseudo.html",
+    "status": "Fail",
+    "duration_ms": 614,
+    "message": "testharness: Resolution of width is correct when pseudo-element argument is invalid (due to a trailing token): :before : expected \"\" but got \"100px\""
+  },
+  {
+    "test": "css/cssom/getComputedStyle-resolved-colors.html",
+    "status": "Fail",
+    "duration_ms": 557,
+    "message": "testharness: The resolved value for 'background-color' is the used value: assert_regexp_match: Menu does not match /^rgb[a]?\\(/"
+  },
+  {
+    "test": "css/cssom/setproperty-null-undefined.html",
+    "status": "Pass",
+    "duration_ms": 564,
+    "message": null
+  },
+  {
+    "test": "css/cssom/adoptedstylesheets-modify-array-and-sheet.html",
+    "status": "Pass",
+    "duration_ms": 566,
+    "message": null
+  },
+  {
+    "test": "css/cssom/CSSKeyframesRule-appendRule-invalid.html",
+    "status": "Fail",
+    "duration_ms": 553,
+    "message": "testharness: appendRule with trailing garbage after keyframe block is silently ignored: Trailing garbage after keyframe should be rejected: expected 0 but got 2"
+  },
+  {
+    "test": "css/cssom/functional-values-comma.html",
+    "status": "Fail",
+    "duration_ms": 558,
+    "message": "testharness: rgb(): commas should be followed by a single space: assert_equals: expected \"rgb(255, 255, 255)\" but got \"rgb(255,255,255)\""
+  },
+  {
+    "test": "css/cssom/css-style-declaration-modifications.html",
+    "status": "Fail",
+    "duration_ms": 559,
+    "message": "testharness: setProperty priority should be case-insensitive: assert_equals: expected \"important\" but got \"\""
+  },
+  {
+    "test": "css/cssom/getComputedStyle-display-none-shadow-invalidation.html",
+    "status": "Fail",
+    "duration_ms": 565,
+    "message": "testharness: getComputedStyle gets invalidated for slotted content of a display: none shadow host: assert_equals: expected \"rgb(255, 0, 0)\" but got undefined"
+  },
+  {
+    "test": "css/cssom/stylesheet-same-origin.sub.html",
+    "status": "Fail",
+    "duration_ms": 571,
+    "message": "testharness: Origin-clean check in cross-origin CSSOM Stylesheets: stylesheet.cssRules should throw SecurityError.: did not throw"
+  },
+  {
+    "test": "css/cssom/cssstyledeclaration-mutability.html",
+    "status": "Fail",
+    "duration_ms": 561,
+    "message": "testharness: getComputedStyle's CSSStyleDeclaration is not mutable: assert_throws_dom: did not throw"
+  },
+  {
+    "test": "css/cssom/CSSStyleSheet-constructable-disabled-regular-sheet-insertion.html",
+    "status": "Fail",
+    "duration_ms": 554,
+    "message": "testharness: test: Should insert the sheet at the right position and not crash: expected \"rgb(0, 128, 0)\" but got undefined"
+  },
+  {
+    "test": "css/cssom/CSSKeyframeRule-keyText-edge-cases.html",
+    "status": "Pass",
+    "duration_ms": 555,
+    "message": null
+  },
+  {
+    "test": "css/cssom/font-family-serialization-001.html",
+    "status": "Fail",
+    "duration_ms": 566,
+    "message": "testharness: Serialization of <generic-family>: kGenericFontFamilyKeywords is not defined"
+  },
+  {
+    "test": "css/cssom/style-width-calc-vh-vw.html",
+    "status": "Fail",
+    "duration_ms": 557,
+    "message": "testharness: Setting style.width using calc() and viewport units (vh, vw) - serialization check: Setting width to 'calc(10px + 20px)' should serialize to 'calc(30px)': expected \"calc(30px)\" but got \"calc(10px + 20px)\""
+  },
+  {
+    "test": "css/cssom/serialize-media-rule.html",
+    "status": "Fail",
+    "duration_ms": 562,
+    "message": "testharness: empty media query list: assert_equals: expected \"@media  {\\n}\" but got \"@media { }\""
+  },
+  {
+    "test": "css/cssom/getComputedStyle-getter-v-properties.tentative.html",
+    "status": "Fail",
+    "duration_ms": 571,
+    "message": "testharness: border-top: getComputedStyle attribute"
+  },
+  {
+    "test": "css/cssom/StyleSheet-properties.html",
+    "status": "Fail",
+    "duration_ms": 563,
+    "message": "testharness: <style>: type is 'text/css': assert_equals: expected \"text/css\" but got null"
+  },
+  {
+    "test": "css/cssom/getComputedStyle-pseudo-checkmark.html",
+    "status": "Fail",
+    "duration_ms": 565,
+    "message": "testharness: Resolution of width is correct when pseudo-element argument is ignored (due to single-colon): assert_equals: expected \"\" but got \"321px\""
+  },
+  {
+    "test": "css/cssom/medialist-interfaces-001.html",
+    "status": "Pass",
+    "duration_ms": 558,
+    "message": null
+  },
+  {
+    "test": "css/cssom/getComputedStyle-visibility-nominal-case.html",
+    "status": "Pass",
+    "duration_ms": 552,
+    "message": null
+  },
+  {
+    "test": "css/cssom/style-backgroundcolor-oklch.html",
+    "status": "Fail",
+    "duration_ms": 559,
+    "message": "testharness: Setting style.backgroundColor using oklch(): assert_equals: expected \"oklch(0.76 0.23 150)\" but got \"oklch(76% .23 150)\""
+  },
+  {
+    "test": "css/cssom/CSSStyleRule.html",
+    "status": "Fail",
+    "duration_ms": 564,
+    "message": "testharness: Type of CSSRule#type and constant values: assert_equals: expected 1 but got undefined"
+  },
+  {
+    "test": "css/cssom/style-set-custom-property-priority.html",
+    "status": "Fail",
+    "duration_ms": 558,
+    "message": "testharness: Sanity check: Value is green: expected \"green\" but got \"\""
+  },
+  {
+    "test": "css/cssom/style-color.html",
+    "status": "Fail",
+    "duration_ms": 556,
+    "message": "testharness: Setting a color with a nil value and percentages should update the style: assert_equals: expected \"rgb(0, 255, 255)\" but got \"rgb(0%, 100%, 100%)\""
+  },
+  {
+    "test": "css/cssom/CSSStyleSheet-constructable-duplicate.html",
+    "status": "Fail",
+    "duration_ms": 549,
+    "message": "testharness: Duplicate stylesheets have the right cascade position in the ShadowRoot: duplicate stylesheet should take right position in the cascade: expected \"1\" but got undefined"
+  },
+  {
+    "test": "css/cssom/StyleSheetList-constructable-with-style-recalc.html",
+    "status": "Pass",
+    "duration_ms": 558,
+    "message": null
+  },
+  {
+    "test": "css/cssom/serialize-all-longhands.html",
+    "status": "Fail",
+    "duration_ms": 564,
+    "message": "testharness: Specified style: value is not iterable"
+  },
+  {
+    "test": "css/cssom/style-backgroundimage-lineargradient.html",
+    "status": "Pass",
+    "duration_ms": 560,
+    "message": null
+  },
+  {
+    "test": "css/cssom/import-namespace-invalid-prelude.html",
+    "status": "Fail",
+    "duration_ms": 577,
+    "message": "testharness: @import with empty prelude is dropped: @import with no URL should produce no rules: expected 0 but got 1"
+  },
+  {
+    "test": "css/cssom/mediaquery-sort-dedup.html",
+    "status": "Fail",
+    "duration_ms": 634,
+    "message": "testharness: Media queries are not sorted lexicographically: matchMedia is not defined"
+  },
+  {
+    "test": "css/cssom/CSSImportRule-layer-media.html",
+    "status": "Fail",
+    "duration_ms": 45328,
+    "message": "testharness: @import with bare layer keyword and media query: "
+  },
+  {
+    "test": "css/cssom/base-uri.html",
+    "status": "Fail",
+    "duration_ms": 565,
+    "message": "testharness: setProperty: url(something.png)"
+  },
+  {
+    "test": "css/cssom/serialize-whitespace.html",
+    "status": "Pass",
+    "duration_ms": 561,
+    "message": null
+  },
+  {
+    "test": "css/cssom/ttwf-cssom-doc-ext-load-count.html",
+    "status": "Fail",
+    "duration_ms": 45359,
+    "message": "testharness: stylesheet.css should be unloaded and styleSheets.length === 0: styleSheets.length is incorrect:: expected 0 but got 1"
+  },
+  {
+    "test": "css/cssom/computed-style-001.html",
+    "status": "Fail",
+    "duration_ms": 560,
+    "message": "testharness: read_only: do not allow setting cssText on a readonly CSSStyleDeclaration: did not throw"
+  },
+  {
+    "test": "css/cssom/getComputedStyle-insets-absolute.html",
+    "status": "KnownFail",
+    "duration_ms": 565,
+    "message": "testharness ran zero sub-tests (missing resources or harness gap)"
+  },
+  {
+    "test": "css/cssom/getComputedStyle-live.html",
+    "status": "Fail",
+    "duration_ms": 550,
+    "message": "testharness: test: before: expected \"rgba(0, 0, 0, 0)\" but got undefined"
+  },
+  {
+    "test": "css/cssom/style-backgroundcolor-table-row.html",
+    "status": "Pass",
+    "duration_ms": 570,
+    "message": null
+  },
+  {
+    "test": "css/cssom/getComputedStyle-visibility-override.html",
+    "status": "Pass",
+    "duration_ms": 555,
+    "message": null
+  },
+  {
+    "test": "css/cssom/insertRule-namespace-no-index.html",
+    "status": "Fail",
+    "duration_ms": 567,
+    "message": "testharness: insertRule with namespace and omitted index argument: assert_throws_dom: did not throw"
+  },
+  {
+    "test": "css/cssom/computed-style-002.html",
+    "status": "Fail",
+    "duration_ms": 696,
+    "message": "testharness: Check that a percent width in an iframe is resolved against iframe width for getComputedStyle.: assert_equals: expected \"100px\" but got \"100%\""
+  },
+  {
+    "test": "css/cssom/css-rule-selector-text.html",
+    "status": "Pass",
+    "duration_ms": 560,
+    "message": null
+  },
+  {
+    "test": "css/cssom/cssstyledeclaration-nested.html",
+    "status": "Fail",
+    "duration_ms": 559,
+    "message": "testharness: test: cannot read property of undefined"
+  },
+  {
+    "test": "css/cssom/getComputedStyle-display-none-003.html",
+    "status": "Fail",
+    "duration_ms": 564,
+    "message": "testharness: getComputedStyle gets invalidated in display: none subtrees due to attribute mutations: assert_equals: expected \"rgb(0, 255, 0)\" but got \"rgb(255, 0, 0)\""
+  },
+  {
+    "test": "css/cssom/cssstyledeclaration-mutationrecord-001.html",
+    "status": "Pass",
+    "duration_ms": 564,
+    "message": null
+  },
+  {
+    "test": "css/cssom/selectorText-modification-restyle-002.html",
+    "status": "Fail",
+    "duration_ms": 559,
+    "message": "testharness: Check initial color.: Color should initial be red.: expected \"rgb(255, 0, 0)\" but got undefined"
+  },
+  {
+    "test": "css/cssom/cssstyledeclaration-setter-logical.html",
+    "status": "Fail",
+    "duration_ms": 555,
+    "message": "testharness: newly set declaration should be after all declarations in the same logical property group but have different logical kind: padding-block-start should be after padding-top initially: -1 !< -1"
+  },
+  {
+    "test": "css/cssom/CSSStyleSheet-insertRule-computed.html",
+    "status": "Pass",
+    "duration_ms": 558,
+    "message": null
+  },
+  {
+    "test": "css/cssom/getComputedStyle-pseudo-with-argument.html",
+    "status": "Fail",
+    "duration_ms": 566,
+    "message": "testharness: This pseudo-element should parse: ::highlight(name): expected true"
+  },
+  {
+    "test": "css/cssom/system-color-inherit.html",
+    "status": "Fail",
+    "duration_ms": 565,
+    "message": "testharness: Test color inheritance: Child inherits blue color from parent: expected \"rgb(0, 0, 255)\" but got \"inherit\""
+  },
+  {
+    "test": "css/cssom/selectorSerialize.html",
+    "status": "Fail",
+    "duration_ms": 557,
+    "message": "testharness: :nth-child serialization produces canonical form: assert_equals: expected \":nth-child(3n)\" but got \":nth-child( 3n - 0)\""
+  },
+  {
+    "test": "css/cssom/CSSKeyframesRule-deleteRule-detach.html",
+    "status": "Fail",
+    "duration_ms": 563,
+    "message": "testharness: deleteRule() nullifies parentRule and parentStyleSheet on the removed keyframe rule: setup: parentRule should be the keyframes rule: expected [object CSSKeyframesRule] but got undefined"
+  },
+  {
+    "test": "css/cssom/property-accessors.html",
+    "status": "Pass",
+    "duration_ms": 566,
+    "message": null
+  },
+  {
+    "test": "css/cssom/cssimportrule-parent.html",
+    "status": "Fail",
+    "duration_ms": 560,
+    "message": "testharness: @import stylesheet is properly unlinked from parent after removal: @import rule should have a stylesheet"
+  },
+  {
+    "test": "css/cssom/set-selector-text-attachment.html",
+    "status": "Pass",
+    "duration_ms": 559,
+    "message": null
+  },
+  {
+    "test": "css/cssom/cssom-cssText-serialize.html",
+    "status": "Pass",
+    "duration_ms": 563,
+    "message": null
+  },
+  {
+    "test": "css/cssom/CSSImportRule-insertRule-styleSheet-parentStyleSheet.html",
+    "status": "Fail",
+    "duration_ms": 566,
+    "message": "testharness: insertRule @import produces a styleSheet whose parentStyleSheet is the containing sheet: cannot read property 'parentStyleSheet' of null"
+  },
+  {
+    "test": "css/cssom/link-element-stylesheet-title.html",
+    "status": "Fail",
+    "duration_ms": 557,
+    "message": "testharness: StyleSheet.title: Empty title returns null: expected null but got \"\""
+  },
+  {
+    "test": "css/cssom/CSSGroupingRule-cssRules.html",
+    "status": "Pass",
+    "duration_ms": 560,
+    "message": null
+  },
+  {
+    "test": "css/cssom/computed-style-set-property.html",
+    "status": "Fail",
+    "duration_ms": 572,
+    "message": "testharness: Computed style parent (should be null): assert_equals: expected null but got undefined"
+  },
+  {
+    "test": "css/cssom/serialization-CSSDeclaration-with-important.html",
+    "status": "Fail",
+    "duration_ms": 561,
+    "message": "testharness: Inline style declaration with whitespace between '!' and 'important'.: assert_equals: expected \"background-color: blue !important; color: red !important;\" but got \"background-color: blue !important; color: red ! important;\""
+  },
+  {
+    "test": "css/cssom/cssstyledeclaration-mutationrecord-005.html",
+    "status": "Pass",
+    "duration_ms": 578,
+    "message": null
+  },
+  {
+    "test": "css/cssom/grouping-rule-no-nested-declarations.html",
+    "status": "Fail",
+    "duration_ms": 564,
+    "message": "testharness: Bare declaration inside top-level @media produces no child rules: Bare declaration should be dropped: expected 0 but got 1"
+  },
+  {
+    "test": "css/cssom/getComputedStyle-detached-subtree.html",
+    "status": "Fail",
+    "duration_ms": 666,
+    "message": "testharness: getComputedStyle returns no style for detached element: assert_equals: expected \"\" but got undefined"
+  },
+  {
+    "test": "css/cssom/getComputedStyle-property-order.html",
+    "status": "Fail",
+    "duration_ms": 558,
+    "message": "testharness: Computed style properties should be sorted lexicographically: value is not iterable"
+  },
+  {
+    "test": "css/cssom/caretPositionFromPoint.html",
+    "status": "Fail",
+    "duration_ms": 566,
+    "message": "testharness: document.caretPositionFromPoint() throws when called without the correct parameters: not a function"
+  },
+  {
+    "test": "css/cssom/cssom-fontfacerule-constructors.html",
+    "status": "Pass",
+    "duration_ms": 564,
+    "message": null
+  },
+  {
+    "test": "css/cssom/caretPositionFromPoint-with-transformation.html",
+    "status": "Pass",
+    "duration_ms": 964,
+    "message": null
+  },
+  {
+    "test": "css/cssom/cssom-pagerule.html",
+    "status": "Pass",
+    "duration_ms": 566,
+    "message": null
+  },
+  {
+    "test": "css/cssom/font-variant-shorthand-serialization.html",
+    "status": "Fail",
+    "duration_ms": 563,
+    "message": "testharness: font-variant: normal serialization: font-variant-ligatures was set: expected \"normal\" but got \"\""
+  },
+  {
+    "test": "css/cssom/CSSRuleList.html",
+    "status": "Pass",
+    "duration_ms": 570,
+    "message": null
+  },
+  {
+    "test": "css/cssom/getComputedStyle-basic.html",
+    "status": "Fail",
+    "duration_ms": 572,
+    "message": "testharness: Sanity check: Computed property value is resolved initial value.: expected \"rgba(0, 0, 0, 0)\" but got undefined"
+  },
+  {
+    "test": "css/cssom/cssom-cssstyledeclaration-set.html",
+    "status": "Pass",
+    "duration_ms": 565,
+    "message": null
+  },
+  {
+    "test": "css/cssom/getComputedStyle-calc.html",
+    "status": "Fail",
+    "duration_ms": 562,
+    "message": "testharness: getComputedStyle() returns computed value for calc(100% - 40px): Does not match specified value"
+  },
+  {
+    "test": "css/cssom/CSSStyleSheet-constructable-replace-on-regular-sheet.html",
+    "status": "Fail",
+    "duration_ms": 569,
+    "message": "testharness: CSSStyleSheet.replaceSync throws NotAllowedError for non-constructed sheets: replaceSync on non-constructed sheet should throw: did not throw"
+  },
+  {
+    "test": "css/cssom/style-set-cssText.html",
+    "status": "Pass",
+    "duration_ms": 552,
+    "message": null
+  },
+  {
+    "test": "css/cssom/getComputedStyle-mutations.html",
+    "status": "Pass",
+    "duration_ms": 563,
+    "message": null
+  },
+  {
+    "test": "css/cssom/CSSStyleSheet-constructable-replace-thenable.html",
+    "status": "Fail",
+    "duration_ms": 561,
+    "message": "testharness: promise_test: Then getter was called"
+  },
+  {
+    "test": "css/cssom/style-color-values.html",
+    "status": "Fail",
+    "duration_ms": 569,
+    "message": "testharness: Sanity check: cannot read property 'startsWith' of undefined"
+  },
+  {
+    "test": "css/cssom/getComputedStyle-animations-replaced-into-ib-split.html",
+    "status": "Fail",
+    "duration_ms": 580,
+    "message": "testharness: getComputedStyle() should return animation styles for nodes just inserted into the document, even if they're in an IB-split: Should take color from the animation: expected \"rgb(0, 128, 0)\" but got \"rgb(255, 0, 0)\""
+  },
+  {
+    "test": "css/cssom/getComputedStyle-insets-nobox.html",
+    "status": "KnownFail",
+    "duration_ms": 582,
+    "message": "testharness ran zero sub-tests (missing resources or harness gap)"
+  },
+  {
+    "test": "css/cssom/computed-style-003.html",
+    "status": "Fail",
+    "duration_ms": 690,
+    "message": "testharness: Check that a percent width in an iframe is the resolved width when the iframe is displayed.: assert_equals: expected \"100px\" but got \"100%\""
+  },
+  {
+    "test": "css/cssom/CSSKeyframesRule-indexed-getter.html",
+    "status": "Pass",
+    "duration_ms": 565,
+    "message": null
+  },
+  {
+    "test": "css/cssom/cssstyledeclaration-csstext-important.html",
+    "status": "Fail",
+    "duration_ms": 563,
+    "message": "testharness: padding-left should be taken from the !important property: assert_equals: expected \"10px\" but got \"20px\""
+  },
+  {
+    "test": "css/cssom/cssom-getPropertyValue-common-checks.html",
+    "status": "Pass",
+    "duration_ms": 572,
+    "message": null
+  },
+  {
+    "test": "css/cssom/getComputedStyle-visibility-unset.html",
+    "status": "Fail",
+    "duration_ms": 567,
+    "message": "testharness: computed visibility gets unset and inherits from parent: assert_equals: expected \"hidden\" but got \"unset\""
+  },
+  {
+    "test": "css/cssom/CSSRule-type.html",
+    "status": "Pass",
+    "duration_ms": 561,
+    "message": null
+  },
+  {
+    "test": "css/cssom/computed-style-005.html",
+    "status": "Fail",
+    "duration_ms": 564,
+    "message": "testharness: absolute_computed_margins: assert_equals: expected \"10px\" but got \"\""
+  },
+  {
+    "test": "css/cssom/serialize-namespaced-type-selectors.html",
+    "status": "Fail",
+    "duration_ms": 573,
+    "message": "testharness: Type selector with any namespace: assert_equals: expected \"e\" but got \"*|e\""
+  },
+  {
+    "test": "css/cssom/variable-names.html",
+    "status": "Fail",
+    "duration_ms": 565,
+    "message": "testharness: custom property '--a': name returned correctly from specified style indexed getter (before serialization/re-parsing): expected \"--a\" but got \"\""
+  },
+  {
+    "test": "css/cssom/CSSKeyframesRule-appendRule-multiple.html",
+    "status": "Fail",
+    "duration_ms": 573,
+    "message": "testharness: appendRule with multiple keyframe rules silently does nothing: Multiple keyframe rules should be silently ignored: expected 0 but got 2"
+  },
+  {
+    "test": "css/cssom/MediaList.html",
+    "status": "Fail",
+    "duration_ms": 562,
+    "message": "testharness: test: MediaList indexed getter: expected \"screen and (min-width: 480px)\" but got undefined"
+  },
+  {
+    "test": "css/cssom/getComputedStyle-logical-enumeration.html",
+    "status": "Fail",
+    "duration_ms": 559,
+    "message": "testharness: Logical properties in enumeration of computed style: value is not iterable"
+  },
+  {
+    "test": "css/cssom/caretPositionFromPoint-in-flex-container.html",
+    "status": "Pass",
+    "duration_ms": 564,
+    "message": null
+  },
+  {
+    "test": "css/cssom/CSSStyleSheet-constructable-replace-cssRules.html",
+    "status": "Fail",
+    "duration_ms": 570,
+    "message": "testharness: cssRules tests (sync: true): StyleSheet.cssRules is [SameObject]: expected [] but got [object CSSStyleRule]"
+  },
+  {
+    "test": "css/cssom/style-element-insertion-removal-computed.html",
+    "status": "Fail",
+    "duration_ms": 568,
+    "message": "testharness: Styles should be recomputed correctly after a <style> element is inserted.: The initial color should be black: expected \"rgb(0, 0, 0)\" but got undefined"
+  },
+  {
+    "test": "css/cssom/CSS-namespace-object-class-string.html",
+    "status": "Fail",
+    "duration_ms": 556,
+    "message": "testharness: @@toStringTag exists on the namespace object with the appropriate descriptor: cannot convert symbol to string"
+  },
+  {
+    "test": "css/cssom/computed-style-004.html",
+    "status": "KnownFail",
+    "duration_ms": 878,
+    "message": "testharness ran zero sub-tests (missing resources or harness gap)"
+  },
+  {
+    "test": "css/cssom/HTMLLinkElement-disabled-006.html",
+    "status": "Fail",
+    "duration_ms": 45181,
+    "message": "testharness: HTMLLinkElement.disabled setter does nothing if the attribute isn't present already.: "
+  },
+  {
+    "test": "css/cssom/stylesheet-cross-origin-redirect-quirks.sub.html",
+    "status": "Fail",
+    "duration_ms": 45350,
+    "message": "testharness: Cross-origin stylesheet with wrong MIME type: "
+  },
+  {
+    "test": "css/cssom/CSSStyleSheet-constructable-cssRules.html",
+    "status": "Fail",
+    "duration_ms": 562,
+    "message": "testharness: cssRules doesn't change on replace / replaceSync: Rules should be the same after replaceSync: expected [object CSSStyleRule] but got []"
+  },
+  {
+    "test": "css/cssom/CSSContainerRule.tentative.html",
+    "status": "Fail",
+    "duration_ms": 556,
+    "message": "testharness: @container name (min-width: 100px) {}: containerName: expected \"name\" but got undefined"
+  },
+  {
+    "test": "css/cssom/style-set-property.html",
+    "status": "Pass",
+    "duration_ms": 559,
+    "message": null
+  },
+  {
+    "test": "css/cssom/CSSFontFeatureValuesRule.html",
+    "status": "Fail",
+    "duration_ms": 561,
+    "message": "testharness: CSSFontFeatureValuesRule is correctly parsed and accessible via CSSOM.: assert_equals: expected 14 but got undefined"
+  },
+  {
+    "test": "css/cssom/cssstyledeclaration-properties.html",
+    "status": "Fail",
+    "duration_ms": 554,
+    "message": "testharness: test: Should be a CSStyleDeclaration"
+  },
+  {
+    "test": "css/cssom/system-color-lowercase.html",
+    "status": "Fail",
+    "duration_ms": 565,
+    "message": "testharness: Sanity check: assert_equals: expected \"rgba(0, 0, 0, 0)\" but got undefined"
+  },
+  {
+    "test": "css/cssom/style-global-variable.html",
+    "status": "Pass",
+    "duration_ms": 563,
+    "message": null
+  },
+  {
+    "test": "css/cssom/cssstyledeclaration-all-shorthand.html",
+    "status": "Fail",
+    "duration_ms": 566,
+    "message": "testharness: getPropertyValue('all') returns empty string when single property overriden: assert_equals: expected \"\" but got \"revert\""
+  },
+  {
+    "test": "css/cssom/serialize-values.html",
+    "status": "Fail",
+    "duration_ms": 1171,
+    "message": "testharness: alignment-baseline: baseline: alignment-baseline style property: expected \"baseline\" but got \"\""
+  },
+  {
+    "test": "css/cssom/preferred-stylesheet-order.html",
+    "status": "Fail",
+    "duration_ms": 554,
+    "message": "testharness: Preferred stylesheet where insertion order is reversed tree order: assert_equals: expected \"rgb(0, 128, 0)\" but got \"rgb(255, 0, 0)\""
+  },
+  {
+    "test": "css/cssom/shorthand-values.html",
+    "status": "KnownFail",
+    "duration_ms": 578,
+    "message": "testharness: The serialization of border: 1px; border-top: 1px; should be canonical.: assert_equals: expected \"border: 1px;\" but got \"border: 1px; border-top: 1px;\""
+  },
+  {
+    "test": "css/cssom/cssstyledeclaration-setter-declarations.html",
+    "status": "Fail",
+    "duration_ms": 564,
+    "message": "testharness: setProperty with longhand should update only the declaration being set: value is not iterable"
+  },
+  {
+    "test": "css/cssom/getComputedStyle-pseudo-shadow.html",
+    "status": "Pass",
+    "duration_ms": 588,
+    "message": null
+  },
+  {
+    "test": "css/cssom/serialize-variable-reference.html",
+    "status": "Pass",
+    "duration_ms": 585,
+    "message": null
+  },
+  {
+    "test": "css/cssom/CSSStyleSheet-template-adoption.html",
+    "status": "Fail",
+    "duration_ms": 561,
+    "message": "testharness: adoptedStyleSheets won't be cleared when adopting into/from <template>s: Sheet should apply: expected \"rgb(0, 0, 255)\" but got undefined"
+  },
+  {
+    "test": "css/cssom/adoptedstylesheets-observablearray.html",
+    "status": "KnownFail",
+    "duration_ms": 557,
+    "message": "testharness: document.adoptedStyleSheets should allow mutation in-place: assert_equals: expected \"rgb(0, 255, 0)\" but got \"rgb(255, 0, 0)\""
+  },
+  {
+    "test": "css/cssom/StyleSheetList.html",
+    "status": "Pass",
+    "duration_ms": 561,
+    "message": null
+  },
+  {
+    "test": "css/cssom/insertRule-charset-no-index.html",
+    "status": "Fail",
+    "duration_ms": 554,
+    "message": "testharness: insertRule with charset and omitted index argument: assert_equals: expected 0 but got 1"
+  },
+  {
+    "test": "css/cssom/style-background-repeat.html",
+    "status": "Fail",
+    "duration_ms": 560,
+    "message": "testharness: 2 values: assert_equals: expected \"repeat\" but got \"repeat repeat\""
+  },
+  {
+    "test": "css/cssom/getComputedStyle-insets-relpos-inline.html",
+    "status": "KnownFail",
+    "duration_ms": 45166,
+    "message": "testharness ran zero sub-tests (missing resources or harness gap)"
+  },
+  {
+    "test": "css/cssom/style-background-position.html",
+    "status": "Fail",
+    "duration_ms": 555,
+    "message": "testharness: Invalid values: assert_equals: expected \"\" but got \"10\""
+  },
+  {
+    "test": "css/cssom/MutationObserver-style.html",
+    "status": "Pass",
+    "duration_ms": 558,
+    "message": null
+  },
+  {
+    "test": "css/cssom/getComputedStyle-pseudo-picker.html",
+    "status": "Fail",
+    "duration_ms": 565,
+    "message": "testharness: ::picker(select) returns picker element style: assert_equals: expected \"rgb(0, 128, 0)\" but got undefined"
+  },
+  {
+    "test": "css/cssom/style-cssText-mutations.html",
+    "status": "Fail",
+    "duration_ms": 557,
+    "message": "testharness: inline cssText reflects property, priority, shorthand, and declaration replacements: assert_equals: expected \"color: blue !important;\" but got \"color: blue;\""
+  },
+  {
+    "test": "css/cssom/cssstyledeclaration-csstext-final-delimiter.html",
+    "status": "Pass",
+    "duration_ms": 560,
+    "message": null
+  },
+  {
+    "test": "css/cssom/CSSStyleSheet-constructable.html",
+    "status": "Fail",
+    "duration_ms": 45692,
+    "message": "testharness: new CSSStyleSheet produces empty CSSStyleSheet: The title attribute must return the title or null if title is the empty string: expected null but got \"\""
+  },
+  {
+    "test": "css/cssom/inline-style-001.html",
+    "status": "Fail",
+    "duration_ms": 561,
+    "message": "testharness: shorthand_properties: assert_equals: expected \"20px\" but got \"\""
+  },
+  {
+    "test": "css/cssom/getComputedStyle-pointerEvents.html",
+    "status": "Fail",
+    "duration_ms": 553,
+    "message": "testharness: Body element has the initial value for pointerEvents: assert_equals: expected \"auto\" but got undefined"
+  },
+  {
+    "test": "css/cssom/insertRule-import-no-index.html",
+    "status": "Fail",
+    "duration_ms": 554,
+    "message": "testharness: insertRule with import and omitted index argument: assert_throws_dom: did not throw"
+  },
+  {
+    "test": "css/cssom/getComputedStyle-layout-dependent-replaced-into-ib-split.html",
+    "status": "Fail",
+    "duration_ms": 550,
+    "message": "testharness: getComputedStyle() should return used value correctly for nodes just inserted into the document, even if they're in an IB-split: Should return the used value for width"
+  },
+  {
+    "test": "css/cssom/MediaList-parsing.html",
+    "status": "Pass",
+    "duration_ms": 552,
+    "message": null
+  },
+  {
+    "test": "css/cssom/css-style-attribute-modifications.html",
+    "status": "Pass",
+    "duration_ms": 556,
+    "message": null
+  },
+  {
+    "test": "css/cssom/CSSKeyframeRule-keyText.html",
+    "status": "Pass",
+    "duration_ms": 561,
+    "message": null
+  },
+  {
+    "test": "css/cssom/CSSCounterStyleRule.html",
+    "status": "Pass",
+    "duration_ms": 551,
+    "message": null
+  },
+  {
+    "test": "css/cssom/HTMLLinkElement-disabled-007.html",
+    "status": "Fail",
+    "duration_ms": 45303,
+    "message": "testharness: HTMLLinkElement.disabled setter sets the explicitly enabled state if toggled back and forth.: "
+  },
+  {
+    "test": "css/cssom/HTMLLinkElement-load-event-002.html",
+    "status": "Fail",
+    "duration_ms": 45317,
+    "message": "testharness: Load event doesn't fire on removed link: "
+  },
+  {
+    "test": "css/cssom/CSSImportRule-layer-false-positive.html",
+    "status": "Fail",
+    "duration_ms": 45160,
+    "message": "testharness: @import with layer identifier inside supports declaration should not set layerName: "
+  },
+  {
+    "test": "css/cssom/nested-import-namespace-invalid.html",
+    "status": "Fail",
+    "duration_ms": 562,
+    "message": "testharness: @import inside @media rule is dropped: @import inside @media should be dropped: expected 0 but got 1"
+  },
+  {
+    "test": "css/cssom/getComputedStyle-insets-grid.html",
+    "status": "Fail",
+    "duration_ms": 587,
+    "message": "testharness: Position absolute getComputedStyle insets for display: grid (ltr): ltr left: expected \"0px\" but got undefined"
+  },
+  {
+    "test": "css/cssom/invalid-pseudo-elements.html",
+    "status": "Fail",
+    "duration_ms": 569,
+    "message": "testharness: test: No associated selectorText: expected undefined but got \"::part\""
+  },
+  {
+    "test": "css/cssom/css-style-attr-decl-block.html",
+    "status": "Fail",
+    "duration_ms": 555,
+    "message": "testharness: Removing non-existing property or setting invalid value on CSS declaration block shouldn't queue mutation record: expect no record after setting invalid value to property: expected 0 but got 1"
+  },
+  {
+    "test": "css/cssom/getComputedStyle-sticky-pos-percent.html",
+    "status": "Fail",
+    "duration_ms": 553,
+    "message": "testharness: Sticky element's top property percentage value should be resolved against the div with overflow: hidden: assert_equals: expected \"250px\" but got \"50%\""
+  }
+]

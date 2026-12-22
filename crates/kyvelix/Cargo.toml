@@ -1,0 +1,89 @@
+[package]
+name = "kyvelix"
+version = { workspace = true }
+edition = { workspace = true }
+license = { workspace = true }
+repository = { workspace = true }
+authors = { workspace = true }
+
+[[bin]]
+name = "kyvelix"
+path = "src/main.rs"
+
+[dependencies]
+kyvelix-core = { package = "core", path = "../core" }
+dom = { path = "../dom" }
+css = { path = "../css" }
+layout = { path = "../layout" }
+jsrt = { path = "../jsrt" }
+net = { path = "../net" }
+stor = { path = "../stor" }
+fp = { path = "../fp" }
+cdp = { path = "../cdp" }
+scout = { path = "../scout" }
+fanout = { path = "../fanout" }
+ipc = { path = "../ipc" }
+media = { path = "../media" }
+
+clap = { workspace = true }
+tokio = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+anyhow = { workspace = true }
+thiserror = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+uuid = { workspace = true }
+ulid = { workspace = true }
+bytes = { workspace = true }
+parking_lot = { workspace = true }
+crossbeam = { workspace = true }
+dashmap = { workspace = true }
+once_cell = { workspace = true }
+arc-swap = { workspace = true }
+chrono = { workspace = true }
+time = { workspace = true }
+[features]
+# KYVELIX-W295A (user directive 2026-12-11): JavaScriptCore is the DEFAULT
+# JS engine. `backend-jsc` is forwarded to jsrt (the real JSC backend;
+# W279A-FU/W439A: dlopen's the system `libjavascriptcoregtk-4.1` lazily on
+# first JSC runtime creation — pkg-config is only a build-time probe) and
+# is part of the DEFAULT feature set, so the shipped binary defaults to JSC
+# (`--js-backend auto` resolves to jsc through the selector's
+# `default_backend()`); QuickJS — always built — is the fallback, reachable
+# explicitly with `--js-backend quickjs` (or a `quickjs` backend-map rule)
+# and automatically whenever JSC is not compiled in / not working.
+#
+# LINK-MODE / LOAD-MODE: since KYVELIX-W439A the binary does NOT link
+# `libjavascriptcoregtk-4.1` (no DT_NEEDED); the JSC backend dlopen's it on
+# the first JSC runtime, so extraction/QuickJS processes never map the 32 MB
+# JSC + ICU/GLib graph. A JSC feature build still needs the library (>= 2.30,
+# e.g. `apt-get install libjavascriptcoregtk-4.1-dev`) at build time for the
+# pkg-config version probe and at runtime when JSC worlds run. `+crt-static`
+# remains incompatible (no dynamic loader for dlopen; two glibcs with JSC),
+# which is why the host build stays dynamic; see `crates/jsrt/build.rs` and
+# `.cargo/config.toml`.
+#
+# Static QuickJS-only path (no JSC, fully static, no dynamic system libs):
+#   RUSTFLAGS="-C link-arg=-fuse-ld=lld -C target-feature=+crt-static \
+#     -C target-feature=+sse2,+sse3,+ssse3,+sse4.1,+sse4.2,+avx,+avx2" \
+#     cargo build --release --no-default-features
+# The same applies to the cross targets (`make aarch64` / `make windows`,
+# whose recipes re-add `+crt-static` and cannot link a foreign-arch system
+# JSC): build them with `--no-default-features` for the static QuickJS-only
+# binary.
+default = ["backend-jsc"]
+backend-jsc = ["jsrt/backend-jsc"]
+backend-v8 = ["jsrt/backend-v8"]
+backend-node = ["jsrt/backend-node"]
+backend-bun = ["jsrt/backend-bun"]
+# KYVELIX-W156A: forward the AOT JS backend (jsrt feature `backend-aot`,
+# W88B/W118A/W136A/W140A) so the shipped binary can be built with it and
+# `--js-backend aot` / `--backend-map` can select it at boot and per
+# navigation. Off by default — the default build stays byte-identical
+# (QuickJS only). `cdp/backend-aot` forwards cdp's opt-in AOT feature
+# (W145A: the JS-lane serialization tests against the real shared-world
+# runtime), mirroring the `wasm-wasmtime` forwarding pattern.
+backend-aot = ["jsrt/backend-aot", "cdp/backend-aot"]
+# KYVELIX-W87B: real WebAssembly (wasmtime) inside QuickJS realms.
+wasm-wasmtime = ["cdp/wasm-wasmtime", "jsrt/wasm-wasmtime"]

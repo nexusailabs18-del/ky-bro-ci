@@ -1,0 +1,126 @@
+# M6 fingerprint baseline — ours vs Chrome-for-Testing 131
+
+- Chrome reference: `Chrome/131.0.6778.33/@99e6d712212c16b4aaf9747203cd21f893692475`
+  - UA: `Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/131.0.0.0 Safari/537.36`
+- KYVELIX: `Chrome/131.0.6778.33/@kyvelix`
+  - UA: `Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.6778.33 Safari/537.36`
+- Probe fields: 212; matching: 175; divergent: 37
+- P0=6 P1=23 P2=6 P3=2
+
+Both engines were pinned to a 1280x720 viewport via
+`Emulation.setDeviceMetricsOverride`. KYVELIX ran WITHOUT
+`KYVELIX_VIRTUAL_VIEWPORT` (that flag freezes `Math.random`/`Date` and
+would invalidate the entropy probes).
+
+## Headline
+
+The fp crate reports a `chrome131-win11` persona, and `/json/version`
+does claim `Chrome/131.0.6778.33` — but the JS surface contradicts it in
+6 places that a CreepJS-style detector can read directly.
+The remaining divergences fall into three buckets:
+(a) **reference-capture artifacts** — the Chrome reference ran on
+Linux / HeadlessChrome / UTC / SwiftShader while the default persona is
+win11 / America-Los_Angeles / NVIDIA, so `navigator.appVersion` /
+`userAgentData.platform` (OS token), the timezone fields, WebGL strings and
+screen geometry differ BY DESIGN — the persona is internally consistent
+(Hard Constraint #3 holds); (b) **structural gaps** —
+`misc.globalThis.keys`/`window.keys` (487 vs 1153 own globals) and Canvas2D /
+WebGL rendering (out of scope, readme.md §17); (c) a residual
+`Error.stack` line:col offset — the stack FORMAT is now Chrome-identical
+(head line + bare `at <anonymous>:l:c` frame, no `Runtime.evaluate` leak),
+only the engine-internal error position (Chrome points at the property,
+QuickJS at the object) still differs.
+
+## P0 — 6 divergences
+
+| field | kind | Chrome 131 | KYVELIX |
+|---|---|---|---|
+| `CSS.computed.body` | value-diff | {"fontFamily":"system-ui, sans-serif","fontSize":"16px","color":"rgb(0, 0, 0)","background… | {"fontFamily":"\"Times New Roman\"","fontSize":"16px","color":"rgb(0, 0, 0)","backgroundCo… |
+| `Error.stack.format` | value-diff | TypeError: Cannot read properties of null (reading 'x') \|\|     at <anonymous>:226:16 | TypeError: Cannot read properties of null (reading 'x') \|\|     at <anonymous>:227:11 |
+| `misc.globalThis.keys` | value-diff | 1156:AbortController,AbortSignal,AbsoluteOrientationSensor,AbstractRange,Accelerometer | 619:AbortController,AbortSignal,AbstractRange,AggregateError,Animation |
+| `misc.window.keys` | value-diff | 1156:AbortController,AbortSignal,AbsoluteOrientationSensor,AbstractRange,Accelerometer | 619:AbortController,AbortSignal,AbstractRange,AggregateError,Animation |
+| `navigator.appVersion` | value-diff | 5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/131.0.0.0 Sa… | 5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.6778… |
+| `navigator.userAgentData` | value-diff | {"brands":[{"brand":"Chromium","version":"131"},{"brand":"Not_A Brand","version":"24"}],"m… | {"brands":[{"brand":"Chromium","version":"131"},{"brand":"Not_A Brand","version":"24"}],"m… |
+
+## P1 — 23 divergences
+
+| field | kind | Chrome 131 | KYVELIX |
+|---|---|---|---|
+| `Canvas2D.fontMetrics` | value-diff | {"width":126.2734375,"actualBoundingBoxAscent":12,"actualBoundingBoxDescent":3,"fontBoundi… | {"width":133.76,"actualBoundingBoxAscent":12,"actualBoundingBoxDescent":3.2,"fontBoundingB… |
+| `Canvas2D.geometryHash` | value-diff | 20be3b68 | 73e1e8dc |
+| `Canvas2D.textHash` | value-diff | 3ac8e890 | 17998ea8 |
+| `Date.DST.jan` | value-diff | 0 | 480 |
+| `Date.DST.jul` | value-diff | 0 | 420 |
+| `Date.timezoneOffset` | value-diff | 0 | 480 |
+| `Date.toLocaleDateString` | value-diff | 1/1/1970 | 12/31/1969 |
+| `Date.toLocaleString` | value-diff | 1/1/1970, 12:00:00 AM | 12/31/1969, 4:00:00 PM |
+| `Date.toLocaleTimeString` | value-diff | 12:00:00 AM | 4:00:00 PM |
+| `Intl.DateTimeFormat.resolvedOptions` | value-diff | {"locale":"en-US","timeZone":"UTC","calendar":"gregory","numberingSystem":"latn"} | {"locale":"en-US","timeZone":"America/Los_Angeles","calendar":"gregory","numberingSystem":… |
+| `Intl.DateTimeFormat.supportedLocalesOf` | value-diff | UTC | America/Los_Angeles |
+| `WebGL.extensions` | value-diff | ["ANGLE_instanced_arrays","EXT_blend_minmax","EXT_clip_control","EXT_color_buffer_half_flo… | ["ANGLE_instanced_arrays","EXT_blend_minmax","EXT_color_buffer_half_float","EXT_float_blen… |
+| `WebGL.params` | value-diff | {"MAX_TEXTURE_SIZE":8192,"MAX_VIEWPORT_DIMS":{"0":8192,"1":8192},"MAX_RENDERBUFFER_SIZE":8… | {"MAX_TEXTURE_SIZE":16384,"MAX_VIEWPORT_DIMS":{"0":16384,"1":16384},"MAX_RENDERBUFFER_SIZE… |
+| `WebGL.renderer` | value-diff | ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader drive… | NVIDIA GeForce RTX 3080 |
+| `WebGL.vendor` | value-diff | Google Inc. (Google) | NVIDIA |
+| `document.documentElement.clientWidth` | value-diff | 1265 | 1280 |
+| `screen.availHeight` | value-diff | 600 | 1040 |
+| `screen.availWidth` | value-diff | 800 | 1920 |
+| `screen.height` | value-diff | 600 | 1080 |
+| `screen.width` | value-diff | 800 | 1920 |
+| `window.outerHeight` | value-diff | 720 | 808 |
+| `window.screenX` | value-diff | 10 | 0 |
+| `window.screenY` | value-diff | 10 | 0 |
+
+## P2 — 6 divergences
+
+| field | kind | Chrome 131 | KYVELIX |
+|---|---|---|---|
+| `Date.toString` | value-diff | Thu Jan 01 1970 00:00:00 GMT+0000 (Coordinated Universal Time) | Wed Dec 31 1969 16:00:00 GMT-0800 (Pacific Standard Time) |
+| `navigator.connection` | value-diff | {"effectiveType":"4g","downlink":1.6,"rtt":100,"saveData":false} | {"effectiveType":"4g","downlink":10,"rtt":100,"saveData":false} |
+| `navigator.languages` | value-diff | ["en-US"] | ["en-US","en"] |
+| `navigator.platform` | value-diff | Linux x86_64 | Windows |
+| `navigator.userAgent` | value-diff | Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/131.… | Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/13… |
+| `performance.now.resolution` | value-diff | coarse-or-equal | sub-ms |
+
+## P3 — 2 divergences
+
+| field | kind | Chrome 131 | KYVELIX |
+|---|---|---|---|
+| `Math.random.firstTwo` | value-diff | 0.2971696649526940\|0.5156440798842366 | 0.8787250314664625\|0.8472315441311129 |
+| `Math.random.samples` | value-diff | [0.5653128324243593,0.07088263459116018,0.7345698171148956,0.16505295243614904,0.011947939… | [0.6727105223791352,0.9153821401326248,0.7699862345136761,0.08908380811903838,0.3373099628… |
+
+## Status (M6-FP closure)
+
+**Closed (P0 engine tells):** `Function.prototype.toString` one-line
+native form (incl. the `function () {...}` space for anonymous/bound);
+`Error.message` V8 wording (`Cannot read properties of null (reading
+'x')`, patched in the vendored quickjs.c); `Error.stack` Chrome format
+via `Error.prepareStackTrace = fn` (ASSIGNMENT, not defineProperty — the
+latter never invokes QuickJS' C setter); `Symbol.toStringTag` =
+Window/Navigator/Screen; `document.all` [[IsHTMLDDA]] poison (the own
+`get all()` now returns `undefined`, so `typeof` is "undefined" and
+`== null` is true); persona self-contradictions (`oscpu` deleted for
+Chrome, `appVersion` drops the `Mozilla/` prefix, `userAgentData.brands` =
+`Not_A Brand`/`24`, `plugins` = 5 distinct PDF viewers);
+`getComputedStyle` real computed-value path;
+`Emulation.setDeviceMetricsOverride` reaches the engine.
+
+**Closed (P1 API surface):** 46 missing constructors + 5 object globals
+(crypto/indexedDB/caches/speechSynthesis/WebAssembly) + matchMedia +
+performance.memory + performance.getEntriesByType('navigation') added as
+presence stubs; SharedArrayBuffer removed (Chrome exposes it only under
+cross-origin isolation).
+
+**Remaining (not engine tells):** reference-capture OS/timezone/WebGL
+artifacts (see Headline), structural `misc.globalThis.keys` (487 vs 1153),
+Canvas2D/WebGL rendering (readme.md §17, out of scope), and the
+`Error.stack` line:col residual.
+
+## Reproduce
+
+```
+node tests/chrome-reference/fixture-server.js --port 9500 &
+node tests/chrome-reference/probe-fingerprint.js --engine chrome --out tests/chrome-reference/chrome/fingerprint.json
+kyvelix --remote-debugging-port 9333 --headless &   # NO KYVELIX_VIRTUAL_VIEWPORT
+node tests/chrome-reference/probe-fingerprint.js --engine kyvelix --cdp ws://127.0.0.1:9333/devtools/browser/<id> --out tests/chrome-reference/ours/fingerprint.json
+node tests/chrome-reference/diff-fingerprint.js --chrome tests/chrome-reference/chrome/fingerprint.json --ours tests/chrome-reference/ours/fingerprint.json
+```

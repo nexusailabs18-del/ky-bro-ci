@@ -1,0 +1,139 @@
+{
+  "case": "subresources",
+  "url": "http://127.0.0.1:9519/w119a/subresources.html",
+  "chromeVersion": "Chrome/131.0.6778.33/@99e6d712212c16b4aaf9747203cd21f893692475",
+  "userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.6778.33 Safari/537.36",
+  "capturedAt": "2026-11-27T08:48:24.321Z",
+  "notes": "Parser-driven Stylesheet/Script/Image subresources.",
+  "events": [
+    {
+      "requestId": "C7A26DFF671D75D03C0D7395A9F2F025",
+      "loaderId": "C7A26DFF671D75D03C0D7395A9F2F025",
+      "documentURL": "http://127.0.0.1:9519/w119a/subresources.html",
+      "request": {
+        "url": "http://127.0.0.1:9519/w119a/subresources.html",
+        "method": "GET",
+        "headers": {
+          "Accept-Language": "en-US,en;q=0.9",
+          "Upgrade-Insecure-Requests": "1",
+          "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.6778.33 Safari/537.36",
+          "sec-ch-ua": "\"Chromium\";v=\"131\", \"Not_A Brand\";v=\"24\"",
+          "sec-ch-ua-mobile": "?0",
+          "sec-ch-ua-platform": "\"Linux\""
+        },
+        "mixedContentType": "none",
+        "initialPriority": "VeryHigh",
+        "referrerPolicy": "strict-origin-when-cross-origin",
+        "isSameSite": true
+      },
+      "timestamp": 1021068.31044,
+      "wallTime": 1795769302.515322,
+      "initiator": {
+        "type": "other"
+      },
+      "redirectHasExtraInfo": false,
+      "type": "Document",
+      "frameId": "AA3169B4BF30CFAC2BB1A0DF7ECBC494",
+      "hasUserGesture": false
+    },
+    {
+      "requestId": "3110050.2",
+      "loaderId": "C7A26DFF671D75D03C0D7395A9F2F025",
+      "documentURL": "http://127.0.0.1:9519/w119a/subresources.html",
+      "request": {
+        "url": "http://127.0.0.1:9519/w119a/style.css",
+        "method": "GET",
+        "headers": {
+          "sec-ch-ua-platform": "\"Linux\"",
+          "Referer": "http://127.0.0.1:9519/w119a/subresources.html",
+          "Accept-Language": "en-US,en;q=0.9",
+          "sec-ch-ua": "\"Chromium\";v=\"131\", \"Not_A Brand\";v=\"24\"",
+          "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.6778.33 Safari/537.36",
+          "sec-ch-ua-mobile": "?0"
+        },
+        "mixedContentType": "none",
+        "initialPriority": "VeryHigh",
+        "referrerPolicy": "strict-origin-when-cross-origin",
+        "isSameSite": true
+      },
+      "timestamp": 1021068.316744,
+      "wallTime": 1795769302.521672,
+      "initiator": {
+        "type": "parser",
+        "url": "http://127.0.0.1:9519/w119a/subresources.html",
+        "lineNumber": 7,
+        "columnNumber": 47
+      },
+      "redirectHasExtraInfo": false,
+      "type": "Stylesheet",
+      "frameId": "AA3169B4BF30CFAC2BB1A0DF7ECBC494",
+      "hasUserGesture": false
+    },
+    {
+      "requestId": "3110050.3",
+      "loaderId": "C7A26DFF671D75D03C0D7395A9F2F025",
+      "documentURL": "http://127.0.0.1:9519/w119a/subresources.html",
+      "request": {
+        "url": "http://127.0.0.1:9519/w119a/app.js",
+        "method": "GET",
+        "headers": {
+          "sec-ch-ua-platform": "\"Linux\"",
+          "Referer": "http://127.0.0.1:9519/w119a/subresources.html",
+          "Accept-Language": "en-US,en;q=0.9",
+          "sec-ch-ua": "\"Chromium\";v=\"131\", \"Not_A Brand\";v=\"24\"",
+          "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.6778.33 Safari/537.36",
+          "sec-ch-ua-mobile": "?0"
+        },
+        "mixedContentType": "none",
+        "initialPriority": "High",
+        "referrerPolicy": "strict-origin-when-cross-origin",
+        "isSameSite": true
+      },
+      "timestamp": 1021068.317142,
+      "wallTime": 1795769302.522041,
+      "initiator": {
+        "type": "parser",
+        "url": "http://127.0.0.1:9519/w119a/subresources.html",
+        "lineNumber": 8,
+        "columnNumber": 28
+      },
+      "redirectHasExtraInfo": false,
+      "type": "Script",
+      "frameId": "AA3169B4BF30CFAC2BB1A0DF7ECBC494",
+      "hasUserGesture": false
+    },
+    {
+      "requestId": "3110050.4",
+      "loaderId": "C7A26DFF671D75D03C0D7395A9F2F025",
+      "documentURL": "http://127.0.0.1:9519/w119a/subresources.html",
+      "request": {
+        "url": "http://127.0.0.1:9519/w119a/pixel.png",
+        "method": "GET",
+        "headers": {
+          "sec-ch-ua-platform": "\"Linux\"",
+          "Referer": "http://127.0.0.1:9519/w119a/subresources.html",
+          "Accept-Language": "en-US,en;q=0.9",
+          "sec-ch-ua": "\"Chromium\";v=\"131\", \"Not_A Brand\";v=\"24\"",
+          "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.6778.33 Safari/537.36",
+          "sec-ch-ua-mobile": "?0"
+        },
+        "mixedContentType": "none",
+        "initialPriority": "Low",
+        "referrerPolicy": "strict-origin-when-cross-origin",
+        "isSameSite": true
+      },
+      "timestamp": 1021068.317336,
+      "wallTime": 1795769302.522232,
+      "initiator": {
+        "type": "parser",
+        "url": "http://127.0.0.1:9519/w119a/subresources.html",
+        "lineNumber": 9,
+        "columnNumber": 58
+      },
+      "redirectHasExtraInfo": false,
+      "type": "Image",
+      "frameId": "AA3169B4BF30CFAC2BB1A0DF7ECBC494",
+      "hasUserGesture": false
+    }
+  ]
+}

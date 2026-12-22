@@ -1,0 +1,88 @@
+[package]
+name = "core"
+version = { workspace = true }
+edition = { workspace = true }
+license = { workspace = true }
+repository = { workspace = true }
+authors = { workspace = true }
+
+[lib]
+# This crate's name shadows Rust's builtin `core`; rustdoc injects
+# `extern crate core;` into doctest builds, which breaks macro expansions
+# referencing `::core` (e.g. thiserror derives). Doctests disabled here;
+# consumers import this crate as `kyvelix-core` (see AGENTS.md).
+doctest = false
+
+[dependencies]
+js-types = { path = "../js-types" }
+thiserror = { workspace = true }
+anyhow = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+tokio = { workspace = true }
+tracing = { workspace = true }
+bytes = { workspace = true }
+smallvec = { workspace = true }
+parking_lot = { workspace = true }
+crossbeam = { workspace = true }
+dashmap = { workspace = true }
+once_cell = { workspace = true }
+arc-swap = { workspace = true }
+uuid = { workspace = true }
+ulid = { workspace = true }
+chrono = { workspace = true }
+time = { workspace = true }
+async-trait = { workspace = true }
+futures = { workspace = true }
+pin-project = { workspace = true }
+url = { workspace = true }
+http = { workspace = true }
+http-body = { workspace = true }
+http-body-util = { workspace = true }
+hyper = { workspace = true }
+hyper-util = { workspace = true }
+rustls = { workspace = true }
+webpki = { workspace = true }
+socket2 = { workspace = true }
+nix = { workspace = true }
+memmap2 = { workspace = true }
+tempfile = { workspace = true }
+rand = { workspace = true }
+getrandom = { workspace = true }
+sha2 = { workspace = true }
+hmac = { workspace = true }
+aes-gcm = { workspace = true }
+chacha20poly1305 = { workspace = true }
+x25519-dalek = { workspace = true }
+ed25519-dalek = { workspace = true }
+flate2 = { workspace = true }
+brotli = { workspace = true }
+zstd = { workspace = true }
+lz4_flex = { workspace = true }
+nom = { workspace = true }
+cssparser = { workspace = true }
+selectors = { workspace = true }
+html5ever = { workspace = true }
+markup5ever = { workspace = true }
+xml5ever = { workspace = true }
+rustybuzz = { workspace = true }
+unicode-segmentation = { workspace = true }
+unicode-bidi = { workspace = true }
+unicode-normalization = { workspace = true }
+unicode-script = { workspace = true }
+unicode-properties = { workspace = true }
+tiny-skia = { workspace = true }
+pixman = { workspace = true }
+fontdb = { workspace = true }
+cosmic-text = { workspace = true }
+simd-json = { workspace = true }
+serde_bytes = { workspace = true }
+clap = { workspace = true }
+cc = { workspace = true }
+bindgen = { workspace = true }
+cmake = { workspace = true }
+criterion = { workspace = true }
+proptest = { workspace = true }
+mockall = { workspace = true }
+bitflags = { workspace = true }
+num_cpus = { workspace = true }

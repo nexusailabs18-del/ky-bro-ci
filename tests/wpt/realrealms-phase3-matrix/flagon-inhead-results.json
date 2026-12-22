@@ -1,0 +1,8 @@
+[
+  {
+    "test": "html/syntax/parsing/inhead-noscript-head.html",
+    "status": "Regression",
+    "duration_ms": 563,
+    "message": "testharness: When the scripting flag is disabled, a head start tag in \"in head noscript\" mode should be ignored: assert_equals: expected \"[object HTMLStyleElement]\" but got \"[object Text]\""
+  }
+]

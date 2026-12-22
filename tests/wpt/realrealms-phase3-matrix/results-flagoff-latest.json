@@ -1,0 +1,194 @@
+[
+  {
+    "test": "url/urlsearchparams-delete.any.js",
+    "status": "Fail",
+    "duration_ms": 552,
+    "message": "testharness: Deleting all params removes ? from URL: url.href does not have ?: expected \"http://example.com/\" but got undefined"
+  },
+  {
+    "test": "url/url-constructor.any.js",
+    "status": "Fail",
+    "duration_ms": 543,
+    "message": "testharness: Loading data…: fetch is not defined"
+  },
+  {
+    "test": "url/idlharness.any.js",
+    "status": "KnownFail",
+    "duration_ms": 543,
+    "message": "testharness ran zero sub-tests (missing resources or harness gap)"
+  },
+  {
+    "test": "url/urlsearchparams-append.any.js",
+    "status": "Pass",
+    "duration_ms": 538,
+    "message": null
+  },
+  {
+    "test": "url/url-searchparams.any.js",
+    "status": "Fail",
+    "duration_ms": 538,
+    "message": "testharness: URL.searchParams updating, clearing: assert_equals: expected \"\" but got \"a=b\""
+  },
+  {
+    "test": "url/historical.any.js",
+    "status": "Pass",
+    "duration_ms": 545,
+    "message": null
+  },
+  {
+    "test": "url/urlsearchparams-sort.any.js",
+    "status": "Fail",
+    "duration_ms": 543,
+    "message": "testharness: URL parse and sort: z=b&a=b&z=a&a=a: assert_array_equals[0]: z vs a"
+  },
+  {
+    "test": "url/url-statics-parse.any.js",
+    "status": "Fail",
+    "duration_ms": 564,
+    "message": "testharness: URL.parse(undefined, undefined): not a function"
+  },
+  {
+    "test": "url/url-setters.any.js",
+    "status": "Fail",
+    "duration_ms": 544,
+    "message": "testharness: Loading data…: fetch is not defined"
+  },
+  {
+    "test": "url/urlsearchparams-set.any.js",
+    "status": "Pass",
+    "duration_ms": 542,
+    "message": null
+  },
+  {
+    "test": "url/IdnaTestV2.any.js",
+    "status": "Fail",
+    "duration_ms": 543,
+    "message": "testharness: Loading data…: fetch is not defined"
+  },
+  {
+    "test": "url/urlsearchparams-getall.any.js",
+    "status": "Pass",
+    "duration_ms": 551,
+    "message": null
+  },
+  {
+    "test": "url/urlsearchparams-stringifier.any.js",
+    "status": "Fail",
+    "duration_ms": 543,
+    "message": "testharness: Serialize 💩: expecting surrogate pair"
+  },
+  {
+    "test": "url/a-element-origin.html",
+    "status": "Fail",
+    "duration_ms": 545,
+    "message": "testharness: Loading data…: fetch is not defined"
+  },
+  {
+    "test": "url/data-uri-fragment.html",
+    "status": "Fail",
+    "duration_ms": 555,
+    "message": "testharness: async_test: assert_equals: expected \"<p id=\\\"foo\\\">This should be the only visible text.</p>\" but got \"<p id=\\\"foo\\\">This should be the only visible text.</p>#foo\""
+  },
+  {
+    "test": "url/urlsearchparams-size.any.js",
+    "status": "Fail",
+    "duration_ms": 545,
+    "message": "testharness: URLSearchParams's size when obtained from a URL and using .search: assert_equals: expected 0 but got 3"
+  },
+  {
+    "test": "url/urlsearchparams-get.any.js",
+    "status": "Pass",
+    "duration_ms": 551,
+    "message": null
+  },
+  {
+    "test": "url/url-tojson.any.js",
+    "status": "Pass",
+    "duration_ms": 540,
+    "message": null
+  },
+  {
+    "test": "url/urlencoded-parser.any.js",
+    "status": "Fail",
+    "duration_ms": 539,
+    "message": "testharness: request.formData() with input: test: Request is not defined"
+  },
+  {
+    "test": "url/urlsearchparams-has.any.js",
+    "status": "Fail",
+    "duration_ms": 536,
+    "message": "testharness: Two-argument has(): expected false"
+  },
+  {
+    "test": "url/percent-encoding.window.js",
+    "status": "Fail",
+    "duration_ms": 539,
+    "message": "testharness: Loading data…: fetch is not defined"
+  },
+  {
+    "test": "url/IdnaTestV2-removed.any.js",
+    "status": "Fail",
+    "duration_ms": 537,
+    "message": "testharness: Loading data…: fetch is not defined"
+  },
+  {
+    "test": "url/javascript-urls.window.js",
+    "status": "Fail",
+    "duration_ms": 45173,
+    "message": "testharness: javascript: URL without an opaque path: Property is 1 once the navigation happened: expected 1 but got undefined"
+  },
+  {
+    "test": "url/url-origin.any.js",
+    "status": "Fail",
+    "duration_ms": 2993,
+    "message": "testharness: Loading data…: fetch is not defined"
+  },
+  {
+    "test": "url/url-setters-a-area.window.js",
+    "status": "Fail",
+    "duration_ms": 532,
+    "message": "testharness: Loading data…: fetch is not defined"
+  },
+  {
+    "test": "url/failure.html",
+    "status": "Fail",
+    "duration_ms": 1854,
+    "message": "testharness: Loading data…: fetch is not defined"
+  },
+  {
+    "test": "url/url-statics-canparse.any.js",
+    "status": "Fail",
+    "duration_ms": 1142,
+    "message": "testharness: URL.canParse(undefined, undefined): not a function"
+  },
+  {
+    "test": "url/url-setters-stripping.any.js",
+    "status": "Fail",
+    "duration_ms": 6162,
+    "message": "testharness: Setting protocol with leading U+0000 (https:): property: expected \"https:\" but got \"\\u0000http\""
+  },
+  {
+    "test": "url/urlsearchparams-foreach.any.js",
+    "status": "Fail",
+    "duration_ms": 11883,
+    "message": "testharness: For-of Check: assert_array_equals[0]: b vs y"
+  },
+  {
+    "test": "url/urlsearchparams-constructor.any.js",
+    "status": "Fail",
+    "duration_ms": 55344,
+    "message": "testharness results not found (no __kyvelix_results)"
+  },
+  {
+    "test": "url/a-element.html",
+    "status": "Fail",
+    "duration_ms": 549,
+    "message": "testharness: Loading data…: fetch is not defined"
+  },
+  {
+    "test": "url/toascii.window.js",
+    "status": "Fail",
+    "duration_ms": 548,
+    "message": "testharness: Loading data…: fetch is not defined"
+  }
+]

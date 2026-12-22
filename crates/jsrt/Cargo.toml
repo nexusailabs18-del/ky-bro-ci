@@ -1,0 +1,159 @@
+[package]
+name = "jsrt"
+version = "0.1.0"
+edition = "2021"
+description = "QuickJS-NG JavaScript runtime"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/kyvelix/kyvelix"
+
+[dependencies]
+quickjs-ng = { path = "../../third_party/quickjs-ng" }
+js-types = { path = "../js-types" }
+thiserror = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+crossbeam = { workspace = true }
+url = { workspace = true }
+tokio = { workspace = true }
+tracing = { workspace = true }
+
+# KYVELIX-W255A: DORMANT — declared and pinned for the real V8 backend, but
+# NOT pulled by any feature yet. Building the `v8` crate is heavy (prebuilt
+# static lib + C++ shim fetched at build time); the `backend-v8` feature
+# currently compiles only the skeleton in `src/backends/v8/` (reports
+# "not initialized", selector falls back to QuickJS). Re-wire with
+# `backend-v8 = ["dep:v8"]` when the real backend lands.
+[dependencies.v8]
+version = "152"
+optional = true
+features = ["use_custom_libcxx"]
+default-features = false
+
+# KYVELIX-W87B: real WASM runtime behind the QuickJS backend. QuickJS-NG has
+# no WASM engine (no wasm symbols in third_party/quickjs-ng/csrc), so
+# `WebAssembly.*` is served by wasmtime through the host-fn seam
+# (crates/jsrt/src/wasm.rs). Optional + feature-gated: the default QuickJS
+# build does not compile or link any of this.
+[dependencies.wasmtime]
+version = "35"
+optional = true
+default-features = false
+features = ["std", "runtime", "cranelift", "wat"]
+
+# KYVELIX-W87B: wasmtime's host-fn closures return `anyhow::Error`; needed
+# only to construct the trap error when a JS import throws.
+[dependencies.anyhow]
+workspace = true
+optional = true
+
+# KYVELIX-W246A: `backend-node` uses libc for process.kill(2) and
+# utimensat(2) (fs.utimesSync). Already in the dependency tree; unix-only.
+[target.'cfg(unix)'.dependencies]
+libc = { version = "0.2", optional = true }
+
+# KYVELIX-W279A-FU/W439A: `build.rs`'s `backend-jsc` probe shells out to
+# the `pkg-config` binary directly (`std::process::Command`) to discover and
+# version-gate the system JavaScriptCore. It deliberately emits NO
+# `cargo:rustc-link-lib`: the library is dlopen'd by ffi::dl on the first
+# JSC runtime (no DT_NEEDED, so QuickJS-only processes never map it). See
+# build.rs and crates/jsrt/src/backends/jsc/ffi.rs for the rationale.
+
+[dev-dependencies]
+criterion = { workspace = true }
+# KYVELIX-W420A: extraction-mode fp probe identity harness (probe JS assets
+# live in fp/tests/assets; spec mirrors fp's W413A layout-stub fixture).
+fp = { path = "../fp" }
+dom = { path = "../dom" }
+layout = { path = "../layout" }
+
+# KYVELIX-W432A: the end-to-end probe example drives the real release binary
+# over the POSIX FD 3/4 CDP pipe (pipe(2)/dup2/poll/kill), so it needs the
+# raw libc bindings on unix. Never built for the wasm/non-unix targets.
+[target.'cfg(unix)'.dev-dependencies]
+libc = "0.2"
+
+[[bench]]
+name = "prelude_bytecode"
+harness = false
+
+# KYVELIX-W88B: AOT backend cost probe. Skipped entirely unless the feature
+# is on, so `cargo test -p jsrt` (default features) never builds it.
+[[example]]
+name = "aot_cost"
+required-features = ["backend-aot"]
+
+# KYVELIX-W279A-FU: QuickJS vs JavaScriptCore micro-benchmark (json parse,
+# tight loop, regex, object churn). Needs the real JSC library, so it is
+# built only with `backend-jsc` — the default build never sees it.
+[[example]]
+name = "jsc_vs_quickjs"
+required-features = ["backend-jsc"]
+
+# KYVELIX-W303A: per-world (JS world creation) memory probe for the JSC
+# backend — replicates the CDP dispatcher's main-world path step by step
+# and prints the RSS delta of every step.
+[[example]]
+name = "w303a_world_mem"
+required-features = ["backend-jsc"]
+
+# KYVELIX-W389A: JSC memory attribution — first-tab phase deltas, per-tab
+# marginal (shared group), allocator retention and GC reclamation. JSC-only
+# (uses the JSC heap statistics hook), so it is never built by default.
+[[example]]
+name = "w389a_mem_attribution"
+required-features = ["backend-jsc"]
+
+# KYVELIX-W408A: closed-tab retention + memory ledger (RSS / JSC heap /
+# live objects / allocator columns) for the W404A sync-GC + teardown fixes.
+# JSC-only (uses JSC heap statistics), so it is never built by default.
+[[example]]
+name = "w408a_ledger"
+required-features = ["backend-jsc"]
+
+# KYVELIX-W454A: JSC world-init + host-call profile (JSC-only).
+[[example]]
+name = "w454a_jsc_profile"
+required-features = ["backend-jsc"]
+
+# KYVELIX-W477A: QuickJS + JSC world-init memory/startup profile (JSC-only).
+[[example]]
+name = "w477a_world_profile"
+required-features = ["backend-jsc"]
+
+# KYVELIX-W492A: async host-call bridge verification in the real prelude world
+# (QuickJS + JSC; JSC-only example gate like W477A).
+[[example]]
+name = "w492a_async_real"
+required-features = ["backend-jsc"]
+
+[features]
+default = []
+# KYVELIX-W255A: compiles the V8 backend SKELETON only — the `v8` crate is
+# not linked (heavy build). The skeleton reports "not initialized", the
+# selector's availability gate falls back to QuickJS, and tests assert the
+# gate behavior. Flip to `["dep:v8"]` when the real backend lands.
+backend-v8 = []
+backend-node = ["dep:libc"]
+# KYVELIX-W87B: real WebAssembly execution (wasmtime) inside QuickJS contexts.
+wasm-wasmtime = ["dep:wasmtime", "dep:anyhow"]
+# Bun-compatible surface on top of QuickJS. Bun inherits the Node compat
+# surface, so this feature implies `backend-node` (no duplicated shims, no
+# new external crates).
+backend-bun = ["backend-node"]
+# KYVELIX-W88B: AOT engine prototype. Bytecode-first prelude path (baked
+# blob → process-wide compile-once store → direct eval) over the existing
+# QuickJS machinery; no new dependency, zero cost when off. The production
+# AOT engine (V8 frontend, QuickJS-class low memory) lands in this module —
+# see worktrack/w88b-aot-design.md.
+backend-aot = []
+# KYVELIX-W279A-FU: REAL JavaScriptCore backend. Links the system
+# `libjavascriptcoregtk-4.1` (pkg-config discovery in `build.rs`; no
+# vendored C, no cross C toolchain — the reason V8 is still a skeleton).
+# KYVELIX-W295A (user directive 2026-12-11): this is the DEFAULT engine —
+# the kyvelix bin forwards the feature in its default feature set, and the
+# selector's plain default decision lands on JSC whenever the feature is
+# compiled in and the system library can be loaded (`BackendSelector::
+# default_backend()`); QuickJS is the always-built fallback. The feature
+# refuses to build under `+crt-static` (no dynamic loader for the JSC
+# dlopen — `build.rs` fails fast with the exact override).
+backend-jsc = []

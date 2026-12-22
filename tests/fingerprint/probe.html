@@ -1,0 +1,646 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>KYVELIX Fingerprint Probe</title>
+    <style>
+        body { font-family: monospace; padding: 20px; background: #1a1a1a; color: #e0e0e0; }
+        .section { margin: 20px 0; padding: 15px; border: 1px solid #333; border-radius: 4px; background: #222; }
+        .section h2 { margin-top: 0; color: #4ec9b0; }
+        .result { margin: 5px 0; }
+        .result .key { color: #9cdcfe; }
+        .result .value { color: #ce9178; }
+        .pass { color: #4ec9b0; }
+        .fail { color: #f44747; }
+        canvas { border: 1px solid #444; background: #000; display: block; margin: 10px 0; }
+        pre { background: #1e1e1e; padding: 10px; overflow: auto; max-height: 300px; }
+        #report { white-space: pre-wrap; font-size: 12px; }
+    </style>
+</head>
+<body>
+    <h1>KYVELIX Fingerprint Probe</h1>
+    <div id="status" class="section">Running probes...</div>
+    <div id="results"></div>
+    <div class="section">
+        <h2>Raw JSON Report</h2>
+        <pre id="report"></pre>
+    </div>
+
+    <script>
+        // ========================================================================
+        // Fingerprint Probe - Exercises all surfaces the fp crate linter checks
+        // ========================================================================
+        
+        (async function() {
+            const report = {
+                timestamp: Date.now(),
+                userAgent: navigator.userAgent,
+                navigator: {},
+                screen: {},
+                window: {},
+                webgl: {},
+                canvas: {},
+                audio: {},
+                performance: {},
+                intl: {},
+                plugins: [],
+                mimeTypes: [],
+                permissions: {},
+                mediaDevices: {},
+                battery: {},
+                webrtc: {},
+                matchMedia: {},
+                visibility: {},
+                chrome: {},
+                date: {},
+                fonts: {},
+                toStringTags: {},
+                automationTells: [],
+                errors: []
+            };
+
+            function safeGet(obj, path, defaultValue = undefined) {
+                try {
+                    return path.split('.').reduce((o, k) => o?.[k], obj) ?? defaultValue;
+                } catch (e) {
+                    return defaultValue;
+                }
+            }
+
+            function addError(context, error) {
+                report.errors.push({ context, message: String(error), stack: error?.stack });
+            }
+
+            // ----------------------------------------------------------------------
+            // 1. NAVIGATOR
+            // ----------------------------------------------------------------------
+            try {
+                const n = navigator;
+                report.navigator = {
+                    userAgent: n.userAgent,
+                    appVersion: n.appVersion,
+                    appName: n.appName,
+                    appCodeName: n.appCodeName,
+                    platform: n.platform,
+                    vendor: n.vendor,
+                    vendorSub: n.vendorSub,
+                    product: n.product,
+                    productSub: n.productSub,
+                    hardwareConcurrency: n.hardwareConcurrency,
+                    deviceMemory: n.deviceMemory,
+                    maxTouchPoints: n.maxTouchPoints,
+                    language: n.language,
+                    languages: Array.from(n.languages || []),
+                    webdriver: n.webdriver,
+                    cookieEnabled: n.cookieEnabled,
+                    doNotTrack: n.doNotTrack,
+                    onLine: n.onLine,
+                    pdfViewerEnabled: n.pdfViewerEnabled,
+                    connection: n.connection ? {
+                        effectiveType: n.connection.effectiveType,
+                        downlink: n.connection.downlink,
+                        rtt: n.connection.rtt,
+                        saveData: n.connection.saveData
+                    } : null,
+                    userAgentData: n.userAgentData ? {
+                        brands: Array.from(n.userAgentData.brands || []).map(b => ({ brand: b.brand, version: b.version })),
+                        mobile: n.userAgentData.mobile,
+                        platform: n.userAgentData.platform,
+                        platformVersion: n.userAgentData.platformVersion,
+                        architecture: n.userAgentData.architecture,
+                        bitness: n.userAgentData.bitness,
+                        model: n.userAgentData.model,
+                        fullVersionList: Array.from(n.userAgentData.fullVersionList || []).map(b => ({ brand: b.brand, version: b.version }))
+                    } : null,
+                    oscpu: n.oscpu,
+                    javaEnabled: typeof n.javaEnabled === 'function' ? n.javaEnabled() : null,
+                    sendBeacon: typeof n.sendBeacon === 'function',
+                    vibrate: typeof n.vibrate === 'function',
+                    getBattery: typeof n.getBattery === 'function',
+                    getGamepads: typeof n.getGamepads === 'function',
+                    requestMediaKeySystemAccess: typeof n.requestMediaKeySystemAccess === 'function',
+                    requestMIDIAccess: typeof n.requestMIDIAccess === 'function',
+                    permissions: typeof n.permissions?.query === 'function',
+                    mediaDevices: typeof n.mediaDevices?.enumerateDevices === 'function',
+                };
+            } catch (e) { addError('navigator', e); }
+
+            // ----------------------------------------------------------------------
+            // 2. SCREEN
+            // ----------------------------------------------------------------------
+            try {
+                const s = screen;
+                report.screen = {
+                    width: s.width,
+                    height: s.height,
+                    availWidth: s.availWidth,
+                    availHeight: s.availHeight,
+                    colorDepth: s.colorDepth,
+                    pixelDepth: s.pixelDepth,
+                    availLeft: s.availLeft,
+                    availTop: s.availTop,
+                    isExtended: s.isExtended,
+                    orientation: s.orientation ? {
+                        type: s.orientation.type,
+                        angle: s.orientation.angle
+                    } : null
+                };
+            } catch (e) { addError('screen', e); }
+
+            // ----------------------------------------------------------------------
+            // 3. WINDOW GEOMETRY
+            // ----------------------------------------------------------------------
+            try {
+                report.window = {
+                    innerWidth: window.innerWidth,
+                    innerHeight: window.innerHeight,
+                    outerWidth: window.outerWidth,
+                    outerHeight: window.outerHeight,
+                    screenX: window.screenX,
+                    screenY: window.screenY,
+                    devicePixelRatio: window.devicePixelRatio,
+                    visualViewport: window.visualViewport ? {
+                        width: window.visualViewport.width,
+                        height: window.visualViewport.height,
+                        scale: window.visualViewport.scale,
+                        offsetLeft: window.visualViewport.offsetLeft,
+                        offsetTop: window.visualViewport.offsetTop,
+                        pageLeft: window.visualViewport.pageLeft,
+                        pageTop: window.visualViewport.pageTop
+                    } : null
+                };
+            } catch (e) { addError('window', e); }
+
+            // ----------------------------------------------------------------------
+            // 4. WEBGL
+            // ----------------------------------------------------------------------
+            try {
+                const canvas = document.createElement('canvas');
+                const gl = canvas.getContext('webgl') || canvas.getContext('experimental-webgl');
+                const gl2 = canvas.getContext('webgl2');
+                
+                function getWebGLInfo(ctx, label) {
+                    if (!ctx) return null;
+                    const ext = ctx.getExtension('WEBGL_debug_renderer_info');
+                    return {
+                        context: label,
+                        vendor: ctx.getParameter(ctx.VENDOR),
+                        renderer: ctx.getParameter(ctx.RENDERER),
+                        version: ctx.getParameter(ctx.VERSION),
+                        shadingLanguageVersion: ctx.getParameter(ctx.SHADING_LANGUAGE_VERSION),
+                        unmaskedVendor: ext ? ctx.getParameter(ext.UNMASKED_VENDOR_WEBGL) : null,
+                        unmaskedRenderer: ext ? ctx.getParameter(ext.UNMASKED_RENDERER_WEBGL) : null,
+                        extensions: ctx.getSupportedExtensions() || []
+                    };
+                }
+                
+                report.webgl = {
+                    webgl1: getWebGLInfo(gl, 'webgl1'),
+                    webgl2: getWebGLInfo(gl2, 'webgl2')
+                };
+            } catch (e) { addError('webgl', e); }
+
+            // ----------------------------------------------------------------------
+            // 5. CANVAS 2D
+            // ----------------------------------------------------------------------
+            try {
+                const canvas = document.createElement('canvas');
+                canvas.width = 200;
+                canvas.height = 200;
+                const ctx = canvas.getContext('2d');
+                
+                // Draw something
+                ctx.fillStyle = 'rgb(100, 150, 200)';
+                ctx.fillRect(0, 0, 200, 200);
+                ctx.fillStyle = 'rgb(255, 255, 255)';
+                ctx.font = '14px Arial';
+                ctx.fillText('KYVELIX Fingerprint Probe', 10, 100);
+                ctx.beginPath();
+                ctx.arc(100, 100, 50, 0, Math.PI * 2);
+                ctx.strokeStyle = 'rgb(255, 0, 0)';
+                ctx.lineWidth = 2;
+                ctx.stroke();
+                
+                // Get image data
+                const imageData = ctx.getImageData(0, 0, 200, 200);
+                const pixels = Array.from(imageData.data);
+                
+                // toDataURL
+                const dataURL = canvas.toDataURL('image/png');
+                
+                // toBlob
+                let blobData = null;
+                await new Promise(resolve => {
+                    canvas.toBlob(blob => {
+                        blobData = blob ? 'blob' : 'null';
+                        resolve();
+                    }, 'image/png');
+                });
+                
+                report.canvas = {
+                    width: canvas.width,
+                    height: canvas.height,
+                    pixelSample: pixels.slice(0, 20), // First 5 pixels (RGBA)
+                    dataURLPrefix: dataURL.substring(0, 100),
+                    toBlobResult: blobData,
+                    // Check if getImageData is overridden (noise injection)
+                    getImageDataOverridden: CanvasRenderingContext2D.prototype.getImageData.toString().includes('[native code]') === false
+                };
+            } catch (e) { addError('canvas', e); }
+
+            // ----------------------------------------------------------------------
+            // 6. AUDIO CONTEXT
+            // ----------------------------------------------------------------------
+            try {
+                const AC = window.AudioContext || window.webkitAudioContext;
+                if (AC) {
+                    const ctx = new AC();
+                    report.audio = {
+                        baseLatency: ctx.baseLatency,
+                        outputLatency: ctx.outputLatency,
+                        sampleRate: ctx.sampleRate,
+                        state: ctx.state,
+                        maxChannelCount: ctx.destination.maxChannelCount,
+                        channelCount: ctx.destination.channelCount,
+                        channelCountMode: ctx.destination.channelCountMode,
+                        channelInterpretation: ctx.destination.channelInterpretation
+                    };
+                    await ctx.close();
+                } else {
+                    report.audio = { error: 'AudioContext not available' };
+                }
+            } catch (e) { addError('audio', e); }
+
+            // OfflineAudioContext
+            try {
+                const OAC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+                if (OAC) {
+                    const ctx = new OAC(1, 44100, 44100);
+                    const buffer = await ctx.startRendering();
+                    const channelData = buffer.getChannelData(0);
+                    report.audio.offline = {
+                        length: buffer.length,
+                        duration: buffer.duration,
+                        sampleRate: buffer.sampleRate,
+                        numberOfChannels: buffer.numberOfChannels,
+                        firstSamples: Array.from(channelData.slice(0, 10))
+                    };
+                }
+            } catch (e) { addError('offlineAudio', e); }
+
+            // ----------------------------------------------------------------------
+            // 7. PERFORMANCE
+            // ----------------------------------------------------------------------
+            try {
+                const p = performance;
+                report.performance = {
+                    now: p.now(),
+                    timing: p.timing ? {
+                        navigationStart: p.timing.navigationStart,
+                        loadEventEnd: p.timing.loadEventEnd,
+                        domComplete: p.timing.domComplete
+                    } : null,
+                    navigation: p.getEntriesByType ? p.getEntriesByType('navigation').map(e => ({
+                        name: e.name,
+                        entryType: e.entryType,
+                        startTime: e.startTime,
+                        duration: e.duration,
+                        nextHopProtocol: e.nextHopProtocol
+                    })) : [],
+                    memory: p.memory ? {
+                        jsHeapSizeLimit: p.memory.jsHeapSizeLimit,
+                        totalJSHeapSize: p.memory.totalJSHeapSize,
+                        usedJSHeapSize: p.memory.usedJSHeapSize
+                    } : null,
+                    getEntriesByType: typeof p.getEntriesByType === 'function',
+                    getEntriesByName: typeof p.getEntriesByName === 'function',
+                    getEntries: typeof p.getEntries === 'function'
+                };
+            } catch (e) { addError('performance', e); }
+
+            // ----------------------------------------------------------------------
+            // 8. INTL
+            // ----------------------------------------------------------------------
+            try {
+                if (typeof Intl !== 'undefined') {
+                    const dtf = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Los_Angeles' });
+                    const nf = new Intl.NumberFormat('en-US');
+                    report.intl = {
+                        DateTimeFormat: {
+                            resolvedOptions: dtf.resolvedOptions(),
+                            format: dtf.format(new Date('2024-01-01T00:00:00Z')),
+                            formatToParts: dtf.formatToParts(new Date('2024-01-01T00:00:00Z'))
+                        },
+                        NumberFormat: {
+                            resolvedOptions: nf.resolvedOptions(),
+                            format: nf.format(1234567.89)
+                        },
+                        Collator: typeof Intl.Collator === 'function',
+                        PluralRules: typeof Intl.PluralRules === 'function',
+                        RelativeTimeFormat: typeof Intl.RelativeTimeFormat === 'function',
+                        ListFormat: typeof Intl.ListFormat === 'function',
+                        getCanonicalLocales: typeof Intl.getCanonicalLocales === 'function',
+                        supportedValuesOf: typeof Intl.supportedValuesOf === 'function'
+                    };
+                } else {
+                    report.intl = { error: 'Intl not available' };
+                }
+            } catch (e) { addError('intl', e); }
+
+            // ----------------------------------------------------------------------
+            // 9. PLUGINS & MIME TYPES
+            // ----------------------------------------------------------------------
+            try {
+                const plugins = navigator.plugins;
+                if (plugins) {
+                    for (let i = 0; i < plugins.length; i++) {
+                        const plugin = plugins[i];
+                        const mimeTypes = [];
+                        for (let j = 0; j < plugin.length; j++) {
+                            const mt = plugin[j];
+                            mimeTypes.push({
+                                type: mt.type,
+                                suffixes: mt.suffixes,
+                                description: mt.description
+                            });
+                        }
+                        report.plugins.push({
+                            name: plugin.name,
+                            filename: plugin.filename,
+                            description: plugin.description,
+                            length: plugin.length,
+                            mimeTypes
+                        });
+                    }
+                }
+                
+                const mimeTypes = navigator.mimeTypes;
+                if (mimeTypes) {
+                    for (let i = 0; i < mimeTypes.length; i++) {
+                        const mt = mimeTypes[i];
+                        report.mimeTypes.push({
+                            type: mt.type,
+                            suffixes: mt.suffixes,
+                            description: mt.description,
+                            enabledPlugin: mt.enabledPlugin ? mt.enabledPlugin.name : null
+                        });
+                    }
+                }
+            } catch (e) { addError('plugins', e); }
+
+            // ----------------------------------------------------------------------
+            // 10. PERMISSIONS
+            // ----------------------------------------------------------------------
+            try {
+                if (navigator.permissions && navigator.permissions.query) {
+                    const perms = ['notifications', 'geolocation', 'camera', 'microphone'];
+                    for (const perm of perms) {
+                        try {
+                            const result = await navigator.permissions.query({ name: perm });
+                            report.permissions[perm] = result.state;
+                        } catch (e) {
+                            report.permissions[perm] = 'error: ' + e.message;
+                        }
+                    }
+                }
+            } catch (e) { addError('permissions', e); }
+
+            // ----------------------------------------------------------------------
+            // 11. MEDIA DEVICES
+            // ----------------------------------------------------------------------
+            try {
+                if (navigator.mediaDevices && navigator.mediaDevices.enumerateDevices) {
+                    const devices = await navigator.mediaDevices.enumerateDevices();
+                    report.mediaDevices = devices.map(d => ({
+                        kind: d.kind,
+                        label: d.label,
+                        deviceId: d.deviceId,
+                        groupId: d.groupId
+                    }));
+                }
+            } catch (e) { addError('mediaDevices', e); }
+
+            // ----------------------------------------------------------------------
+            // 12. BATTERY
+            // ----------------------------------------------------------------------
+            try {
+                if (navigator.getBattery) {
+                    const battery = await navigator.getBattery();
+                    report.battery = {
+                        charging: battery.charging,
+                        chargingTime: battery.chargingTime,
+                        dischargingTime: battery.dischargingTime,
+                        level: battery.level
+                    };
+                }
+            } catch (e) { addError('battery', e); }
+
+            // ----------------------------------------------------------------------
+            // 13. WEBRTC
+            // ----------------------------------------------------------------------
+            try {
+                if (window.RTCPeerConnection) {
+                    const pc = new RTCPeerConnection({ iceServers: [] });
+                    const offer = await pc.createOffer();
+                    report.webrtc = {
+                        offerSDP: offer.sdp ? offer.sdp.substring(0, 500) : null,
+                        hasHostCandidates: offer.sdp ? offer.sdp.includes('typ host') : false
+                    };
+                    pc.close();
+                }
+            } catch (e) { addError('webrtc', e); }
+
+            // ----------------------------------------------------------------------
+            // 14. MATCHMEDIA
+            // ----------------------------------------------------------------------
+            try {
+                if (window.matchMedia) {
+                    const queries = [
+                        '(prefers-color-scheme: dark)',
+                        '(prefers-color-scheme: light)',
+                        '(prefers-reduced-motion: reduce)',
+                        '(prefers-reduced-motion: no-preference)',
+                        '(hover: hover)',
+                        '(hover: none)',
+                        '(any-pointer: fine)',
+                        '(any-pointer: coarse)',
+                        '(pointer: fine)',
+                        '(pointer: coarse)',
+                        '(prefers-contrast: more)',
+                        '(prefers-contrast: less)',
+                        '(prefers-contrast: no-preference)',
+                        '(forced-colors: active)',
+                        '(forced-colors: none)',
+                        '(display-mode: browser)',
+                        '(orientation: landscape)',
+                        '(orientation: portrait)'
+                    ];
+                    for (const q of queries) {
+                        const mql = window.matchMedia(q);
+                        report.matchMedia[q] = {
+                            media: mql.media,
+                            matches: mql.matches
+                        };
+                    }
+                }
+            } catch (e) { addError('matchMedia', e); }
+
+            // ----------------------------------------------------------------------
+            // 15. VISIBILITY
+            // ----------------------------------------------------------------------
+            try {
+                report.visibility = {
+                    hidden: document.hidden,
+                    visibilityState: document.visibilityState
+                };
+            } catch (e) { addError('visibility', e); }
+
+            // ----------------------------------------------------------------------
+            // 16. WINDOW.CHROME
+            // ----------------------------------------------------------------------
+            try {
+                if (window.chrome) {
+                    report.chrome = {
+                        runtime: !!window.chrome.runtime,
+                        app: !!window.chrome.app,
+                        csi: typeof window.chrome.csi === 'function',
+                        loadTimes: typeof window.chrome.loadTimes === 'function',
+                        runtimeOnConnect: typeof window.chrome.runtime?.onConnect === 'object',
+                        runtimeOnMessage: typeof window.chrome.runtime?.onMessage === 'object',
+                        runtimeSendMessage: typeof window.chrome.runtime?.sendMessage === 'function',
+                        runtimeConnect: typeof window.chrome.runtime?.connect === 'function',
+                        runtimeGetManifest: typeof window.chrome.runtime?.getManifest === 'function',
+                        runtimeGetURL: typeof window.chrome.runtime?.getURL === 'function',
+                        runtimeId: window.chrome.runtime?.id
+                    };
+                } else {
+                    report.chrome = { present: false };
+                }
+            } catch (e) { addError('chrome', e); }
+
+            // ----------------------------------------------------------------------
+            // 17. DATE / TIMEZONE
+            // ----------------------------------------------------------------------
+            try {
+                const now = new Date();
+                const jan = new Date('2024-01-01T00:00:00Z');
+                const jul = new Date('2024-07-01T00:00:00Z');
+                report.date = {
+                    now: now.toString(),
+                    nowISO: now.toISOString(),
+                    getTimezoneOffset: now.getTimezoneOffset(),
+                    janOffset: jan.getTimezoneOffset(),
+                    julOffset: jul.getTimezoneOffset(),
+                    dstDiff: jan.getTimezoneOffset() - jul.getTimezoneOffset(),
+                    toLocaleDateString: now.toLocaleDateString('en-US'),
+                    toLocaleTimeString: now.toLocaleTimeString('en-US'),
+                    toLocaleString: now.toLocaleString('en-US')
+                };
+            } catch (e) { addError('date', e); }
+
+            // ----------------------------------------------------------------------
+            // 18. FONTS
+            // ----------------------------------------------------------------------
+            try {
+                const testFonts = [
+                    'Arial', 'Arial Black', 'Calibri', 'Cambria', 'Comic Sans MS',
+                    'Consolas', 'Courier New', 'Georgia', 'Impact', 'Lucida Console',
+                    'Microsoft Sans Serif', 'Segoe UI', 'Tahoma', 'Times New Roman',
+                    'Trebuchet MS', 'Verdana', 'Webdings',
+                    'San Francisco', 'Helvetica', 'Avenir',
+                    'DejaVu Sans', 'Liberation Sans', 'Noto Sans', 'Ubuntu',
+                    'Roboto', 'Droid Sans'
+                ];
+                const available = [];
+                
+                // Try document.fonts.check first (standard API)
+                if (document.fonts && document.fonts.check) {
+                    for (const font of testFonts) {
+                        if (document.fonts.check(`12px "${font}"`)) {
+                            available.push(font);
+                        }
+                    }
+                }
+                
+                // Fallback: use global font list from prelude (if document.fonts.check not available or returned empty)
+                // KYVELIX-W82B: engine internals moved to the symbol registry.
+                const reg = globalThis[Symbol.for('kyvelix.internal')];
+                const preludeFontList = (reg && reg.__kyvelix_font_list) || window.__kyvelix_font_list;
+                if (available.length === 0 && preludeFontList) {
+                    const preludeFonts = preludeFontList;
+                    for (const font of testFonts) {
+                        if (preludeFonts.includes(font)) {
+                            available.push(font);
+                        }
+                    }
+                }
+                
+                report.fonts = { available, count: available.length };
+            } catch (e) { addError('fonts', e); }
+
+            // ----------------------------------------------------------------------
+            // 19. TO_STRING TAGS
+            // ----------------------------------------------------------------------
+            try {
+                report.toStringTags = {
+                    navigator: Object.prototype.toString.call(navigator),
+                    screen: Object.prototype.toString.call(screen),
+                    window: Object.prototype.toString.call(window),
+                    performance: Object.prototype.toString.call(performance),
+                    document: Object.prototype.toString.call(document),
+                    location: Object.prototype.toString.call(location),
+                    history: Object.prototype.toString.call(history)
+                };
+            } catch (e) { addError('toStringTags', e); }
+
+            // ----------------------------------------------------------------------
+            // 20. AUTOMATION TELLS
+            // ----------------------------------------------------------------------
+            try {
+                const tells = [];
+                for (const key of Object.keys(window)) {
+                    if (key.startsWith('cdc_') || key.startsWith('$cdc_') || key.startsWith('__webdriver')) {
+                        tells.push(key);
+                    }
+                }
+                report.automationTells = tells;
+            } catch (e) { addError('automationTells', e); }
+
+            // ----------------------------------------------------------------------
+            // FINALIZE
+            // ----------------------------------------------------------------------
+            window.__fpReport = report;
+            
+            // Display results
+            document.getElementById('status').innerHTML = '<span class="pass">✓ Probes complete</span>';
+            document.getElementById('report').textContent = JSON.stringify(report, null, 2);
+            
+            // Summary
+            const summary = document.createElement('div');
+            summary.className = 'section';
+            summary.innerHTML = `
+                <h2>Summary</h2>
+                <div class="result"><span class="key">User Agent:</span> <span class="value">${report.userAgent}</span></div>
+                <div class="result"><span class="key">Platform:</span> <span class="value">${report.navigator.platform}</span></div>
+                <div class="result"><span class="key">Screen:</span> <span class="value">${report.screen.width}x${report.screen.height} (avail: ${report.screen.availWidth}x${report.screen.availHeight})</span></div>
+                <div class="result"><span class="key">Viewport:</span> <span class="value">${report.window.innerWidth}x${report.window.innerHeight} (DPR: ${report.window.devicePixelRatio})</span></div>
+                <div class="result"><span class="key">WebGL Vendor:</span> <span class="value">${report.webgl.webgl1?.vendor || 'N/A'}</span></div>
+                <div class="result"><span class="key">WebGL Renderer:</span> <span class="value">${report.webgl.webgl1?.renderer || 'N/A'}</span></div>
+                <div class="result"><span class="key">Hardware Concurrency:</span> <span class="value">${report.navigator.hardwareConcurrency}</span></div>
+                <div class="result"><span class="key">Device Memory:</span> <span class="value">${report.navigator.deviceMemory} GB</span></div>
+                <div class="result"><span class="key">Timezone Offset:</span> <span class="value">${report.date.getTimezoneOffset()} min (Jan: ${report.date.janOffset}, Jul: ${report.date.julOffset})</span></div>
+                <div class="result"><span class="key">Plugins:</span> <span class="value">${report.plugins.length}</span></div>
+                <div class="result"><span class="key">Mime Types:</span> <span class="value">${report.mimeTypes.length}</span></div>
+                <div class="result"><span class="key">window.chrome:</span> <span class="value">${report.chrome.present !== false ? 'present' : 'MISSING'}</span></div>
+                <div class="result"><span class="key">navigator.webdriver:</span> <span class="value">${report.navigator.webdriver}</span></div>
+                <div class="result"><span class="key">Automation Tells:</span> <span class="value">${report.automationTells.length > 0 ? report.automationTells.join(', ') : 'none'}</span></div>
+                <div class="result"><span class="key">Errors:</span> <span class="value">${report.errors.length}</span></div>
+            `;
+            document.getElementById('results').appendChild(summary);
+            
+            console.log('Fingerprint probe complete. Report available at window.__fpReport');
+        })();
+    </script>
+</body>
+</html>

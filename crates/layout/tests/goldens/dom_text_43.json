@@ -1,0 +1,15 @@
+{
+  "kind": "dom",
+  "name": "dom_text_43",
+  "viewport": 40.0,
+  "html": "<p id='t'>one two three four five six seven eight nine ten eleven twelve</p>",
+  "css": "",
+  "expected": {
+    "t": {
+      "x": 0.0,
+      "y": 0.0,
+      "w": 40.0,
+      "h": 192.0
+    }
+  }
+}

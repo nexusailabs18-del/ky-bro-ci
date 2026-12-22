@@ -1,0 +1,897 @@
+{
+  "meta": {
+    "engine": "chrome",
+    "browserVersion": "Chrome/131.0.6778.33",
+    "tlsBase": "https://127.0.0.1:9501",
+    "capturedAt": "2026-10-30T05:26:44.354Z",
+    "netlogSource": "chrome --log-net-log (copied to tests/chrome-reference/chrome/h2-netlog.json)",
+    "navigations": [
+      {
+        "url": "https://127.0.0.1:9501/chrome-ref/h2-probe.html",
+        "result": {
+          "frameId": "063C1A5EDCA498E3988535CF9C080E4E",
+          "loaderId": "AE9061ED7BC94D23B9FFFD26C6F3E944"
+        }
+      },
+      {
+        "url": "https://127.0.0.1:9501/chrome-ref/api/data.json",
+        "result": {
+          "frameId": "063C1A5EDCA498E3988535CF9C080E4E",
+          "loaderId": "EA092286DB4298A478DA145F487D0B90"
+        }
+      }
+    ],
+    "netlogEventCount": 1202
+  },
+  "h2": {
+    "host": "127.0.0.1:9501",
+    "alpn": "h2",
+    "tlsVersion": null,
+    "cipher": null,
+    "clientSettings": [
+      {
+        "id": 1,
+        "name": "SETTINGS_HEADER_TABLE_SIZE",
+        "value": 65536,
+        "known": true
+      },
+      {
+        "id": 2,
+        "name": "SETTINGS_ENABLE_PUSH",
+        "value": 0,
+        "known": true
+      },
+      {
+        "id": 4,
+        "name": "SETTINGS_INITIAL_WINDOW_SIZE",
+        "value": 6291456,
+        "known": true
+      },
+      {
+        "id": 6,
+        "name": "SETTINGS_MAX_HEADER_LIST_SIZE",
+        "value": 262144,
+        "known": true
+      },
+      {
+        "id": 27258,
+        "name": "SETTINGS_UNKNOWN_6a7a",
+        "value": 2412406019,
+        "known": false
+      }
+    ],
+    "serverSettings": [],
+    "connectionWindowUpdates": [
+      {
+        "dir": "send",
+        "streamId": 0,
+        "delta": 15663105
+      }
+    ],
+    "streamWindowUpdates": [],
+    "headersFrames": [
+      {
+        "dir": "send",
+        "streamId": 1,
+        "fin": true,
+        "hasPriority": true,
+        "exclusive": true,
+        "parentStreamId": 0,
+        "weight": 256,
+        "headers": [
+          {
+            "name": ":method",
+            "value": "GET"
+          },
+          {
+            "name": ":authority",
+            "value": "127.0.0.1:9501"
+          },
+          {
+            "name": ":scheme",
+            "value": "https"
+          },
+          {
+            "name": ":path",
+            "value": "/chrome-ref/h2-probe.html"
+          },
+          {
+            "name": "sec-ch-ua",
+            "value": "\"Chromium\";v=\"131\", \"Not_A Brand\";v=\"24\""
+          },
+          {
+            "name": "sec-ch-ua-mobile",
+            "value": "?0"
+          },
+          {
+            "name": "sec-ch-ua-platform",
+            "value": "\"Linux\""
+          },
+          {
+            "name": "accept-language",
+            "value": "en-US,en;q=0.9"
+          },
+          {
+            "name": "upgrade-insecure-requests",
+            "value": "1"
+          },
+          {
+            "name": "user-agent",
+            "value": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/131.0.0.0 Safari/537.36"
+          },
+          {
+            "name": "accept",
+            "value": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7"
+          },
+          {
+            "name": "sec-fetch-site",
+            "value": "none"
+          },
+          {
+            "name": "sec-fetch-mode",
+            "value": "navigate"
+          },
+          {
+            "name": "sec-fetch-user",
+            "value": "?1"
+          },
+          {
+            "name": "sec-fetch-dest",
+            "value": "document"
+          },
+          {
+            "name": "accept-encoding",
+            "value": "gzip, deflate, br, zstd"
+          },
+          {
+            "name": "priority",
+            "value": "u=0, i"
+          }
+        ],
+        "pseudoOrder": [
+          ":method",
+          ":authority",
+          ":scheme",
+          ":path"
+        ],
+        "headerNames": [
+          "sec-ch-ua",
+          "sec-ch-ua-mobile",
+          "sec-ch-ua-platform",
+          "accept-language",
+          "upgrade-insecure-requests",
+          "user-agent",
+          "accept",
+          "sec-fetch-site",
+          "sec-fetch-mode",
+          "sec-fetch-user",
+          "sec-fetch-dest",
+          "accept-encoding",
+          "priority"
+        ],
+        "priorityHeader": "u=0, i"
+      },
+      {
+        "dir": "recv",
+        "streamId": 1,
+        "fin": false,
+        "headers": [
+          {
+            "name": ":status",
+            "value": "200"
+          },
+          {
+            "name": "content-type",
+            "value": "text/html; charset=utf-8"
+          },
+          {
+            "name": "content-length",
+            "value": "293"
+          },
+          {
+            "name": "date",
+            "value": "Fri, 30 Oct 2026 05:26:37 GMT"
+          }
+        ],
+        "pseudoOrder": [
+          ":status"
+        ],
+        "headerNames": [
+          "content-type",
+          "content-length",
+          "date"
+        ],
+        "priorityHeader": null
+      },
+      {
+        "dir": "send",
+        "streamId": 3,
+        "fin": true,
+        "hasPriority": true,
+        "exclusive": true,
+        "parentStreamId": 0,
+        "weight": 256,
+        "headers": [
+          {
+            "name": ":method",
+            "value": "GET"
+          },
+          {
+            "name": ":authority",
+            "value": "127.0.0.1:9501"
+          },
+          {
+            "name": ":scheme",
+            "value": "https"
+          },
+          {
+            "name": ":path",
+            "value": "/chrome-ref/style.css"
+          },
+          {
+            "name": "sec-ch-ua-platform",
+            "value": "\"Linux\""
+          },
+          {
+            "name": "accept-language",
+            "value": "en-US,en;q=0.9"
+          },
+          {
+            "name": "sec-ch-ua",
+            "value": "\"Chromium\";v=\"131\", \"Not_A Brand\";v=\"24\""
+          },
+          {
+            "name": "user-agent",
+            "value": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/131.0.0.0 Safari/537.36"
+          },
+          {
+            "name": "sec-ch-ua-mobile",
+            "value": "?0"
+          },
+          {
+            "name": "accept",
+            "value": "text/css,*/*;q=0.1"
+          },
+          {
+            "name": "sec-fetch-site",
+            "value": "same-origin"
+          },
+          {
+            "name": "sec-fetch-mode",
+            "value": "no-cors"
+          },
+          {
+            "name": "sec-fetch-dest",
+            "value": "style"
+          },
+          {
+            "name": "referer",
+            "value": "https://127.0.0.1:9501/chrome-ref/h2-probe.html"
+          },
+          {
+            "name": "accept-encoding",
+            "value": "gzip, deflate, br, zstd"
+          },
+          {
+            "name": "priority",
+            "value": "u=0"
+          }
+        ],
+        "pseudoOrder": [
+          ":method",
+          ":authority",
+          ":scheme",
+          ":path"
+        ],
+        "headerNames": [
+          "sec-ch-ua-platform",
+          "accept-language",
+          "sec-ch-ua",
+          "user-agent",
+          "sec-ch-ua-mobile",
+          "accept",
+          "sec-fetch-site",
+          "sec-fetch-mode",
+          "sec-fetch-dest",
+          "referer",
+          "accept-encoding",
+          "priority"
+        ],
+        "priorityHeader": "u=0"
+      },
+      {
+        "dir": "send",
+        "streamId": 5,
+        "fin": true,
+        "hasPriority": true,
+        "exclusive": true,
+        "parentStreamId": 3,
+        "weight": 183,
+        "headers": [
+          {
+            "name": ":method",
+            "value": "GET"
+          },
+          {
+            "name": ":authority",
+            "value": "127.0.0.1:9501"
+          },
+          {
+            "name": ":scheme",
+            "value": "https"
+          },
+          {
+            "name": ":path",
+            "value": "/chrome-ref/app.js"
+          },
+          {
+            "name": "sec-ch-ua-platform",
+            "value": "\"Linux\""
+          },
+          {
+            "name": "accept-language",
+            "value": "en-US,en;q=0.9"
+          },
+          {
+            "name": "sec-ch-ua",
+            "value": "\"Chromium\";v=\"131\", \"Not_A Brand\";v=\"24\""
+          },
+          {
+            "name": "user-agent",
+            "value": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/131.0.0.0 Safari/537.36"
+          },
+          {
+            "name": "sec-ch-ua-mobile",
+            "value": "?0"
+          },
+          {
+            "name": "accept",
+            "value": "*/*"
+          },
+          {
+            "name": "sec-fetch-site",
+            "value": "same-origin"
+          },
+          {
+            "name": "sec-fetch-mode",
+            "value": "no-cors"
+          },
+          {
+            "name": "sec-fetch-dest",
+            "value": "script"
+          },
+          {
+            "name": "referer",
+            "value": "https://127.0.0.1:9501/chrome-ref/h2-probe.html"
+          },
+          {
+            "name": "accept-encoding",
+            "value": "gzip, deflate, br, zstd"
+          },
+          {
+            "name": "priority",
+            "value": "u=2"
+          }
+        ],
+        "pseudoOrder": [
+          ":method",
+          ":authority",
+          ":scheme",
+          ":path"
+        ],
+        "headerNames": [
+          "sec-ch-ua-platform",
+          "accept-language",
+          "sec-ch-ua",
+          "user-agent",
+          "sec-ch-ua-mobile",
+          "accept",
+          "sec-fetch-site",
+          "sec-fetch-mode",
+          "sec-fetch-dest",
+          "referer",
+          "accept-encoding",
+          "priority"
+        ],
+        "priorityHeader": "u=2"
+      },
+      {
+        "dir": "send",
+        "streamId": 7,
+        "fin": true,
+        "hasPriority": true,
+        "exclusive": true,
+        "parentStreamId": 5,
+        "weight": 147,
+        "headers": [
+          {
+            "name": ":method",
+            "value": "GET"
+          },
+          {
+            "name": ":authority",
+            "value": "127.0.0.1:9501"
+          },
+          {
+            "name": ":scheme",
+            "value": "https"
+          },
+          {
+            "name": ":path",
+            "value": "/chrome-ref/pixel.png"
+          },
+          {
+            "name": "sec-ch-ua-platform",
+            "value": "\"Linux\""
+          },
+          {
+            "name": "accept-language",
+            "value": "en-US,en;q=0.9"
+          },
+          {
+            "name": "sec-ch-ua",
+            "value": "\"Chromium\";v=\"131\", \"Not_A Brand\";v=\"24\""
+          },
+          {
+            "name": "user-agent",
+            "value": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/131.0.0.0 Safari/537.36"
+          },
+          {
+            "name": "sec-ch-ua-mobile",
+            "value": "?0"
+          },
+          {
+            "name": "accept",
+            "value": "image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8"
+          },
+          {
+            "name": "sec-fetch-site",
+            "value": "same-origin"
+          },
+          {
+            "name": "sec-fetch-mode",
+            "value": "no-cors"
+          },
+          {
+            "name": "sec-fetch-dest",
+            "value": "image"
+          },
+          {
+            "name": "referer",
+            "value": "https://127.0.0.1:9501/chrome-ref/h2-probe.html"
+          },
+          {
+            "name": "accept-encoding",
+            "value": "gzip, deflate, br, zstd"
+          },
+          {
+            "name": "priority",
+            "value": "i"
+          }
+        ],
+        "pseudoOrder": [
+          ":method",
+          ":authority",
+          ":scheme",
+          ":path"
+        ],
+        "headerNames": [
+          "sec-ch-ua-platform",
+          "accept-language",
+          "sec-ch-ua",
+          "user-agent",
+          "sec-ch-ua-mobile",
+          "accept",
+          "sec-fetch-site",
+          "sec-fetch-mode",
+          "sec-fetch-dest",
+          "referer",
+          "accept-encoding",
+          "priority"
+        ],
+        "priorityHeader": "i"
+      },
+      {
+        "dir": "recv",
+        "streamId": 3,
+        "fin": false,
+        "headers": [
+          {
+            "name": ":status",
+            "value": "200"
+          },
+          {
+            "name": "content-type",
+            "value": "text/css"
+          },
+          {
+            "name": "content-length",
+            "value": "38"
+          },
+          {
+            "name": "date",
+            "value": "Fri, 30 Oct 2026 05:26:37 GMT"
+          }
+        ],
+        "pseudoOrder": [
+          ":status"
+        ],
+        "headerNames": [
+          "content-type",
+          "content-length",
+          "date"
+        ],
+        "priorityHeader": null
+      },
+      {
+        "dir": "recv",
+        "streamId": 5,
+        "fin": false,
+        "headers": [
+          {
+            "name": ":status",
+            "value": "200"
+          },
+          {
+            "name": "content-type",
+            "value": "application/javascript; charset=utf-8"
+          },
+          {
+            "name": "content-length",
+            "value": "35"
+          },
+          {
+            "name": "date",
+            "value": "Fri, 30 Oct 2026 05:26:37 GMT"
+          }
+        ],
+        "pseudoOrder": [
+          ":status"
+        ],
+        "headerNames": [
+          "content-type",
+          "content-length",
+          "date"
+        ],
+        "priorityHeader": null
+      },
+      {
+        "dir": "recv",
+        "streamId": 7,
+        "fin": false,
+        "headers": [
+          {
+            "name": ":status",
+            "value": "200"
+          },
+          {
+            "name": "content-type",
+            "value": "image/png"
+          },
+          {
+            "name": "content-length",
+            "value": "67"
+          },
+          {
+            "name": "date",
+            "value": "Fri, 30 Oct 2026 05:26:37 GMT"
+          }
+        ],
+        "pseudoOrder": [
+          ":status"
+        ],
+        "headerNames": [
+          "content-type",
+          "content-length",
+          "date"
+        ],
+        "priorityHeader": null
+      },
+      {
+        "dir": "send",
+        "streamId": 9,
+        "fin": true,
+        "hasPriority": true,
+        "exclusive": true,
+        "parentStreamId": 0,
+        "weight": 220,
+        "headers": [
+          {
+            "name": ":method",
+            "value": "GET"
+          },
+          {
+            "name": ":authority",
+            "value": "127.0.0.1:9501"
+          },
+          {
+            "name": ":scheme",
+            "value": "https"
+          },
+          {
+            "name": ":path",
+            "value": "/favicon.ico"
+          },
+          {
+            "name": "sec-ch-ua-platform",
+            "value": "\"Linux\""
+          },
+          {
+            "name": "accept-language",
+            "value": "en-US,en;q=0.9"
+          },
+          {
+            "name": "sec-ch-ua",
+            "value": "\"Chromium\";v=\"131\", \"Not_A Brand\";v=\"24\""
+          },
+          {
+            "name": "user-agent",
+            "value": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/131.0.0.0 Safari/537.36"
+          },
+          {
+            "name": "sec-ch-ua-mobile",
+            "value": "?0"
+          },
+          {
+            "name": "accept",
+            "value": "image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8"
+          },
+          {
+            "name": "sec-fetch-site",
+            "value": "same-origin"
+          },
+          {
+            "name": "sec-fetch-mode",
+            "value": "no-cors"
+          },
+          {
+            "name": "sec-fetch-dest",
+            "value": "image"
+          },
+          {
+            "name": "referer",
+            "value": "https://127.0.0.1:9501/chrome-ref/h2-probe.html"
+          },
+          {
+            "name": "accept-encoding",
+            "value": "gzip, deflate, br, zstd"
+          },
+          {
+            "name": "priority",
+            "value": "u=1, i"
+          }
+        ],
+        "pseudoOrder": [
+          ":method",
+          ":authority",
+          ":scheme",
+          ":path"
+        ],
+        "headerNames": [
+          "sec-ch-ua-platform",
+          "accept-language",
+          "sec-ch-ua",
+          "user-agent",
+          "sec-ch-ua-mobile",
+          "accept",
+          "sec-fetch-site",
+          "sec-fetch-mode",
+          "sec-fetch-dest",
+          "referer",
+          "accept-encoding",
+          "priority"
+        ],
+        "priorityHeader": "u=1, i"
+      },
+      {
+        "dir": "recv",
+        "streamId": 9,
+        "fin": false,
+        "headers": [
+          {
+            "name": ":status",
+            "value": "404"
+          },
+          {
+            "name": "content-type",
+            "value": "text/html; charset=utf-8"
+          },
+          {
+            "name": "content-length",
+            "value": "116"
+          },
+          {
+            "name": "date",
+            "value": "Fri, 30 Oct 2026 05:26:37 GMT"
+          }
+        ],
+        "pseudoOrder": [
+          ":status"
+        ],
+        "headerNames": [
+          "content-type",
+          "content-length",
+          "date"
+        ],
+        "priorityHeader": null
+      },
+      {
+        "dir": "send",
+        "streamId": 11,
+        "fin": true,
+        "hasPriority": true,
+        "exclusive": true,
+        "parentStreamId": 0,
+        "weight": 256,
+        "headers": [
+          {
+            "name": ":method",
+            "value": "GET"
+          },
+          {
+            "name": ":authority",
+            "value": "127.0.0.1:9501"
+          },
+          {
+            "name": ":scheme",
+            "value": "https"
+          },
+          {
+            "name": ":path",
+            "value": "/chrome-ref/api/data.json"
+          },
+          {
+            "name": "sec-ch-ua",
+            "value": "\"Chromium\";v=\"131\", \"Not_A Brand\";v=\"24\""
+          },
+          {
+            "name": "sec-ch-ua-mobile",
+            "value": "?0"
+          },
+          {
+            "name": "sec-ch-ua-platform",
+            "value": "\"Linux\""
+          },
+          {
+            "name": "accept-language",
+            "value": "en-US,en;q=0.9"
+          },
+          {
+            "name": "upgrade-insecure-requests",
+            "value": "1"
+          },
+          {
+            "name": "user-agent",
+            "value": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/131.0.0.0 Safari/537.36"
+          },
+          {
+            "name": "accept",
+            "value": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7"
+          },
+          {
+            "name": "sec-fetch-site",
+            "value": "none"
+          },
+          {
+            "name": "sec-fetch-mode",
+            "value": "navigate"
+          },
+          {
+            "name": "sec-fetch-user",
+            "value": "?1"
+          },
+          {
+            "name": "sec-fetch-dest",
+            "value": "document"
+          },
+          {
+            "name": "accept-encoding",
+            "value": "gzip, deflate, br, zstd"
+          },
+          {
+            "name": "priority",
+            "value": "u=0, i"
+          }
+        ],
+        "pseudoOrder": [
+          ":method",
+          ":authority",
+          ":scheme",
+          ":path"
+        ],
+        "headerNames": [
+          "sec-ch-ua",
+          "sec-ch-ua-mobile",
+          "sec-ch-ua-platform",
+          "accept-language",
+          "upgrade-insecure-requests",
+          "user-agent",
+          "accept",
+          "sec-fetch-site",
+          "sec-fetch-mode",
+          "sec-fetch-user",
+          "sec-fetch-dest",
+          "accept-encoding",
+          "priority"
+        ],
+        "priorityHeader": "u=0, i"
+      },
+      {
+        "dir": "recv",
+        "streamId": 11,
+        "fin": false,
+        "headers": [
+          {
+            "name": ":status",
+            "value": "200"
+          },
+          {
+            "name": "content-type",
+            "value": "application/json; charset=utf-8"
+          },
+          {
+            "name": "content-length",
+            "value": "40"
+          },
+          {
+            "name": "date",
+            "value": "Fri, 30 Oct 2026 05:26:39 GMT"
+          }
+        ],
+        "pseudoOrder": [
+          ":status"
+        ],
+        "headerNames": [
+          "content-type",
+          "content-length",
+          "date"
+        ],
+        "priorityHeader": null
+      }
+    ],
+    "pings": [],
+    "frameOrder": [
+      "SETTINGS(send)",
+      "FLOWCTL_UPDATE(recv,delta=15663105,window=15728640)",
+      "WINDOW_UPDATE(send,stream=0,delta=15663105)",
+      "HEADERS(send,stream=1)",
+      "SETTINGS(recv)",
+      "SETTINGS_ACK(send)",
+      "SETTINGS_ACK(recv)",
+      "HEADERS(recv,stream=1)",
+      "FLOWCTL_UPDATE(recv,delta=-293,window=15728347)",
+      "FLOWCTL_UPDATE(recv,delta=293,window=15728640)",
+      "HEADERS(send,stream=3)",
+      "HEADERS(send,stream=5)",
+      "HEADERS(send,stream=7)",
+      "HEADERS(recv,stream=3)",
+      "FLOWCTL_UPDATE(recv,delta=-38,window=15728602)",
+      "FLOWCTL_UPDATE(recv,delta=38,window=15728640)",
+      "HEADERS(recv,stream=5)",
+      "FLOWCTL_UPDATE(recv,delta=-35,window=15728605)",
+      "FLOWCTL_UPDATE(recv,delta=35,window=15728640)",
+      "HEADERS(recv,stream=7)",
+      "FLOWCTL_UPDATE(recv,delta=-67,window=15728573)",
+      "FLOWCTL_UPDATE(recv,delta=67,window=15728640)",
+      "HEADERS(send,stream=9)",
+      "HEADERS(recv,stream=9)",
+      "FLOWCTL_UPDATE(recv,delta=-116,window=15728524)",
+      "FLOWCTL_UPDATE(recv,delta=116,window=15728640)",
+      "HEADERS(send,stream=11)",
+      "HEADERS(recv,stream=11)",
+      "FLOWCTL_UPDATE(recv,delta=-40,window=15728600)",
+      "FLOWCTL_UPDATE(recv,delta=40,window=15728640)",
+      "GOAWAY/CLOSE"
+    ],
+    "streamIds": [
+      1,
+      3,
+      5,
+      7,
+      9,
+      11
+    ],
+    "notes": [],
+    "sessionEventCount": 41
+  }
+}

@@ -1,0 +1,17 @@
+[package]
+name = "fanout"
+version = "0.1.0"
+edition = "2021"
+description = "Fan-Out: parallel range requests with shared buffer"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/kyvelix/kyvelix"
+
+[dependencies]
+kyvelix-core = { package = "core", path = "../core" }
+net = { path = "../net" }
+thiserror = { workspace = true }
+smallvec = { workspace = true }
+tokio = { workspace = true }
+bytes = { workspace = true }
+memmap2 = { workspace = true }
+url = { workspace = true }

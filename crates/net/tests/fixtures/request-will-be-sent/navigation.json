@@ -1,0 +1,40 @@
+{
+  "case": "navigation",
+  "url": "http://127.0.0.1:9519/w119a/simple.html",
+  "chromeVersion": "Chrome/131.0.6778.33/@99e6d712212c16b4aaf9747203cd21f893692475",
+  "userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.6778.33 Safari/537.36",
+  "capturedAt": "2026-11-27T08:48:22.484Z",
+  "notes": "Top-level document navigation (GET).",
+  "events": [
+    {
+      "requestId": "1A2036576CAF64763860B9FE1A13DE30",
+      "loaderId": "1A2036576CAF64763860B9FE1A13DE30",
+      "documentURL": "http://127.0.0.1:9519/w119a/simple.html",
+      "request": {
+        "url": "http://127.0.0.1:9519/w119a/simple.html",
+        "method": "GET",
+        "headers": {
+          "Accept-Language": "en-US,en;q=0.9",
+          "Upgrade-Insecure-Requests": "1",
+          "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.6778.33 Safari/537.36",
+          "sec-ch-ua": "\"Chromium\";v=\"131\", \"Not_A Brand\";v=\"24\"",
+          "sec-ch-ua-mobile": "?0",
+          "sec-ch-ua-platform": "\"Linux\""
+        },
+        "mixedContentType": "none",
+        "initialPriority": "VeryHigh",
+        "referrerPolicy": "strict-origin-when-cross-origin",
+        "isSameSite": true
+      },
+      "timestamp": 1021066.46779,
+      "wallTime": 1795769300.672675,
+      "initiator": {
+        "type": "other"
+      },
+      "redirectHasExtraInfo": false,
+      "type": "Document",
+      "frameId": "DEBDEEE16DFDACB0C623996A0A340E2C",
+      "hasUserGesture": false
+    }
+  ]
+}

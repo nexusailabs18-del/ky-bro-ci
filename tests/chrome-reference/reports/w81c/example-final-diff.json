@@ -1,0 +1,548 @@
+{
+  "meta": {
+    "chromeVersion": "Chrome/131.0.6778.33/@99e6d712212c16b4aaf9747203cd21f893692475",
+    "oursVersion": "Chrome/131.0.6778.33/@kyvelix",
+    "chromeUserAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/131.0.0.0 Safari/537.36",
+    "oursUserAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.6778.33 Safari/537.36",
+    "probeFieldCount": 212,
+    "matched": 175,
+    "divergent": 37,
+    "generatedAt": "2026-11-19T23:13:19.214Z"
+  },
+  "counts": {
+    "P0": 6,
+    "P1": 23,
+    "P2": 6,
+    "P3": 2
+  },
+  "divergences": [
+    {
+      "field": "CSS.computed.body",
+      "kind": "value-diff",
+      "severity": "P0",
+      "chrome": "{\"fontFamily\":\"system-ui, sans-serif\",\"fontSize\":\"16px\",\"color\":\"rgb(0, 0, 0)\",\"backgroundColor\":\"rgba(0, 0, 0, 0)\",\"lineHeight\":\"25.6px\"}",
+      "ours": "{\"fontFamily\":\"\\\"Times New Roman\\\"\",\"fontSize\":\"16px\",\"color\":\"rgb(0, 0, 0)\",\"backgroundColor\":\"rgba(0, 0, 0, 0)\",\"lineHeight\":\"normal\"}"
+    },
+    {
+      "field": "Canvas2D.fontMetrics",
+      "kind": "value-diff",
+      "severity": "P1",
+      "chrome": "{\"width\":126.2734375,\"actualBoundingBoxAscent\":12,\"actualBoundingBoxDescent\":3,\"fontBoundingBoxAscent\":14}",
+      "ours": "{\"width\":133.76,\"actualBoundingBoxAscent\":12,\"actualBoundingBoxDescent\":3.2,\"fontBoundingBoxAscent\":14.4}"
+    },
+    {
+      "field": "Canvas2D.geometryHash",
+      "kind": "value-diff",
+      "severity": "P1",
+      "chrome": "20be3b68",
+      "ours": "73e1e8dc"
+    },
+    {
+      "field": "Canvas2D.textHash",
+      "kind": "value-diff",
+      "severity": "P1",
+      "chrome": "3ac8e890",
+      "ours": "17998ea8"
+    },
+    {
+      "field": "Date.DST.jan",
+      "kind": "value-diff",
+      "severity": "P1",
+      "chrome": 0,
+      "ours": 480
+    },
+    {
+      "field": "Date.DST.jul",
+      "kind": "value-diff",
+      "severity": "P1",
+      "chrome": 0,
+      "ours": 420
+    },
+    {
+      "field": "Date.timezoneOffset",
+      "kind": "value-diff",
+      "severity": "P1",
+      "chrome": 0,
+      "ours": 480
+    },
+    {
+      "field": "Date.toLocaleDateString",
+      "kind": "value-diff",
+      "severity": "P1",
+      "chrome": "1/1/1970",
+      "ours": "12/31/1969"
+    },
+    {
+      "field": "Date.toLocaleString",
+      "kind": "value-diff",
+      "severity": "P1",
+      "chrome": "1/1/1970, 12:00:00 AM",
+      "ours": "12/31/1969, 4:00:00 PM"
+    },
+    {
+      "field": "Date.toLocaleTimeString",
+      "kind": "value-diff",
+      "severity": "P1",
+      "chrome": "12:00:00 AM",
+      "ours": "4:00:00 PM"
+    },
+    {
+      "field": "Date.toString",
+      "kind": "value-diff",
+      "severity": "P2",
+      "chrome": "Thu Jan 01 1970 00:00:00 GMT+0000 (Coordinated Universal Time)",
+      "ours": "Wed Dec 31 1969 16:00:00 GMT-0800 (Pacific Standard Time)"
+    },
+    {
+      "field": "Error.stack.format",
+      "kind": "value-diff",
+      "severity": "P0",
+      "chrome": "TypeError: Cannot read properties of null (reading 'x') ||     at <anonymous>:226:16",
+      "ours": "TypeError: Cannot read properties of null (reading 'x') ||     at <anonymous>:227:11"
+    },
+    {
+      "field": "Intl.DateTimeFormat.resolvedOptions",
+      "kind": "value-diff",
+      "severity": "P1",
+      "chrome": "{\"locale\":\"en-US\",\"timeZone\":\"UTC\",\"calendar\":\"gregory\",\"numberingSystem\":\"latn\"}",
+      "ours": "{\"locale\":\"en-US\",\"timeZone\":\"America/Los_Angeles\",\"calendar\":\"gregory\",\"numberingSystem\":\"latn\"}"
+    },
+    {
+      "field": "Intl.DateTimeFormat.supportedLocalesOf",
+      "kind": "value-diff",
+      "severity": "P1",
+      "chrome": "UTC",
+      "ours": "America/Los_Angeles"
+    },
+    {
+      "field": "Math.random.firstTwo",
+      "kind": "value-diff",
+      "severity": "P3",
+      "chrome": "0.2971696649526940|0.5156440798842366",
+      "ours": "0.8787250314664625|0.8472315441311129"
+    },
+    {
+      "field": "Math.random.samples",
+      "kind": "value-diff",
+      "severity": "P3",
+      "chrome": "[0.5653128324243593,0.07088263459116018,0.7345698171148956,0.16505295243614904,0.011947939760627246,0.6578024035157277,0.1771822600589752,0.032635396995640775]",
+      "ours": "[0.6727105223791352,0.9153821401326248,0.7699862345136761,0.08908380811903838,0.33730996281526937,0.5970100797161084,0.13104805690544197,0.10042413496392388]"
+    },
+    {
+      "field": "WebGL.extensions",
+      "kind": "value-diff",
+      "severity": "P1",
+      "chrome": "[\"ANGLE_instanced_arrays\",\"EXT_blend_minmax\",\"EXT_clip_control\",\"EXT_color_buffer_half_float\",\"EXT_depth_clamp\",\"EXT_float_blend\",\"EXT_frag_depth\",\"EXT_polygon_offset_clamp\",\"EXT_sRGB\",\"EXT_shader_texture_lod\",\"EXT_texture_compression_bptc\",\"EXT_texture_compression_rgtc\",\"EXT_texture_filter_anisotropic\",\"EXT_texture_mirror_clamp_to_edge\",\"OES_element_index_uint\",\"OES_fbo_render_mipmap\",\"OES_standard_derivatives\",\"OES_texture_float\",\"OES_texture_float_linear\",\"OES_texture_half_float\",\"OES_texture_half_float_linear\",\"OES_vertex_array_object\",\"WEBGL_color_buffer_float\",\"WEBGL_compressed_texture_astc\",\"WEBGL_compressed_texture_etc\",\"WEBGL_compressed_texture_etc1\",\"WEBGL_compressed_texture_s3tc\",\"WEBGL_compressed_texture_s3tc_srgb\",\"WEBGL_debug_renderer_info\",\"WEBGL_debug_shaders\",\"WEBGL_depth_texture\",\"WEBGL_draw_buffers\",\"WEBGL_lose_context\",\"WEBGL_multi_draw\",\"WEBGL_polygon_mode\"]",
+      "ours": "[\"ANGLE_instanced_arrays\",\"EXT_blend_minmax\",\"EXT_color_buffer_half_float\",\"EXT_float_blend\",\"EXT_frag_depth\",\"EXT_sRGB\",\"EXT_shader_texture_lod\",\"EXT_texture_compression_bptc\",\"EXT_texture_compression_rgtc\",\"EXT_texture_filter_anisotropic\",\"KHR_parallel_shader_compile\",\"OES_element_index_uint\",\"OES_fbo_render_mipmap\",\"OES_standard_derivatives\",\"OES_texture_float\",\"OES_texture_float_linear\",\"OES_texture_half_float\",\"OES_texture_half_float_linear\",\"OES_vertex_array_object\",\"OVR_multiview2\",\"WEBGL_color_buffer_float\",\"WEBGL_compressed_texture_s3tc\",\"WEBGL_compressed_texture_s3tc_srgb\",\"WEBGL_debug_renderer_info\",\"WEBGL_debug_shaders\",\"WEBGL_depth_texture\",\"WEBGL_draw_buffers\",\"WEBGL_lose_context\",\"WEBGL_multi_draw\"]"
+    },
+    {
+      "field": "WebGL.params",
+      "kind": "value-diff",
+      "severity": "P1",
+      "chrome": "{\"MAX_TEXTURE_SIZE\":8192,\"MAX_VIEWPORT_DIMS\":{\"0\":8192,\"1\":8192},\"MAX_RENDERBUFFER_SIZE\":8192,\"MAX_VERTEX_ATTRIBS\":16,\"MAX_VARYING_VECTORS\":31,\"MAX_VERTEX_UNIFORM_VECTORS\":4096,\"MAX_FRAGMENT_UNIFORM_VECTORS\":4096,\"MAX_TEXTURE_IMAGE_UNITS\":32,\"MAX_COMBINED_TEXTURE_IMAGE_UNITS\":64,\"ALIASED_LINE_WIDTH_RANGE\":{\"0\":1,\"1\":1},\"ALIASED_POINT_SIZE_RANGE\":{\"0\":1,\"1\":1023}}",
+      "ours": "{\"MAX_TEXTURE_SIZE\":16384,\"MAX_VIEWPORT_DIMS\":{\"0\":16384,\"1\":16384},\"MAX_RENDERBUFFER_SIZE\":16384,\"MAX_VERTEX_ATTRIBS\":16,\"MAX_VARYING_VECTORS\":32,\"MAX_VERTEX_UNIFORM_VECTORS\":4096,\"MAX_FRAGMENT_UNIFORM_VECTORS\":1024,\"MAX_TEXTURE_IMAGE_UNITS\":16,\"MAX_COMBINED_TEXTURE_IMAGE_UNITS\":96,\"ALIASED_LINE_WIDTH_RANGE\":{\"0\":1,\"1\":1},\"ALIASED_POINT_SIZE_RANGE\":{\"0\":1,\"1\":1024}}"
+    },
+    {
+      "field": "WebGL.renderer",
+      "kind": "value-diff",
+      "severity": "P1",
+      "chrome": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+      "ours": "NVIDIA GeForce RTX 3080"
+    },
+    {
+      "field": "WebGL.vendor",
+      "kind": "value-diff",
+      "severity": "P1",
+      "chrome": "Google Inc. (Google)",
+      "ours": "NVIDIA"
+    },
+    {
+      "field": "document.documentElement.clientWidth",
+      "kind": "value-diff",
+      "severity": "P1",
+      "chrome": 1265,
+      "ours": 1280
+    },
+    {
+      "field": "misc.globalThis.keys",
+      "kind": "value-diff",
+      "severity": "P0",
+      "chrome": "1156:AbortController,AbortSignal,AbsoluteOrientationSensor,AbstractRange,Accelerometer",
+      "ours": "619:AbortController,AbortSignal,AbstractRange,AggregateError,Animation"
+    },
+    {
+      "field": "misc.window.keys",
+      "kind": "value-diff",
+      "severity": "P0",
+      "chrome": "1156:AbortController,AbortSignal,AbsoluteOrientationSensor,AbstractRange,Accelerometer",
+      "ours": "619:AbortController,AbortSignal,AbstractRange,AggregateError,Animation"
+    },
+    {
+      "field": "navigator.appVersion",
+      "kind": "value-diff",
+      "severity": "P0",
+      "chrome": "5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/131.0.0.0 Safari/537.36",
+      "ours": "5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.6778.33 Safari/537.36"
+    },
+    {
+      "field": "navigator.connection",
+      "kind": "value-diff",
+      "severity": "P2",
+      "chrome": "{\"effectiveType\":\"4g\",\"downlink\":1.6,\"rtt\":100,\"saveData\":false}",
+      "ours": "{\"effectiveType\":\"4g\",\"downlink\":10,\"rtt\":100,\"saveData\":false}"
+    },
+    {
+      "field": "navigator.languages",
+      "kind": "value-diff",
+      "severity": "P2",
+      "chrome": "[\"en-US\"]",
+      "ours": "[\"en-US\",\"en\"]"
+    },
+    {
+      "field": "navigator.platform",
+      "kind": "value-diff",
+      "severity": "P2",
+      "chrome": "Linux x86_64",
+      "ours": "Windows"
+    },
+    {
+      "field": "navigator.userAgent",
+      "kind": "value-diff",
+      "severity": "P2",
+      "chrome": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/131.0.0.0 Safari/537.36",
+      "ours": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.6778.33 Safari/537.36"
+    },
+    {
+      "field": "navigator.userAgentData",
+      "kind": "value-diff",
+      "severity": "P0",
+      "chrome": "{\"brands\":[{\"brand\":\"Chromium\",\"version\":\"131\"},{\"brand\":\"Not_A Brand\",\"version\":\"24\"}],\"mobile\":false,\"platform\":\"Linux\",\"highEntropy\":\"present\"}",
+      "ours": "{\"brands\":[{\"brand\":\"Chromium\",\"version\":\"131\"},{\"brand\":\"Not_A Brand\",\"version\":\"24\"}],\"mobile\":false,\"platform\":\"Windows\",\"highEntropy\":\"present\"}"
+    },
+    {
+      "field": "performance.now.resolution",
+      "kind": "value-diff",
+      "severity": "P2",
+      "chrome": "coarse-or-equal",
+      "ours": "sub-ms"
+    },
+    {
+      "field": "screen.availHeight",
+      "kind": "value-diff",
+      "severity": "P1",
+      "chrome": 600,
+      "ours": 1040
+    },
+    {
+      "field": "screen.availWidth",
+      "kind": "value-diff",
+      "severity": "P1",
+      "chrome": 800,
+      "ours": 1920
+    },
+    {
+      "field": "screen.height",
+      "kind": "value-diff",
+      "severity": "P1",
+      "chrome": 600,
+      "ours": 1080
+    },
+    {
+      "field": "screen.width",
+      "kind": "value-diff",
+      "severity": "P1",
+      "chrome": 800,
+      "ours": 1920
+    },
+    {
+      "field": "window.outerHeight",
+      "kind": "value-diff",
+      "severity": "P1",
+      "chrome": 720,
+      "ours": 808
+    },
+    {
+      "field": "window.screenX",
+      "kind": "value-diff",
+      "severity": "P1",
+      "chrome": 10,
+      "ours": 0
+    },
+    {
+      "field": "window.screenY",
+      "kind": "value-diff",
+      "severity": "P1",
+      "chrome": 10,
+      "ours": 0
+    }
+  ],
+  "bySeverity": {
+    "P0": [
+      {
+        "field": "CSS.computed.body",
+        "kind": "value-diff",
+        "severity": "P0",
+        "chrome": "{\"fontFamily\":\"system-ui, sans-serif\",\"fontSize\":\"16px\",\"color\":\"rgb(0, 0, 0)\",\"backgroundColor\":\"rgba(0, 0, 0, 0)\",\"lineHeight\":\"25.6px\"}",
+        "ours": "{\"fontFamily\":\"\\\"Times New Roman\\\"\",\"fontSize\":\"16px\",\"color\":\"rgb(0, 0, 0)\",\"backgroundColor\":\"rgba(0, 0, 0, 0)\",\"lineHeight\":\"normal\"}"
+      },
+      {
+        "field": "Error.stack.format",
+        "kind": "value-diff",
+        "severity": "P0",
+        "chrome": "TypeError: Cannot read properties of null (reading 'x') ||     at <anonymous>:226:16",
+        "ours": "TypeError: Cannot read properties of null (reading 'x') ||     at <anonymous>:227:11"
+      },
+      {
+        "field": "misc.globalThis.keys",
+        "kind": "value-diff",
+        "severity": "P0",
+        "chrome": "1156:AbortController,AbortSignal,AbsoluteOrientationSensor,AbstractRange,Accelerometer",
+        "ours": "619:AbortController,AbortSignal,AbstractRange,AggregateError,Animation"
+      },
+      {
+        "field": "misc.window.keys",
+        "kind": "value-diff",
+        "severity": "P0",
+        "chrome": "1156:AbortController,AbortSignal,AbsoluteOrientationSensor,AbstractRange,Accelerometer",
+        "ours": "619:AbortController,AbortSignal,AbstractRange,AggregateError,Animation"
+      },
+      {
+        "field": "navigator.appVersion",
+        "kind": "value-diff",
+        "severity": "P0",
+        "chrome": "5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/131.0.0.0 Safari/537.36",
+        "ours": "5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.6778.33 Safari/537.36"
+      },
+      {
+        "field": "navigator.userAgentData",
+        "kind": "value-diff",
+        "severity": "P0",
+        "chrome": "{\"brands\":[{\"brand\":\"Chromium\",\"version\":\"131\"},{\"brand\":\"Not_A Brand\",\"version\":\"24\"}],\"mobile\":false,\"platform\":\"Linux\",\"highEntropy\":\"present\"}",
+        "ours": "{\"brands\":[{\"brand\":\"Chromium\",\"version\":\"131\"},{\"brand\":\"Not_A Brand\",\"version\":\"24\"}],\"mobile\":false,\"platform\":\"Windows\",\"highEntropy\":\"present\"}"
+      }
+    ],
+    "P1": [
+      {
+        "field": "Canvas2D.fontMetrics",
+        "kind": "value-diff",
+        "severity": "P1",
+        "chrome": "{\"width\":126.2734375,\"actualBoundingBoxAscent\":12,\"actualBoundingBoxDescent\":3,\"fontBoundingBoxAscent\":14}",
+        "ours": "{\"width\":133.76,\"actualBoundingBoxAscent\":12,\"actualBoundingBoxDescent\":3.2,\"fontBoundingBoxAscent\":14.4}"
+      },
+      {
+        "field": "Canvas2D.geometryHash",
+        "kind": "value-diff",
+        "severity": "P1",
+        "chrome": "20be3b68",
+        "ours": "73e1e8dc"
+      },
+      {
+        "field": "Canvas2D.textHash",
+        "kind": "value-diff",
+        "severity": "P1",
+        "chrome": "3ac8e890",
+        "ours": "17998ea8"
+      },
+      {
+        "field": "Date.DST.jan",
+        "kind": "value-diff",
+        "severity": "P1",
+        "chrome": 0,
+        "ours": 480
+      },
+      {
+        "field": "Date.DST.jul",
+        "kind": "value-diff",
+        "severity": "P1",
+        "chrome": 0,
+        "ours": 420
+      },
+      {
+        "field": "Date.timezoneOffset",
+        "kind": "value-diff",
+        "severity": "P1",
+        "chrome": 0,
+        "ours": 480
+      },
+      {
+        "field": "Date.toLocaleDateString",
+        "kind": "value-diff",
+        "severity": "P1",
+        "chrome": "1/1/1970",
+        "ours": "12/31/1969"
+      },
+      {
+        "field": "Date.toLocaleString",
+        "kind": "value-diff",
+        "severity": "P1",
+        "chrome": "1/1/1970, 12:00:00 AM",
+        "ours": "12/31/1969, 4:00:00 PM"
+      },
+      {
+        "field": "Date.toLocaleTimeString",
+        "kind": "value-diff",
+        "severity": "P1",
+        "chrome": "12:00:00 AM",
+        "ours": "4:00:00 PM"
+      },
+      {
+        "field": "Intl.DateTimeFormat.resolvedOptions",
+        "kind": "value-diff",
+        "severity": "P1",
+        "chrome": "{\"locale\":\"en-US\",\"timeZone\":\"UTC\",\"calendar\":\"gregory\",\"numberingSystem\":\"latn\"}",
+        "ours": "{\"locale\":\"en-US\",\"timeZone\":\"America/Los_Angeles\",\"calendar\":\"gregory\",\"numberingSystem\":\"latn\"}"
+      },
+      {
+        "field": "Intl.DateTimeFormat.supportedLocalesOf",
+        "kind": "value-diff",
+        "severity": "P1",
+        "chrome": "UTC",
+        "ours": "America/Los_Angeles"
+      },
+      {
+        "field": "WebGL.extensions",
+        "kind": "value-diff",
+        "severity": "P1",
+        "chrome": "[\"ANGLE_instanced_arrays\",\"EXT_blend_minmax\",\"EXT_clip_control\",\"EXT_color_buffer_half_float\",\"EXT_depth_clamp\",\"EXT_float_blend\",\"EXT_frag_depth\",\"EXT_polygon_offset_clamp\",\"EXT_sRGB\",\"EXT_shader_texture_lod\",\"EXT_texture_compression_bptc\",\"EXT_texture_compression_rgtc\",\"EXT_texture_filter_anisotropic\",\"EXT_texture_mirror_clamp_to_edge\",\"OES_element_index_uint\",\"OES_fbo_render_mipmap\",\"OES_standard_derivatives\",\"OES_texture_float\",\"OES_texture_float_linear\",\"OES_texture_half_float\",\"OES_texture_half_float_linear\",\"OES_vertex_array_object\",\"WEBGL_color_buffer_float\",\"WEBGL_compressed_texture_astc\",\"WEBGL_compressed_texture_etc\",\"WEBGL_compressed_texture_etc1\",\"WEBGL_compressed_texture_s3tc\",\"WEBGL_compressed_texture_s3tc_srgb\",\"WEBGL_debug_renderer_info\",\"WEBGL_debug_shaders\",\"WEBGL_depth_texture\",\"WEBGL_draw_buffers\",\"WEBGL_lose_context\",\"WEBGL_multi_draw\",\"WEBGL_polygon_mode\"]",
+        "ours": "[\"ANGLE_instanced_arrays\",\"EXT_blend_minmax\",\"EXT_color_buffer_half_float\",\"EXT_float_blend\",\"EXT_frag_depth\",\"EXT_sRGB\",\"EXT_shader_texture_lod\",\"EXT_texture_compression_bptc\",\"EXT_texture_compression_rgtc\",\"EXT_texture_filter_anisotropic\",\"KHR_parallel_shader_compile\",\"OES_element_index_uint\",\"OES_fbo_render_mipmap\",\"OES_standard_derivatives\",\"OES_texture_float\",\"OES_texture_float_linear\",\"OES_texture_half_float\",\"OES_texture_half_float_linear\",\"OES_vertex_array_object\",\"OVR_multiview2\",\"WEBGL_color_buffer_float\",\"WEBGL_compressed_texture_s3tc\",\"WEBGL_compressed_texture_s3tc_srgb\",\"WEBGL_debug_renderer_info\",\"WEBGL_debug_shaders\",\"WEBGL_depth_texture\",\"WEBGL_draw_buffers\",\"WEBGL_lose_context\",\"WEBGL_multi_draw\"]"
+      },
+      {
+        "field": "WebGL.params",
+        "kind": "value-diff",
+        "severity": "P1",
+        "chrome": "{\"MAX_TEXTURE_SIZE\":8192,\"MAX_VIEWPORT_DIMS\":{\"0\":8192,\"1\":8192},\"MAX_RENDERBUFFER_SIZE\":8192,\"MAX_VERTEX_ATTRIBS\":16,\"MAX_VARYING_VECTORS\":31,\"MAX_VERTEX_UNIFORM_VECTORS\":4096,\"MAX_FRAGMENT_UNIFORM_VECTORS\":4096,\"MAX_TEXTURE_IMAGE_UNITS\":32,\"MAX_COMBINED_TEXTURE_IMAGE_UNITS\":64,\"ALIASED_LINE_WIDTH_RANGE\":{\"0\":1,\"1\":1},\"ALIASED_POINT_SIZE_RANGE\":{\"0\":1,\"1\":1023}}",
+        "ours": "{\"MAX_TEXTURE_SIZE\":16384,\"MAX_VIEWPORT_DIMS\":{\"0\":16384,\"1\":16384},\"MAX_RENDERBUFFER_SIZE\":16384,\"MAX_VERTEX_ATTRIBS\":16,\"MAX_VARYING_VECTORS\":32,\"MAX_VERTEX_UNIFORM_VECTORS\":4096,\"MAX_FRAGMENT_UNIFORM_VECTORS\":1024,\"MAX_TEXTURE_IMAGE_UNITS\":16,\"MAX_COMBINED_TEXTURE_IMAGE_UNITS\":96,\"ALIASED_LINE_WIDTH_RANGE\":{\"0\":1,\"1\":1},\"ALIASED_POINT_SIZE_RANGE\":{\"0\":1,\"1\":1024}}"
+      },
+      {
+        "field": "WebGL.renderer",
+        "kind": "value-diff",
+        "severity": "P1",
+        "chrome": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+        "ours": "NVIDIA GeForce RTX 3080"
+      },
+      {
+        "field": "WebGL.vendor",
+        "kind": "value-diff",
+        "severity": "P1",
+        "chrome": "Google Inc. (Google)",
+        "ours": "NVIDIA"
+      },
+      {
+        "field": "document.documentElement.clientWidth",
+        "kind": "value-diff",
+        "severity": "P1",
+        "chrome": 1265,
+        "ours": 1280
+      },
+      {
+        "field": "screen.availHeight",
+        "kind": "value-diff",
+        "severity": "P1",
+        "chrome": 600,
+        "ours": 1040
+      },
+      {
+        "field": "screen.availWidth",
+        "kind": "value-diff",
+        "severity": "P1",
+        "chrome": 800,
+        "ours": 1920
+      },
+      {
+        "field": "screen.height",
+        "kind": "value-diff",
+        "severity": "P1",
+        "chrome": 600,
+        "ours": 1080
+      },
+      {
+        "field": "screen.width",
+        "kind": "value-diff",
+        "severity": "P1",
+        "chrome": 800,
+        "ours": 1920
+      },
+      {
+        "field": "window.outerHeight",
+        "kind": "value-diff",
+        "severity": "P1",
+        "chrome": 720,
+        "ours": 808
+      },
+      {
+        "field": "window.screenX",
+        "kind": "value-diff",
+        "severity": "P1",
+        "chrome": 10,
+        "ours": 0
+      },
+      {
+        "field": "window.screenY",
+        "kind": "value-diff",
+        "severity": "P1",
+        "chrome": 10,
+        "ours": 0
+      }
+    ],
+    "P2": [
+      {
+        "field": "Date.toString",
+        "kind": "value-diff",
+        "severity": "P2",
+        "chrome": "Thu Jan 01 1970 00:00:00 GMT+0000 (Coordinated Universal Time)",
+        "ours": "Wed Dec 31 1969 16:00:00 GMT-0800 (Pacific Standard Time)"
+      },
+      {
+        "field": "navigator.connection",
+        "kind": "value-diff",
+        "severity": "P2",
+        "chrome": "{\"effectiveType\":\"4g\",\"downlink\":1.6,\"rtt\":100,\"saveData\":false}",
+        "ours": "{\"effectiveType\":\"4g\",\"downlink\":10,\"rtt\":100,\"saveData\":false}"
+      },
+      {
+        "field": "navigator.languages",
+        "kind": "value-diff",
+        "severity": "P2",
+        "chrome": "[\"en-US\"]",
+        "ours": "[\"en-US\",\"en\"]"
+      },
+      {
+        "field": "navigator.platform",
+        "kind": "value-diff",
+        "severity": "P2",
+        "chrome": "Linux x86_64",
+        "ours": "Windows"
+      },
+      {
+        "field": "navigator.userAgent",
+        "kind": "value-diff",
+        "severity": "P2",
+        "chrome": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/131.0.0.0 Safari/537.36",
+        "ours": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.6778.33 Safari/537.36"
+      },
+      {
+        "field": "performance.now.resolution",
+        "kind": "value-diff",
+        "severity": "P2",
+        "chrome": "coarse-or-equal",
+        "ours": "sub-ms"
+      }
+    ],
+    "P3": [
+      {
+        "field": "Math.random.firstTwo",
+        "kind": "value-diff",
+        "severity": "P3",
+        "chrome": "0.2971696649526940|0.5156440798842366",
+        "ours": "0.8787250314664625|0.8472315441311129"
+      },
+      {
+        "field": "Math.random.samples",
+        "kind": "value-diff",
+        "severity": "P3",
+        "chrome": "[0.5653128324243593,0.07088263459116018,0.7345698171148956,0.16505295243614904,0.011947939760627246,0.6578024035157277,0.1771822600589752,0.032635396995640775]",
+        "ours": "[0.6727105223791352,0.9153821401326248,0.7699862345136761,0.08908380811903838,0.33730996281526937,0.5970100797161084,0.13104805690544197,0.10042413496392388]"
+      }
+    ]
+  }
+}

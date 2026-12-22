@@ -1,0 +1,21 @@
+[package]
+name = "layout"
+version = "0.1.0"
+edition = "2021"
+description = "Layout engine: box tree, formatting, text, geometry"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/kyvelix/kyvelix"
+
+[dependencies]
+kyvelix-core = { package = "core", path = "../core" }
+dom = { path = "../dom" }
+css = { path = "../css" }
+thiserror = { workspace = true }
+smallvec = { workspace = true, features = ["union"] }
+euclid = "0.22"
+rustybuzz = { workspace = true }
+tiny-skia = { workspace = true }
+
+[dev-dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }

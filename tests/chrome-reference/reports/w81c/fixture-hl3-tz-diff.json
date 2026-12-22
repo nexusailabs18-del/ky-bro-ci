@@ -1,0 +1,310 @@
+{
+  "meta": {
+    "chromeVersion": "Chrome/131.0.6778.33/@99e6d712212c16b4aaf9747203cd21f893692475",
+    "oursVersion": "Chrome/131.0.6778.33/@kyvelix",
+    "chromeUserAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/131.0.0.0 Safari/537.36",
+    "oursUserAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.6778.33 Safari/537.36",
+    "probeFieldCount": 212,
+    "matched": 192,
+    "divergent": 20,
+    "generatedAt": "2026-11-19T23:27:27.486Z"
+  },
+  "counts": {
+    "P0": 4,
+    "P1": 10,
+    "P2": 4,
+    "P3": 2
+  },
+  "divergences": [
+    {
+      "field": "Canvas2D.fontMetrics",
+      "kind": "value-diff",
+      "severity": "P1",
+      "chrome": "{\"width\":126.2734375,\"actualBoundingBoxAscent\":12,\"actualBoundingBoxDescent\":3,\"fontBoundingBoxAscent\":14}",
+      "ours": "{\"width\":133.76,\"actualBoundingBoxAscent\":12,\"actualBoundingBoxDescent\":3.2,\"fontBoundingBoxAscent\":14.4}"
+    },
+    {
+      "field": "Canvas2D.geometryHash",
+      "kind": "value-diff",
+      "severity": "P1",
+      "chrome": "20be3b68",
+      "ours": "73e1e8dc"
+    },
+    {
+      "field": "Canvas2D.textHash",
+      "kind": "value-diff",
+      "severity": "P1",
+      "chrome": "3ac8e890",
+      "ours": "17998ea8"
+    },
+    {
+      "field": "Error.stack.format",
+      "kind": "value-diff",
+      "severity": "P0",
+      "chrome": "TypeError: Cannot read properties of null (reading 'x') ||     at <anonymous>:226:16",
+      "ours": "TypeError: Cannot read properties of null (reading 'x') ||     at <anonymous>:227:11"
+    },
+    {
+      "field": "Math.random.firstTwo",
+      "kind": "value-diff",
+      "severity": "P3",
+      "chrome": "0.487991925873801|0.5196508629547738",
+      "ours": "0.0540861133379224|0.2978103766174491"
+    },
+    {
+      "field": "Math.random.samples",
+      "kind": "value-diff",
+      "severity": "P3",
+      "chrome": "[0.6455856795724073,0.8807866048600597,0.1574560908794176,0.029752112302054323,0.13088322352877446,0.6817262808795843,0.1159860578864702,0.440948935150119]",
+      "ours": "[0.1921674587532629,0.43376013023165294,0.348504056609483,0.6114019283284482,0.5456817458474998,0.21937416810549304,0.20537878665191056,0.995390151149876]"
+    },
+    {
+      "field": "misc.globalThis.keys",
+      "kind": "value-diff",
+      "severity": "P0",
+      "chrome": "1153:AbortController,AbortSignal,AbsoluteOrientationSensor,AbstractRange,Accelerometer",
+      "ours": "612:AbortController,AbortSignal,AbstractRange,AggregateError,Animation"
+    },
+    {
+      "field": "misc.window.keys",
+      "kind": "value-diff",
+      "severity": "P0",
+      "chrome": "1153:AbortController,AbortSignal,AbsoluteOrientationSensor,AbstractRange,Accelerometer",
+      "ours": "612:AbortController,AbortSignal,AbstractRange,AggregateError,Animation"
+    },
+    {
+      "field": "navigator.appVersion",
+      "kind": "value-diff",
+      "severity": "P0",
+      "chrome": "5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/131.0.0.0 Safari/537.36",
+      "ours": "5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.6778.33 Safari/537.36"
+    },
+    {
+      "field": "navigator.connection",
+      "kind": "value-diff",
+      "severity": "P2",
+      "chrome": "{\"effectiveType\":\"4g\",\"downlink\":1.55,\"rtt\":100,\"saveData\":false}",
+      "ours": "{\"effectiveType\":\"4g\",\"downlink\":10,\"rtt\":100,\"saveData\":false}"
+    },
+    {
+      "field": "navigator.hardwareConcurrency",
+      "kind": "value-diff",
+      "severity": "P2",
+      "chrome": 12,
+      "ours": 8
+    },
+    {
+      "field": "navigator.languages",
+      "kind": "value-diff",
+      "severity": "P2",
+      "chrome": "[\"en-US\"]",
+      "ours": "[\"en-US\",\"en\"]"
+    },
+    {
+      "field": "navigator.userAgent",
+      "kind": "value-diff",
+      "severity": "P2",
+      "chrome": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/131.0.0.0 Safari/537.36",
+      "ours": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.6778.33 Safari/537.36"
+    },
+    {
+      "field": "screen.availHeight",
+      "kind": "value-diff",
+      "severity": "P1",
+      "chrome": 600,
+      "ours": 1040
+    },
+    {
+      "field": "screen.availWidth",
+      "kind": "value-diff",
+      "severity": "P1",
+      "chrome": 800,
+      "ours": 1920
+    },
+    {
+      "field": "screen.height",
+      "kind": "value-diff",
+      "severity": "P1",
+      "chrome": 600,
+      "ours": 1080
+    },
+    {
+      "field": "screen.width",
+      "kind": "value-diff",
+      "severity": "P1",
+      "chrome": 800,
+      "ours": 1920
+    },
+    {
+      "field": "window.outerHeight",
+      "kind": "value-diff",
+      "severity": "P1",
+      "chrome": 720,
+      "ours": 808
+    },
+    {
+      "field": "window.screenX",
+      "kind": "value-diff",
+      "severity": "P1",
+      "chrome": 10,
+      "ours": 0
+    },
+    {
+      "field": "window.screenY",
+      "kind": "value-diff",
+      "severity": "P1",
+      "chrome": 10,
+      "ours": 0
+    }
+  ],
+  "bySeverity": {
+    "P0": [
+      {
+        "field": "Error.stack.format",
+        "kind": "value-diff",
+        "severity": "P0",
+        "chrome": "TypeError: Cannot read properties of null (reading 'x') ||     at <anonymous>:226:16",
+        "ours": "TypeError: Cannot read properties of null (reading 'x') ||     at <anonymous>:227:11"
+      },
+      {
+        "field": "misc.globalThis.keys",
+        "kind": "value-diff",
+        "severity": "P0",
+        "chrome": "1153:AbortController,AbortSignal,AbsoluteOrientationSensor,AbstractRange,Accelerometer",
+        "ours": "612:AbortController,AbortSignal,AbstractRange,AggregateError,Animation"
+      },
+      {
+        "field": "misc.window.keys",
+        "kind": "value-diff",
+        "severity": "P0",
+        "chrome": "1153:AbortController,AbortSignal,AbsoluteOrientationSensor,AbstractRange,Accelerometer",
+        "ours": "612:AbortController,AbortSignal,AbstractRange,AggregateError,Animation"
+      },
+      {
+        "field": "navigator.appVersion",
+        "kind": "value-diff",
+        "severity": "P0",
+        "chrome": "5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/131.0.0.0 Safari/537.36",
+        "ours": "5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.6778.33 Safari/537.36"
+      }
+    ],
+    "P1": [
+      {
+        "field": "Canvas2D.fontMetrics",
+        "kind": "value-diff",
+        "severity": "P1",
+        "chrome": "{\"width\":126.2734375,\"actualBoundingBoxAscent\":12,\"actualBoundingBoxDescent\":3,\"fontBoundingBoxAscent\":14}",
+        "ours": "{\"width\":133.76,\"actualBoundingBoxAscent\":12,\"actualBoundingBoxDescent\":3.2,\"fontBoundingBoxAscent\":14.4}"
+      },
+      {
+        "field": "Canvas2D.geometryHash",
+        "kind": "value-diff",
+        "severity": "P1",
+        "chrome": "20be3b68",
+        "ours": "73e1e8dc"
+      },
+      {
+        "field": "Canvas2D.textHash",
+        "kind": "value-diff",
+        "severity": "P1",
+        "chrome": "3ac8e890",
+        "ours": "17998ea8"
+      },
+      {
+        "field": "screen.availHeight",
+        "kind": "value-diff",
+        "severity": "P1",
+        "chrome": 600,
+        "ours": 1040
+      },
+      {
+        "field": "screen.availWidth",
+        "kind": "value-diff",
+        "severity": "P1",
+        "chrome": 800,
+        "ours": 1920
+      },
+      {
+        "field": "screen.height",
+        "kind": "value-diff",
+        "severity": "P1",
+        "chrome": 600,
+        "ours": 1080
+      },
+      {
+        "field": "screen.width",
+        "kind": "value-diff",
+        "severity": "P1",
+        "chrome": 800,
+        "ours": 1920
+      },
+      {
+        "field": "window.outerHeight",
+        "kind": "value-diff",
+        "severity": "P1",
+        "chrome": 720,
+        "ours": 808
+      },
+      {
+        "field": "window.screenX",
+        "kind": "value-diff",
+        "severity": "P1",
+        "chrome": 10,
+        "ours": 0
+      },
+      {
+        "field": "window.screenY",
+        "kind": "value-diff",
+        "severity": "P1",
+        "chrome": 10,
+        "ours": 0
+      }
+    ],
+    "P2": [
+      {
+        "field": "navigator.connection",
+        "kind": "value-diff",
+        "severity": "P2",
+        "chrome": "{\"effectiveType\":\"4g\",\"downlink\":1.55,\"rtt\":100,\"saveData\":false}",
+        "ours": "{\"effectiveType\":\"4g\",\"downlink\":10,\"rtt\":100,\"saveData\":false}"
+      },
+      {
+        "field": "navigator.hardwareConcurrency",
+        "kind": "value-diff",
+        "severity": "P2",
+        "chrome": 12,
+        "ours": 8
+      },
+      {
+        "field": "navigator.languages",
+        "kind": "value-diff",
+        "severity": "P2",
+        "chrome": "[\"en-US\"]",
+        "ours": "[\"en-US\",\"en\"]"
+      },
+      {
+        "field": "navigator.userAgent",
+        "kind": "value-diff",
+        "severity": "P2",
+        "chrome": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/131.0.0.0 Safari/537.36",
+        "ours": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.6778.33 Safari/537.36"
+      }
+    ],
+    "P3": [
+      {
+        "field": "Math.random.firstTwo",
+        "kind": "value-diff",
+        "severity": "P3",
+        "chrome": "0.487991925873801|0.5196508629547738",
+        "ours": "0.0540861133379224|0.2978103766174491"
+      },
+      {
+        "field": "Math.random.samples",
+        "kind": "value-diff",
+        "severity": "P3",
+        "chrome": "[0.6455856795724073,0.8807866048600597,0.1574560908794176,0.029752112302054323,0.13088322352877446,0.6817262808795843,0.1159860578864702,0.440948935150119]",
+        "ours": "[0.1921674587532629,0.43376013023165294,0.348504056609483,0.6114019283284482,0.5456817458474998,0.21937416810549304,0.20537878665191056,0.995390151149876]"
+      }
+    ]
+  }
+}

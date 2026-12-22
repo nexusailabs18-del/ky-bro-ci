@@ -1,0 +1,192 @@
+{
+  "meta": {
+    "chromeVersion": "Chrome/131.0.6778.33",
+    "oursNote": "No live H2 capture is possible: the KYVELIX TLS stack offers ALPN http/1.1 only, so HTTP/2 is never negotiated. This is the engine DECLARED profile, for comparison against the Chrome reference.",
+    "generatedAt": "2026-10-30T05:26:44.406Z"
+  },
+  "chromeAlpn": "h2",
+  "oursAlpnOffered": [
+    "http/1.1"
+  ],
+  "chromeSettings": [
+    {
+      "id": 1,
+      "name": "SETTINGS_HEADER_TABLE_SIZE",
+      "value": 65536,
+      "known": true
+    },
+    {
+      "id": 2,
+      "name": "SETTINGS_ENABLE_PUSH",
+      "value": 0,
+      "known": true
+    },
+    {
+      "id": 4,
+      "name": "SETTINGS_INITIAL_WINDOW_SIZE",
+      "value": 6291456,
+      "known": true
+    },
+    {
+      "id": 6,
+      "name": "SETTINGS_MAX_HEADER_LIST_SIZE",
+      "value": 262144,
+      "known": true
+    },
+    {
+      "id": 27258,
+      "name": "SETTINGS_UNKNOWN_6a7a",
+      "value": 2412406019,
+      "known": false
+    }
+  ],
+  "oursSettings": [
+    {
+      "id": 1,
+      "name": "SETTINGS_HEADER_TABLE_SIZE",
+      "value": 65536
+    },
+    {
+      "id": 2,
+      "name": "SETTINGS_ENABLE_PUSH",
+      "value": 0
+    },
+    {
+      "id": 3,
+      "name": "SETTINGS_MAX_CONCURRENT_STREAMS",
+      "value": 1000
+    },
+    {
+      "id": 4,
+      "name": "SETTINGS_INITIAL_WINDOW_SIZE",
+      "value": 6291456
+    },
+    {
+      "id": 5,
+      "name": "SETTINGS_MAX_FRAME_SIZE",
+      "value": 16384
+    },
+    {
+      "id": 6,
+      "name": "SETTINGS_MAX_HEADER_LIST_SIZE",
+      "value": 262144
+    }
+  ],
+  "settingsComparison": {
+    "chromeIds": [
+      1,
+      2,
+      4,
+      6,
+      27258
+    ],
+    "oursIds": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6
+    ],
+    "missingInOurs": [
+      {
+        "id": 27258,
+        "name": "SETTINGS_UNKNOWN_6a7a",
+        "value": 2412406019,
+        "known": false
+      }
+    ],
+    "extraInOurs": [
+      {
+        "id": 3,
+        "name": "SETTINGS_MAX_CONCURRENT_STREAMS",
+        "value": 1000
+      },
+      {
+        "id": 5,
+        "name": "SETTINGS_MAX_FRAME_SIZE",
+        "value": 16384
+      }
+    ],
+    "valueDiffs": [],
+    "orderDiffers": true
+  },
+  "findings": [
+    {
+      "severity": "P0",
+      "area": "ALPN",
+      "chrome": "h2 negotiated",
+      "ours": "http/1.1 (h2 NOT offered)",
+      "note": "KYVELIX cannot negotiate HTTP/2 at all — the whole h2 module is unreachable"
+    },
+    {
+      "severity": "P0",
+      "area": "SETTINGS",
+      "chrome": "id=27258 (SETTINGS_UNKNOWN_6a7a) value=2412406019",
+      "ours": "absent",
+      "note": "Chrome sends this SETTINGS parameter; ours does not"
+    },
+    {
+      "severity": "P1",
+      "area": "SETTINGS",
+      "chrome": "absent",
+      "ours": "id=3 (SETTINGS_MAX_CONCURRENT_STREAMS) value=1000",
+      "note": "ours sends a SETTINGS parameter Chrome does not"
+    },
+    {
+      "severity": "P1",
+      "area": "SETTINGS",
+      "chrome": "absent",
+      "ours": "id=5 (SETTINGS_MAX_FRAME_SIZE) value=16384",
+      "note": "ours sends a SETTINGS parameter Chrome does not"
+    },
+    {
+      "severity": "P1",
+      "area": "SETTINGS-order",
+      "chrome": "1,2,4,6,27258",
+      "ours": "1,2,3,4,5,6",
+      "note": "SETTINGS are sent in a different wire order (H2 fingerprint element)"
+    },
+    {
+      "severity": "P2",
+      "area": "WINDOW_UPDATE",
+      "chrome": "delta=15663105",
+      "ours": "delta=15663106",
+      "note": "connection WINDOW_UPDATE delta differs"
+    },
+    {
+      "severity": "P1",
+      "area": "PRIORITY",
+      "chrome": "priority carried in HEADERS (has_priority=true, exclusive, parent_stream_id, weight) + `priority:` header",
+      "ours": "no PRIORITY frames (send_priority=false)",
+      "note": "Chrome 131 embeds priority in HEADERS; ours plans standalone frames"
+    },
+    {
+      "severity": "P1",
+      "area": "PRIORITY-header",
+      "chrome": "priority: u=0, i",
+      "ours": "PRIORITY_UPDATE frames (RFC 9218)",
+      "note": "Chrome uses the RFC 9218 `priority` request header"
+    },
+    {
+      "severity": "P2",
+      "area": "PRIORITY-pseudo",
+      "chrome": ":method :authority :scheme :path",
+      "ours": "n/a (not wired)",
+      "note": "pseudo-header order"
+    },
+    {
+      "severity": "P3",
+      "area": "FRAME-ORDER",
+      "chrome": "SETTINGS(send) | WINDOW_UPDATE(send,stream=0,delta=15663105) | HEADERS(send,stream=1) | SETTINGS(recv) | SETTINGS_ACK(send) | SETTINGS_ACK(recv) | HEADERS(recv,stream=1) | HEADERS(send,stream=3) | HEADERS(send,stream=5) | HEADERS(send,stream=7) | HEADERS(recv,stream=3) | HEADERS(recv,stream=5) | HEADERS(recv,stream=7) | HEADERS(send,stream=9) | HEADERS(recv,stream=9) | HEADERS(send,stream=11) | HEADERS(recv,stream=11) | GOAWAY/CLOSE",
+      "ours": "n/a (not wired)",
+      "note": "Chrome frame sequence for one page + subresources"
+    }
+  ],
+  "counts": {
+    "P0": 2,
+    "P1": 5,
+    "P2": 2,
+    "P3": 1
+  }
+}

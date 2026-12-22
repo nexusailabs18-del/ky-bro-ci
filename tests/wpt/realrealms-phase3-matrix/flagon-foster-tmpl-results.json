@@ -1,0 +1,8 @@
+[
+  {
+    "test": "html/syntax/parsing/foster-parenting-into-template-element.html",
+    "status": "Regression",
+    "duration_ms": 556,
+    "message": "testharness: Foster parenting redirects into the template contents when the table's parent is a template element: the template element stayed where the script put it: expected [object HTMLBodyElement] but got [object HTMLBodyElement]"
+  }
+]

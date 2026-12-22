@@ -1,0 +1,15 @@
+{
+  "kind": "dom",
+  "name": "dom_text_36",
+  "viewport": 800.0,
+  "html": "<p id='t'>aaaa bbbb cccc</p>",
+  "css": "",
+  "expected": {
+    "t": {
+      "x": 0.0,
+      "y": 0.0,
+      "w": 800.0,
+      "h": 16.0
+    }
+  }
+}

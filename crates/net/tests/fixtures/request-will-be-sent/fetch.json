@@ -1,0 +1,81 @@
+{
+  "case": "fetch",
+  "url": "http://127.0.0.1:9519/w119a/fetch.html",
+  "chromeVersion": "Chrome/131.0.6778.33/@99e6d712212c16b4aaf9747203cd21f893692475",
+  "userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.6778.33 Safari/537.36",
+  "capturedAt": "2026-11-27T08:48:26.156Z",
+  "notes": "fetch() from an inline script — initiator type \"script\" with a callFrames stack.",
+  "events": [
+    {
+      "requestId": "DD0AFCFBA257D9930343AFF6D15261D8",
+      "loaderId": "DD0AFCFBA257D9930343AFF6D15261D8",
+      "documentURL": "http://127.0.0.1:9519/w119a/fetch.html",
+      "request": {
+        "url": "http://127.0.0.1:9519/w119a/fetch.html",
+        "method": "GET",
+        "headers": {
+          "Accept-Language": "en-US,en;q=0.9",
+          "Upgrade-Insecure-Requests": "1",
+          "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.6778.33 Safari/537.36",
+          "sec-ch-ua": "\"Chromium\";v=\"131\", \"Not_A Brand\";v=\"24\"",
+          "sec-ch-ua-mobile": "?0",
+          "sec-ch-ua-platform": "\"Linux\""
+        },
+        "mixedContentType": "none",
+        "initialPriority": "VeryHigh",
+        "referrerPolicy": "strict-origin-when-cross-origin",
+        "isSameSite": true
+      },
+      "timestamp": 1021070.146711,
+      "wallTime": 1795769304.351595,
+      "initiator": {
+        "type": "other"
+      },
+      "redirectHasExtraInfo": false,
+      "type": "Document",
+      "frameId": "6A636C7EA866B90270E087B7E06A5B9C",
+      "hasUserGesture": false
+    },
+    {
+      "requestId": "3110061.2",
+      "loaderId": "DD0AFCFBA257D9930343AFF6D15261D8",
+      "documentURL": "http://127.0.0.1:9519/w119a/fetch.html",
+      "request": {
+        "url": "http://127.0.0.1:9519/w119a/api/data.json",
+        "method": "GET",
+        "headers": {
+          "sec-ch-ua-platform": "\"Linux\"",
+          "Referer": "http://127.0.0.1:9519/w119a/fetch.html",
+          "Accept-Language": "en-US,en;q=0.9",
+          "sec-ch-ua": "\"Chromium\";v=\"131\", \"Not_A Brand\";v=\"24\"",
+          "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.6778.33 Safari/537.36",
+          "sec-ch-ua-mobile": "?0"
+        },
+        "mixedContentType": "none",
+        "initialPriority": "High",
+        "referrerPolicy": "strict-origin-when-cross-origin",
+        "isSameSite": true
+      },
+      "timestamp": 1021070.15562,
+      "wallTime": 1795769304.360576,
+      "initiator": {
+        "type": "script",
+        "stack": {
+          "callFrames": [
+            {
+              "functionName": "",
+              "scriptId": "5",
+              "url": "http://127.0.0.1:9519/w119a/fetch.html",
+              "lineNumber": 9,
+              "columnNumber": 0
+            }
+          ]
+        }
+      },
+      "redirectHasExtraInfo": false,
+      "type": "Fetch",
+      "frameId": "6A636C7EA866B90270E087B7E06A5B9C",
+      "hasUserGesture": false
+    }
+  ]
+}

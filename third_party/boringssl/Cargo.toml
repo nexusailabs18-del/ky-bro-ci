@@ -1,0 +1,47 @@
+[package]
+name = "boringssl"
+version = "0.1.0"
+edition = "2021"
+description = "BoringSSL (vendored, chromium-stable ed22bbb — Chrome 131 era) — raw FFI bindings + ClientHello/JA3/JA4 tooling for the JA3/JA4 molding prototype (§16.2)"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/kyvelix/kyvelix"
+authors = ["KYVELIX Team"]
+# The vendored source tree doubles as the crate root (same pattern as
+# third_party/quickjs-ng).
+links = "boringssl-vendored"
+build = "build.rs"
+
+[lib]
+path = "src/lib.rs"
+
+[[test]]
+name = "chrome131_golden"
+path = "tests/chrome131_golden.rs"
+
+[dependencies]
+sha2 = { workspace = true }
+# Real RFC 8874 brotli certificate decompression (the Chrome 131 persona
+# advertises `compress_certificate: brotli`, so servers DO send compressed
+# certificates — a stub decompressor fails the handshake on those peers).
+brotli = { workspace = true }
+# `quinn-glue` (optional): implement quinn's `crypto::ClientConfig`/`Session`
+# traits on top of the vendored BoringSSL QUIC API (`quic_session.rs`), so the
+# live H3 path sends the molded ClientHello. Same quinn-proto version quinn
+# itself uses, so the trait types unify; no crypto features needed (the
+# traits in `quinn_proto::crypto` are unconditional).
+quinn-proto = { version = "0.11", default-features = false, optional = true }
+bytes = { workspace = true, optional = true }
+# `quinn-glue` (optional): the AEAD / header-protection primitives for the QUIC
+# packet keys. quinn-proto is pulled in with `default-features = false` (its
+# `crypto` traits are unconditional), so it does not bring a crypto backend of
+# its own — we supply ring directly. Same version quinn's `rustls-ring` feature
+# uses, so there is exactly one `ring` in the graph.
+ring = { workspace = true, optional = true }
+
+[features]
+# BoringSSL-backed quinn Session glue (crates/net h3/bsl_quic.rs). Off by
+# default: the TCP path never needs it.
+quinn-glue = ["dep:quinn-proto", "dep:bytes", "dep:ring"]
+
+[build-dependencies]
+cmake = { workspace = true }

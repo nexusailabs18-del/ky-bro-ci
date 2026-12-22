@@ -1,0 +1,15 @@
+{
+  "kind": "dom",
+  "name": "dom_block_26",
+  "viewport": 800.0,
+  "html": "<div id='a' style='margin:5px; width:100px; height:20px'></div>",
+  "css": "",
+  "expected": {
+    "a": {
+      "x": 5.0,
+      "y": 5.0,
+      "w": 100.0,
+      "h": 20.0
+    }
+  }
+}

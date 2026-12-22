@@ -1,0 +1,32 @@
+[
+  {
+    "test": "test/language/block-scope/syntax/redeclaration/async-function-name-redeclaration-attempt-with-async-function.js",
+    "status": "Pass",
+    "duration_ms": 3,
+    "message": null
+  },
+  {
+    "test": "test/language/block-scope/syntax/redeclaration/async-function-name-redeclaration-attempt-with-async-generator.js",
+    "status": "Pass",
+    "duration_ms": 1,
+    "message": null
+  },
+  {
+    "test": "test/language/block-scope/syntax/redeclaration/async-function-name-redeclaration-attempt-with-class.js",
+    "status": "Pass",
+    "duration_ms": 1,
+    "message": null
+  },
+  {
+    "test": "test/language/block-scope/syntax/redeclaration/async-function-name-redeclaration-attempt-with-const.js",
+    "status": "Pass",
+    "duration_ms": 1,
+    "message": null
+  },
+  {
+    "test": "test/language/block-scope/syntax/redeclaration/async-function-name-redeclaration-attempt-with-function.js",
+    "status": "Pass",
+    "duration_ms": 1,
+    "message": null
+  }
+]

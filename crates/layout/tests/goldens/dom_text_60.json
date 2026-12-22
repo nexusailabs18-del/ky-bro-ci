@@ -1,0 +1,15 @@
+{
+  "kind": "dom",
+  "name": "dom_text_60",
+  "viewport": 40.0,
+  "html": "<p id='t'>lorem ipsum dolor sit amet</p>",
+  "css": "",
+  "expected": {
+    "t": {
+      "x": 0.0,
+      "y": 0.0,
+      "w": 40.0,
+      "h": 80.0
+    }
+  }
+}

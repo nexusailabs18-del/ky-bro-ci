@@ -1,0 +1,125 @@
+{
+  "kind": "tree",
+  "name": "tree_float_65",
+  "viewport": [
+    800.0,
+    600.0
+  ],
+  "mode": "floats",
+  "nodes": [
+    {
+      "name": "c",
+      "type": "block",
+      "style": {
+        "width": "800px",
+        "height": null,
+        "margin": null,
+        "padding": null,
+        "border": null,
+        "position": null,
+        "left": null,
+        "top": null,
+        "right": null,
+        "bottom": null,
+        "float": null,
+        "clear": null,
+        "col_start": null,
+        "col_end": null,
+        "row_start": null,
+        "row_end": null,
+        "grow": null,
+        "shrink": null,
+        "basis": null,
+        "flex": null,
+        "grid": null
+      },
+      "children": [
+        {
+          "name": "f",
+          "type": "block",
+          "style": {
+            "width": "200px",
+            "height": "100px",
+            "margin": [
+              10.0,
+              10.0,
+              10.0,
+              10.0
+            ],
+            "padding": [
+              0.0,
+              0.0,
+              0.0,
+              0.0
+            ],
+            "border": [
+              2.0,
+              2.0,
+              2.0,
+              2.0
+            ],
+            "position": null,
+            "left": null,
+            "top": null,
+            "right": null,
+            "bottom": null,
+            "float": "right",
+            "clear": null,
+            "col_start": null,
+            "col_end": null,
+            "row_start": null,
+            "row_end": null,
+            "grow": null,
+            "shrink": null,
+            "basis": null,
+            "flex": null,
+            "grid": null
+          },
+          "children": []
+        },
+        {
+          "name": "c",
+          "type": "block",
+          "style": {
+            "width": null,
+            "height": "50px",
+            "margin": null,
+            "padding": null,
+            "border": null,
+            "position": null,
+            "left": null,
+            "top": null,
+            "right": null,
+            "bottom": null,
+            "float": null,
+            "clear": null,
+            "col_start": null,
+            "col_end": null,
+            "row_start": null,
+            "row_end": null,
+            "grow": null,
+            "shrink": null,
+            "basis": null,
+            "flex": null,
+            "grid": null
+          },
+          "children": []
+        }
+      ]
+    }
+  ],
+  "expected": {
+    "c": {
+      "x": 0.0,
+      "y": 0.0,
+      "w": 800.0,
+      "h": 0.0
+    },
+    "f": {
+      "x": 0.0,
+      "y": 0.0,
+      "w": 0.0,
+      "h": 0.0
+    }
+  }
+}

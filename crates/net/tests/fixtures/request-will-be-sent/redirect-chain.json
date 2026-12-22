@@ -1,0 +1,196 @@
+{
+  "case": "redirect-chain",
+  "url": "http://127.0.0.1:9519/w119a/redirect-start.html",
+  "chromeVersion": "Chrome/131.0.6778.33/@99e6d712212c16b4aaf9747203cd21f893692475",
+  "userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.6778.33 Safari/537.36",
+  "capturedAt": "2026-11-27T08:48:31.672Z",
+  "notes": "Two 302 hops; every hop shares one requestId/loaderId and carries redirectResponse.",
+  "events": [
+    {
+      "requestId": "BFCDAF3785555869A9CF0310C8FC9EDB",
+      "loaderId": "BFCDAF3785555869A9CF0310C8FC9EDB",
+      "documentURL": "http://127.0.0.1:9519/w119a/redirect-start.html",
+      "request": {
+        "url": "http://127.0.0.1:9519/w119a/redirect-start.html",
+        "method": "GET",
+        "headers": {
+          "Accept-Language": "en-US,en;q=0.9",
+          "Upgrade-Insecure-Requests": "1",
+          "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.6778.33 Safari/537.36",
+          "sec-ch-ua": "\"Chromium\";v=\"131\", \"Not_A Brand\";v=\"24\"",
+          "sec-ch-ua-mobile": "?0",
+          "sec-ch-ua-platform": "\"Linux\""
+        },
+        "mixedContentType": "none",
+        "initialPriority": "VeryHigh",
+        "referrerPolicy": "strict-origin-when-cross-origin",
+        "isSameSite": true
+      },
+      "timestamp": 1021075.659302,
+      "wallTime": 1795769309.864183,
+      "initiator": {
+        "type": "other"
+      },
+      "redirectHasExtraInfo": false,
+      "type": "Document",
+      "frameId": "94B44C49F791EC71D24EF677E660D914",
+      "hasUserGesture": false
+    },
+    {
+      "requestId": "BFCDAF3785555869A9CF0310C8FC9EDB",
+      "loaderId": "BFCDAF3785555869A9CF0310C8FC9EDB",
+      "documentURL": "http://127.0.0.1:9519/w119a/redirect-mid.html",
+      "request": {
+        "url": "http://127.0.0.1:9519/w119a/redirect-mid.html",
+        "method": "GET",
+        "headers": {
+          "Accept-Language": "en-US,en;q=0.9",
+          "Upgrade-Insecure-Requests": "1",
+          "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.6778.33 Safari/537.36",
+          "sec-ch-ua": "\"Chromium\";v=\"131\", \"Not_A Brand\";v=\"24\"",
+          "sec-ch-ua-mobile": "?0",
+          "sec-ch-ua-platform": "\"Linux\""
+        },
+        "mixedContentType": "none",
+        "initialPriority": "VeryHigh",
+        "referrerPolicy": "strict-origin-when-cross-origin",
+        "isSameSite": true
+      },
+      "timestamp": 1021075.661547,
+      "wallTime": 1795769309.86645,
+      "initiator": {
+        "type": "other"
+      },
+      "redirectHasExtraInfo": true,
+      "redirectResponse": {
+        "url": "http://127.0.0.1:9519/w119a/redirect-start.html",
+        "status": 302,
+        "statusText": "Found",
+        "headers": {
+          "Connection": "keep-alive",
+          "Content-Length": "133",
+          "Content-Type": "text/html; charset=utf-8",
+          "Date": "Thu, 01 Jan 2026 00:00:00 GMT",
+          "Keep-Alive": "timeout=5",
+          "Location": "/w119a/redirect-mid.html"
+        },
+        "mimeType": "text/html",
+        "charset": "utf-8",
+        "connectionReused": true,
+        "connectionId": 78,
+        "remoteIPAddress": "127.0.0.1",
+        "remotePort": 9519,
+        "fromDiskCache": false,
+        "fromServiceWorker": false,
+        "fromPrefetchCache": false,
+        "encodedDataLength": 203,
+        "timing": {
+          "requestTime": 1021075.659856,
+          "proxyStart": -1,
+          "proxyEnd": -1,
+          "dnsStart": -1,
+          "dnsEnd": -1,
+          "connectStart": -1,
+          "connectEnd": -1,
+          "sslStart": -1,
+          "sslEnd": -1,
+          "workerStart": -1,
+          "workerReady": -1,
+          "workerFetchStart": -1,
+          "workerRespondWithSettled": -1,
+          "sendStart": 0.327,
+          "sendEnd": 0.419,
+          "pushStart": 0,
+          "pushEnd": 0,
+          "receiveHeadersStart": 1.055,
+          "receiveHeadersEnd": 1.104
+        },
+        "responseTime": 1795769309865.785,
+        "protocol": "http/1.1",
+        "alternateProtocolUsage": "unspecifiedReason",
+        "securityState": "secure"
+      },
+      "type": "Document",
+      "frameId": "94B44C49F791EC71D24EF677E660D914",
+      "hasUserGesture": false
+    },
+    {
+      "requestId": "BFCDAF3785555869A9CF0310C8FC9EDB",
+      "loaderId": "BFCDAF3785555869A9CF0310C8FC9EDB",
+      "documentURL": "http://127.0.0.1:9519/w119a/redirect-end.html",
+      "request": {
+        "url": "http://127.0.0.1:9519/w119a/redirect-end.html",
+        "method": "GET",
+        "headers": {
+          "Accept-Language": "en-US,en;q=0.9",
+          "Upgrade-Insecure-Requests": "1",
+          "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.6778.33 Safari/537.36",
+          "sec-ch-ua": "\"Chromium\";v=\"131\", \"Not_A Brand\";v=\"24\"",
+          "sec-ch-ua-mobile": "?0",
+          "sec-ch-ua-platform": "\"Linux\""
+        },
+        "mixedContentType": "none",
+        "initialPriority": "VeryHigh",
+        "referrerPolicy": "strict-origin-when-cross-origin",
+        "isSameSite": true
+      },
+      "timestamp": 1021075.662952,
+      "wallTime": 1795769309.867845,
+      "initiator": {
+        "type": "other"
+      },
+      "redirectHasExtraInfo": true,
+      "redirectResponse": {
+        "url": "http://127.0.0.1:9519/w119a/redirect-mid.html",
+        "status": 302,
+        "statusText": "Found",
+        "headers": {
+          "Connection": "keep-alive",
+          "Content-Length": "131",
+          "Content-Type": "text/html; charset=utf-8",
+          "Date": "Thu, 01 Jan 2026 00:00:00 GMT",
+          "Keep-Alive": "timeout=5",
+          "Location": "/w119a/redirect-end.html"
+        },
+        "mimeType": "text/html",
+        "charset": "utf-8",
+        "connectionReused": true,
+        "connectionId": 78,
+        "remoteIPAddress": "127.0.0.1",
+        "remotePort": 9519,
+        "fromDiskCache": false,
+        "fromServiceWorker": false,
+        "fromPrefetchCache": false,
+        "encodedDataLength": 203,
+        "timing": {
+          "requestTime": 1021075.661845,
+          "proxyStart": -1,
+          "proxyEnd": -1,
+          "dnsStart": -1,
+          "dnsEnd": -1,
+          "connectStart": -1,
+          "connectEnd": -1,
+          "sslStart": -1,
+          "sslEnd": -1,
+          "workerStart": -1,
+          "workerReady": -1,
+          "workerFetchStart": -1,
+          "workerRespondWithSettled": -1,
+          "sendStart": 0.12,
+          "sendEnd": 0.202,
+          "pushStart": 0,
+          "pushEnd": 0,
+          "receiveHeadersStart": 0.686,
+          "receiveHeadersEnd": 0.736
+        },
+        "responseTime": 1795769309867.405,
+        "protocol": "http/1.1",
+        "alternateProtocolUsage": "unspecifiedReason",
+        "securityState": "secure"
+      },
+      "type": "Document",
+      "frameId": "94B44C49F791EC71D24EF677E660D914",
+      "hasUserGesture": false
+    }
+  ]
+}

@@ -1,0 +1,97 @@
+[build]
+# KYVELIX-W295A (user directive 2026-12-11): JavaScriptCore is the DEFAULT
+# JS engine, and the `backend-jsc` feature (now in the kyvelix bin's default
+# feature set) links the SHARED system `libjavascriptcoregtk-4.1`. A shared
+# system library and `+crt-static` are mutually exclusive — a crt-static
+# link emits a static-PIE binary with no `PT_INTERP`, so the dynamic loader
+# never runs and the process dies with SIGSEGV before `main` (forcing the
+# interpreter back in leaves two glibcs in one process and corrupts the
+# heap; see `crates/jsrt/build.rs` for the full rationale). The host gnu
+# build therefore links DYNAMICALLY: the default binary is a dynamic
+# executable that requires `libjavascriptcoregtk-4.1` at runtime.
+#
+# Static QuickJS-only path (no JSC, no dynamic system library):
+#   RUSTFLAGS="-C link-arg=-fuse-ld=lld -C target-feature=+crt-static \
+#     -C target-feature=+sse2,+sse3,+ssse3,+sse4.1,+sse4.2,+avx,+avx2" \
+#     cargo build --release -p kyvelix --no-default-features
+# (`--no-default-features` drops the bin's default `backend-jsc`; the
+# RUSTFLAGS override re-adds crt-static, which the QuickJS/AOT/Node/V8
+# backends link fine because they only link vendored/static code.)
+rustflags = [
+    "-C", "link-arg=-fuse-ld=lld",
+    "-C", "target-feature=+sse2,+sse3,+ssse3,+sse4.1,+sse4.2,+avx,+avx2",
+]
+jobs = 4
+target = "x86_64-unknown-linux-gnu"
+
+[target.x86_64-unknown-linux-musl]
+linker = "clang"
+rustflags = [
+    "-C", "link-arg=-fuse-ld=lld",
+    "-C", "target-feature=+crt-static",
+    "-C", "link-arg=-Wl,--gc-sections",
+    "-C", "link-arg=-Wl,--icf=all",
+    "-C", "link-arg=-Wl,-z,relro,-z,now",
+]
+
+[target.aarch64-unknown-linux-musl]
+linker = "clang"
+rustflags = [
+    "-C", "link-arg=-fuse-ld=lld",
+    "-C", "target-feature=+crt-static",
+]
+
+[target.x86_64-pc-windows-msvc]
+rustflags = [
+    "-C", "link-arg=/OPT:REF",
+    "-C", "link-arg=/OPT:ICF",
+    "-C", "link-arg=/DYNAMICBASE",
+    "-C", "link-arg=/NXCOMPAT",
+]
+
+[target.aarch64-apple-darwin]
+rustflags = [
+    "-C", "link-arg=-Wl,-dead_strip",
+]
+
+[target.x86_64-apple-darwin]
+rustflags = [
+    "-C", "link-arg=-Wl,-dead_strip",
+]
+
+[profile.release]
+lto = "fat"
+codegen-units = 1
+panic = "unwind"
+strip = true
+opt-level = 3
+
+[profile.dev]
+debug = true
+opt-level = 0
+debug-assertions = true
+overflow-checks = true
+
+[profile.test]
+debug = true
+opt-level = 1
+debug-assertions = true
+overflow-checks = true
+
+[profile.bench]
+debug = false
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "unwind"
+
+[env]
+CARGO_NET_GIT_FETCH_WITH_CLI = "true"
+RUSTFLAGS = "-C link-arg=-fuse-ld=lld"
+
+[net]
+git-fetch-with-cli = true
+offline = false
+
+[registries.crates-io]
+protocol = "sparse"

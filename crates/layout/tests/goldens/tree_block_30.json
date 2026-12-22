@@ -1,0 +1,47 @@
+{
+  "kind": "tree",
+  "name": "tree_block_30",
+  "viewport": [
+    800.0,
+    600.0
+  ],
+  "mode": "block",
+  "nodes": [
+    {
+      "name": "a",
+      "type": "block",
+      "style": {
+        "width": "100%",
+        "height": null,
+        "margin": null,
+        "padding": null,
+        "border": null,
+        "position": null,
+        "left": null,
+        "top": null,
+        "right": null,
+        "bottom": null,
+        "float": null,
+        "clear": null,
+        "col_start": null,
+        "col_end": null,
+        "row_start": null,
+        "row_end": null,
+        "grow": null,
+        "shrink": null,
+        "basis": null,
+        "flex": null,
+        "grid": null
+      },
+      "children": []
+    }
+  ],
+  "expected": {
+    "a": {
+      "x": 0.0,
+      "y": 0.0,
+      "w": 0.0,
+      "h": 0.0
+    }
+  }
+}

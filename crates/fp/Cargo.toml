@@ -1,0 +1,40 @@
+[package]
+name = "fp"
+version = "0.1.0"
+edition = "2021"
+description = "Fingerprinting: canvas, audio, webgl, fonts, client hints"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/kyvelix/kyvelix"
+
+[dependencies]
+kyvelix-core = { package = "core", path = "../core" }
+thiserror = { workspace = true }
+smallvec = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+rustybuzz = { workspace = true }
+tiny-skia = { workspace = true }
+webpki = { workspace = true }
+ring = { workspace = true }
+sha2 = { workspace = true }
+jsrt = { path = "../jsrt", optional = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
+dom = { path = "../dom" }
+layout = { path = "../layout" }
+
+[features]
+# W413A probe harness: evaluate the prelude + scrape probe corpus in a real JS
+# engine. Off by default so downstream crates never compile jsrt through fp.
+probe-engine = ["dep:jsrt"]
+# Opt-in JSC engine for the probe harness (also available on jsrt itself).
+backend-jsc = ["probe-engine", "jsrt/backend-jsc"]
+
+[[example]]
+name = "w474a_profile"
+required-features = ["probe-engine"]
+
+[[example]]
+name = "w474a_probe"
+required-features = ["probe-engine"]

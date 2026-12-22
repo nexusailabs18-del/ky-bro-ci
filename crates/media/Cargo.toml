@@ -1,0 +1,28 @@
+[package]
+name = "media"
+version = "0.1.0"
+edition = "2021"
+description = "Media: audio/video decoding, MSE, EME"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/kyvelix/kyvelix"
+
+[dependencies]
+thiserror = { workspace = true }
+smallvec = { workspace = true }
+tokio = { workspace = true }
+bytes = { workspace = true }
+serde_json = { workspace = true }
+tiny-skia = { workspace = true }
+# Real image decode (KYVELIX-W115A). `png` is already in the workspace
+# Cargo.lock (an optional dep of tiny-skia) — adding it here compiles no new
+# package. `jpeg-decoder` is a NEW dependency: pure Rust, zero transitive
+# deps (rayon disabled), license `MIT OR Apache-2.0` (clean per deny.toml).
+png = "0.17.16"
+jpeg-decoder = { version = "0.3.2", default-features = false }
+# Real WebP decode (KYVELIX-W141A). `image-webp` is the image-rs pure-Rust
+# WebP codec: lossy VP8, lossless VP8L and extended VP8X (alpha, ICC, EXIF,
+# XMP, animation metadata). No C, no libwebp, `#![forbid(unsafe_code)]`.
+# Licenses: image-webp `MIT OR Apache-2.0`, quick-error `MIT/Apache-2.0`,
+# byteorder-lite `Unlicense OR MIT` — all clean per deny.toml (the MIT branch
+# of the byteorder-lite OR-expression satisfies the allow list).
+image-webp = "0.2.4"

@@ -1,0 +1,80 @@
+{
+  "case": "post-form",
+  "url": "http://127.0.0.1:9519/w119a/post-form.html",
+  "chromeVersion": "Chrome/131.0.6778.33/@99e6d712212c16b4aaf9747203cd21f893692475",
+  "userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.6778.33 Safari/537.36",
+  "capturedAt": "2026-11-27T08:48:33.513Z",
+  "notes": "Script-initiated form POST — postData + postDataEntries (base64 bytes).",
+  "events": [
+    {
+      "requestId": "A45995C84C6A3E85434D9C9510A97F4E",
+      "loaderId": "A45995C84C6A3E85434D9C9510A97F4E",
+      "documentURL": "http://127.0.0.1:9519/w119a/post-form.html",
+      "request": {
+        "url": "http://127.0.0.1:9519/w119a/post-form.html",
+        "method": "GET",
+        "headers": {
+          "Accept-Language": "en-US,en;q=0.9",
+          "Upgrade-Insecure-Requests": "1",
+          "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.6778.33 Safari/537.36",
+          "sec-ch-ua": "\"Chromium\";v=\"131\", \"Not_A Brand\";v=\"24\"",
+          "sec-ch-ua-mobile": "?0",
+          "sec-ch-ua-platform": "\"Linux\""
+        },
+        "mixedContentType": "none",
+        "initialPriority": "VeryHigh",
+        "referrerPolicy": "strict-origin-when-cross-origin",
+        "isSameSite": true
+      },
+      "timestamp": 1021077.502228,
+      "wallTime": 1795769311.70711,
+      "initiator": {
+        "type": "other"
+      },
+      "redirectHasExtraInfo": false,
+      "type": "Document",
+      "frameId": "3E6B8F2F6ADCB8D84B9E3028D8C921BA",
+      "hasUserGesture": false
+    },
+    {
+      "requestId": "F61AC8765B98C685D041F304E0708D6B",
+      "loaderId": "F61AC8765B98C685D041F304E0708D6B",
+      "documentURL": "http://127.0.0.1:9519/w119a/echo",
+      "request": {
+        "url": "http://127.0.0.1:9519/w119a/echo",
+        "method": "POST",
+        "headers": {
+          "Accept-Language": "en-US,en;q=0.9",
+          "Content-Type": "application/x-www-form-urlencoded",
+          "Origin": "http://127.0.0.1:9519",
+          "Referer": "http://127.0.0.1:9519/w119a/post-form.html",
+          "Upgrade-Insecure-Requests": "1",
+          "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.6778.33 Safari/537.36",
+          "sec-ch-ua": "\"Chromium\";v=\"131\", \"Not_A Brand\";v=\"24\"",
+          "sec-ch-ua-mobile": "?0",
+          "sec-ch-ua-platform": "\"Linux\""
+        },
+        "postData": "field=value",
+        "hasPostData": true,
+        "postDataEntries": [
+          {
+            "bytes": "ZmllbGQ9dmFsdWU="
+          }
+        ],
+        "mixedContentType": "none",
+        "initialPriority": "VeryHigh",
+        "referrerPolicy": "strict-origin-when-cross-origin",
+        "isSameSite": true
+      },
+      "timestamp": 1021077.516838,
+      "wallTime": 1795769311.721734,
+      "initiator": {
+        "type": "other"
+      },
+      "redirectHasExtraInfo": false,
+      "type": "Document",
+      "frameId": "3E6B8F2F6ADCB8D84B9E3028D8C921BA",
+      "hasUserGesture": false
+    }
+  ]
+}

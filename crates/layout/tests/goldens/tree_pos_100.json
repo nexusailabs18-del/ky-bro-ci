@@ -1,0 +1,82 @@
+{
+  "kind": "tree",
+  "name": "tree_pos_100",
+  "viewport": [
+    800.0,
+    600.0
+  ],
+  "mode": "positioned",
+  "nodes": [
+    {
+      "name": "c",
+      "type": "block",
+      "style": {
+        "width": "800px",
+        "height": "600px",
+        "margin": null,
+        "padding": null,
+        "border": null,
+        "position": "relative",
+        "left": null,
+        "top": null,
+        "right": null,
+        "bottom": null,
+        "float": null,
+        "clear": null,
+        "col_start": null,
+        "col_end": null,
+        "row_start": null,
+        "row_end": null,
+        "grow": null,
+        "shrink": null,
+        "basis": null,
+        "flex": null,
+        "grid": null
+      },
+      "children": [
+        {
+          "name": "a",
+          "type": "block",
+          "style": {
+            "width": "100px",
+            "height": "50px",
+            "margin": null,
+            "padding": null,
+            "border": null,
+            "position": "fixed",
+            "left": "10%",
+            "top": "5%",
+            "right": null,
+            "bottom": null,
+            "float": null,
+            "clear": null,
+            "col_start": null,
+            "col_end": null,
+            "row_start": null,
+            "row_end": null,
+            "grow": null,
+            "shrink": null,
+            "basis": null,
+            "flex": null,
+            "grid": null
+          },
+          "children": []
+        }
+      ]
+    }
+  ],
+  "expected": {
+    "a": {
+      "x": 0.0,
+      "y": 0.0,
+      "w": 100.0,
+      "h": 50.0
+    },
+    "c": {
+      "x": 0.0,
+      "y": 0.0,
+      "w": 800.0,
+      "h": 600.0
+    }
+  }
+}

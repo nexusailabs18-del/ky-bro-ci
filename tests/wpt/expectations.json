@@ -1,0 +1,762 @@
+[
+  {
+    "test": "css/cssom/CSSStyleRule-set-selectorText-namespace.html",
+    "expected": "KnownFail",
+    "reason": "Previously a vacuous pass (page script threw on style.sheet being undefined). Now the sub-tests run and need namespace-prefixed selector parsing (svg|rect) in the sheet rule parser plus a real getComputedStyle; namespaced selectors currently yield no rule."
+  },
+  {
+    "test": "css/cssom/CSSStyleRule-set-selectorText.html",
+    "expected": "KnownFail",
+    "reason": "Previously a vacuous pass (page script threw on style.sheet being undefined). Now the sub-tests run and need a validating CSSStyleRule.selectorText setter plus a real getComputedStyle that resolves sheet colors to rgb() form; getComputedStyle is still a constant stub."
+  },
+  {
+    "test": "css/cssom/adoptedstylesheets-observablearray.html",
+    "expected": "KnownFail",
+    "reason": "Previously a vacuous pass (page script threw on style.sheet being undefined). Now the sub-tests run and need a constructable CSSStyleSheet with replaceSync, Document/ShadowRoot.adoptedStyleSheets as an observable array, and a getComputedStyle that folds adopted sheets into the cascade."
+  },
+  {
+    "test": "css/cssom/flex-serialization.html",
+    "expected": "KnownFail",
+    "reason": "flex shorthand serialization/expansion (flex: 0 -> 'flex: 0px;', longhand recombination) requires real CSS value parsing; the shim stores declarations verbatim"
+  },
+  {
+    "test": "css/cssom/getComputedStyle-insets-relpos-inline.html",
+    "expected": "KnownFail",
+    "reason": "resolved inset values require a real layout engine (containing-block sizes, percentage absolutization against the containing block, static-position resolution); the shim's getComputedStyle returns cascaded specified values only"
+  },
+  {
+    "test": "css/cssom/idlharness.html",
+    "expected": "KnownFail",
+    "reason": "WebIDL interface-object constructor semantics gap: the MediaList interface object does not throw TypeError when called as a constructor (idlharness.js is now served and real sub-tests run)"
+  },
+  {
+    "test": "css/cssom/shorthand-values.html",
+    "expected": "KnownFail",
+    "reason": "shorthand serialization (border/margin/outline/list-style canonical forms, longhand recombination) requires a real CSS value parser and shorthand machinery; the shim stores declarations verbatim"
+  },
+  {
+    "test": "dom/events/Event-dispatch-on-disabled-elements.html",
+    "expected": "KnownFail",
+    "reason": "CSS transitions machinery (transitionrun/transitionstart/transitionend) not implemented"
+  },
+  {
+    "test": "dom/events/Event-dispatch-throwing-multiple-globals.html",
+    "expected": "KnownFail",
+    "reason": "Cross-realm error routing: no real per-frame realms"
+  },
+  {
+    "test": "dom/events/EventListener-handleEvent-cross-realm.html",
+    "expected": "KnownFail",
+    "reason": "Cross-realm handleEvent dispatch: no real per-frame realms"
+  },
+  {
+    "test": "dom/events/click-on-absolute-pseudo.html",
+    "expected": "KnownFail",
+    "reason": "Layout-dependent click targeting (::before pseudo element geometry) not implemented"
+  },
+  {
+    "test": "dom/events/event-listener-not-fully-active-navigated.html",
+    "expected": "KnownFail",
+    "reason": "Iframe navigation lifecycle (navigated-away documents) not implemented"
+  },
+  {
+    "test": "dom/events/scrolling/save-iframe-scroll-offset-when-display-none.html",
+    "expected": "KnownFail",
+    "reason": "Local-iframe scroll position is still lost when the iframe is set to display:none and shown again (/common/get-host-info.sub.js is now served)"
+  },
+  {
+    "test": "dom/events/scrolling/scroll-cross-origin-iframes.html",
+    "expected": "KnownFail",
+    "reason": "Sibling cross-origin iframes still cannot wheel-scroll (/common/get-host-info.sub.js is now served)"
+  },
+  {
+    "test": "dom/events/scrolling/scrollend-event-fired-for-mandatory-snap-point-after-load.html",
+    "expected": "KnownFail",
+    "reason": "CSS scroll-snap (scroll-snap-type/scroll-snap-align) + mandatory snap-on-load scroll requires layout; engine has no scroll-snap"
+  },
+  {
+    "test": "dom/events/scrolling/scrollend-event-fires-on-visual-viewport.html",
+    "expected": "KnownFail",
+    "reason": "Still registers zero sub-tests with /visual-viewport/viewport_support.js now served \u2014 blocker undiagnosed (visual-viewport API or harness gap); re-run in isolation before finalizing this reason"
+  },
+  {
+    "test": "dom/events/scrolling/scrollend-event-fires-to-iframe-window.html",
+    "expected": "KnownFail",
+    "reason": "Touch-driven scrollend in iframes requires scrolling+layout (previously vacuous-pass)"
+  },
+  {
+    "test": "dom/events/scrolling/scrollend-with-snap-on-fractional-offset.html",
+    "expected": "KnownFail",
+    "reason": "Scroll snap / scrollend requires scrolling+layout (previously vacuous-pass)"
+  },
+  {
+    "test": "dom/events/shadow-relatedTarget.html",
+    "expected": "KnownFail",
+    "reason": "Shadow-DOM focus relatedTarget retargeting not implemented (previously vacuous-pass: script ReferenceError on bare ids)"
+  },
+  {
+    "test": "dom/events/webkit-animation-iteration-event.html",
+    "expected": "KnownFail",
+    "reason": "Previously a vacuous pass (helper threw on style.sheet being undefined). Now the sub-tests run and need the prefixed event-handler IDL attribute div.onwebkitanimationiteration to be present and null; only the unprefixed on* handlers are implemented."
+  },
+  {
+    "test": "dom/events/webkit-transition-end-event.html",
+    "expected": "KnownFail",
+    "reason": "Previously a vacuous pass: the shared helper resources/prefixed-animation-event-tests.js threw on style.sheet being undefined, so no sub-test registered and the harness reported status 0. Now that <style>.sheet exists the sub-tests run and need the prefixed event-handler IDL attributes (div.onwebkittransitionend) to be present and null; only the unprefixed on* handlers are implemented."
+  },
+  {
+    "test": "dom/idlharness.any.js",
+    "expected": "KnownFail",
+    "reason": "Runner/CDP poll-timeout infra signal (Runtime.evaluate got no reply within the 300 s leash), not a conformance verdict \u2014 investigate in isolation before finalizing this reason"
+  },
+  {
+    "test": "dom/idlharness.window.js",
+    "expected": "KnownFail",
+    "reason": "Runner/CDP poll-timeout infra signal (Runtime.evaluate got no reply within the 300 s leash), not a conformance verdict \u2014 investigate in isolation before finalizing this reason"
+  },
+  {
+    "test": "dom/nodes/Document-createElementNS.html",
+    "expected": "KnownFail",
+    "reason": "createElementNS gap: a lower-case non-HTML element without a prefix must not be an HTMLElement (/common/dummy.xml and /common/dummy.xhtml are now served)"
+  },
+  {
+    "test": "dom/nodes/MutationObserver-document.html",
+    "expected": "KnownFail",
+    "reason": "Platform blocker: the shim parses the whole document before running any inline script (loadIntoDoc collects <script> entries and the engine executes them after the parse; only iframe documents use the parser's opts.onScript incremental hook). The dom spec requires the parser to run a script at the position it is met, so an observer registered in script s001 must see childList records for nodes parsed after s001, and d01.nextSibling must still be null when s011 runs. All three sub-tests (parser insertion mutations, parser script insertion mutation, removal of parent during parsing) need incremental parsing; external src scripts are fetched asynchronously after the parse, so the architecture cannot support it today."
+  },
+  {
+    "test": "dom/nodes/getElementById-namespaced-id.html",
+    "expected": "KnownFail",
+    "reason": "Blocked on form-associated elements API (form.elements / checkValidity / FormData not implemented). The namespaced-id lookup itself is fixed (a namespaced id no longer clobbers the null-ns id index)."
+  },
+  {
+    "test": "dom/nodes/insertion-removing-steps/Node-append-meta-referrer-and-script-from-fragment.html",
+    "expected": "KnownFail",
+    "reason": "Platform blocker: the Fetch API (window.fetch / Response.text) is not implemented in the DOM shim, so both dynamically-inserted scripts throw on fetch('/html/infrastructure/urls/terminology-0/resources/echo-referrer-text.py') and the test cannot observe the Referrer-Policy that <meta name=referrer> applies in its post-insertion steps. The script-ordering half is fixed (both scripts now run in post-connection steps, pre-meta before the meta and post-meta after it); only the fetch + referrer-policy plumbing (net section) is missing."
+  },
+  {
+    "test": "dom/nodes/insertion-removing-steps/Node-appendChild-script-and-default-style-meta-from-fragment.html",
+    "expected": "KnownFail",
+    "reason": "Platform blocker: getComputedStyle is a constant stub in the shim ({visibility:'visible', display:'block', cssFloat:'none', getPropertyValue(){return ''}}) and alternative style sheets / the preferred style sheet set selected by <meta http-equiv=default-style> are not implemented, so display can never resolve to 'none'. The script-ordering half is fixed (preScript runs before the meta's post-insertion steps and postScript after them, both synchronously inside document.head.appendChild(df)); only the CSSOM computed-style + alternate-stylesheet machinery (CSS/scrolling section) is missing."
+  },
+  {
+    "test": "dom/nodes/moveBefore/continue-css-animation-left.html",
+    "expected": "KnownFail",
+    "reason": "Needs CSS animations machinery (no rendering pipeline)"
+  },
+  {
+    "test": "dom/nodes/moveBefore/continue-css-animation-transform.html",
+    "expected": "KnownFail",
+    "reason": "Needs CSS animations machinery (no rendering pipeline)"
+  },
+  {
+    "test": "dom/nodes/moveBefore/continue-css-transition-left-pseudo.html",
+    "expected": "KnownFail",
+    "reason": "Needs CSS transitions machinery (no rendering pipeline)"
+  },
+  {
+    "test": "dom/nodes/moveBefore/continue-css-transition-left.html",
+    "expected": "KnownFail",
+    "reason": "Needs CSS transitions machinery (no rendering pipeline)"
+  },
+  {
+    "test": "dom/nodes/moveBefore/continue-css-transition-transform-pseudo.html",
+    "expected": "KnownFail",
+    "reason": "Needs CSS transitions machinery (no rendering pipeline)"
+  },
+  {
+    "test": "dom/nodes/moveBefore/continue-css-transition-transform.html",
+    "expected": "KnownFail",
+    "reason": "Needs CSS transitions machinery (no rendering pipeline)"
+  },
+  {
+    "test": "dom/nodes/moveBefore/css-animation-commit-styles.html",
+    "expected": "KnownFail",
+    "reason": "Needs CSS animations machinery (commitStyles; no rendering pipeline)"
+  },
+  {
+    "test": "dom/nodes/moveBefore/css-transition-cross-document.html",
+    "expected": "KnownFail",
+    "reason": "Needs CSS transitions machinery (cross-document state reset; no rendering pipeline)"
+  },
+  {
+    "test": "dom/nodes/moveBefore/css-transition-cross-shadow.html",
+    "expected": "KnownFail",
+    "reason": "Needs CSS transitions machinery (shadow-boundary preservation; no rendering pipeline)"
+  },
+  {
+    "test": "dom/nodes/moveBefore/css-transition-to-disconnected-document.html",
+    "expected": "KnownFail",
+    "reason": "Needs CSS transitions machinery (no rendering pipeline)"
+  },
+  {
+    "test": "dom/nodes/moveBefore/css-transition-trigger.html",
+    "expected": "KnownFail",
+    "reason": "Needs CSS transitions machinery (no rendering pipeline)"
+  },
+  {
+    "test": "dom/nodes/moveBefore/fire-focusin-focusout.html",
+    "expected": "KnownFail",
+    "reason": "Focus event machinery not implemented (focus() fires no focusin/focusout) + rendering-update focus fixup for inert subtrees missing"
+  },
+  {
+    "test": "dom/nodes/moveBefore/focus-preserve.html",
+    "expected": "KnownFail",
+    "reason": "Rendering-update focus fixup machinery still missing (not a function); /common/rendering-utils.js is now served"
+  },
+  {
+    "test": "dom/nodes/moveBefore/focus-within.html",
+    "expected": "KnownFail",
+    "reason": "Focus event machinery not implemented (focusin/focusout/:focus-within cascade)"
+  },
+  {
+    "test": "dom/nodes/moveBefore/fullscreen-preserve.html",
+    "expected": "KnownFail",
+    "reason": "requestFullscreen machinery still missing (document.fullscreenElement is undefined instead of null); /fullscreen/trusted-click.js is now served"
+  },
+  {
+    "test": "dom/nodes/moveBefore/hover-style-update.html",
+    "expected": "KnownFail",
+    "reason": "Needs CSS engine: getComputedStyle not implemented (:hover cascade)"
+  },
+  {
+    "test": "dom/nodes/moveBefore/iframe-document-preserve.window.js",
+    "expected": "KnownFail",
+    "reason": "window.frames ordering still changes after moveBefore() (iframe3 instead of iframe1 first); /common/get-host-info.sub.js is now served"
+  },
+  {
+    "test": "dom/nodes/moveBefore/moveBefore-from-light-to-shadow.html",
+    "expected": "KnownFail",
+    "reason": "Needs real layout: getBoundingClientRect is a fixed stub; slot geometry not computed"
+  },
+  {
+    "test": "dom/nodes/moveBefore/moveBefore-shadow-inside.html",
+    "expected": "KnownFail",
+    "reason": "Needs real layout: getBoundingClientRect is a fixed stub; shadow-tree geometry not computed"
+  },
+  {
+    "test": "dom/nodes/moveBefore/moveBefore-size-query.html",
+    "expected": "KnownFail",
+    "reason": "Needs CSS engine: getComputedStyle not implemented (container queries)"
+  },
+  {
+    "test": "dom/nodes/moveBefore/pointer-events.html",
+    "expected": "KnownFail",
+    "reason": "test_driver pointer Actions + setPointerCapture/hasPointerCapture machinery not implemented"
+  },
+  {
+    "test": "dom/nodes/moveBefore/relevant-mutations.html",
+    "expected": "KnownFail",
+    "reason": "img relevant-mutation events (source/srcset change reactions) not implemented"
+  },
+  {
+    "test": "dom/nodes/moveBefore/role-updates-after-move.html",
+    "expected": "KnownFail",
+    "reason": "test_driver.get_computed_role (a11y computed roles) not implemented"
+  },
+  {
+    "test": "dom/nodes/moveBefore/selection-preserve.html",
+    "expected": "KnownFail",
+    "reason": "test_driver pointer-driven selection not implemented (getSelection exists but pointer ranges are never set)"
+  },
+  {
+    "test": "dom/nodes/namespaced-attribute-mutations.html",
+    "expected": "KnownFail",
+    "reason": "Blocked on missing shadow-DOM slotting (Element.assignedSlot) and the HTMLSelectElement.selectedIndex setter (plus namespaced reflected src/href). The namespaced style + event-handler subtests are fixed (19/24 pass)."
+  },
+  {
+    "test": "dom/nodes/processing-instruction-attributes.html",
+    "expected": "KnownFail",
+    "reason": "Blocked on the WICG declarative-partial-updates ProcessingInstruction-attributes proposal: PI attribute APIs + data-string (de)serialization + PI attribute parsing are not implemented."
+  },
+  {
+    "test": "dom/observable/tentative/idlharness.html",
+    "expected": "KnownFail",
+    "reason": "WebIDL length semantics gap: Subscriber interface object length is 2, expected 0 (idlharness.js + WebIDLParser.js are now served)"
+  },
+  {
+    "test": "dom/observable/tentative/observable-forEach.any.js",
+    "expected": "KnownFail",
+    "reason": "WPT spec conflict: forEach requires outer-abort-event before operator-promise-rejection before inner-signal-abort-event; toArray + constructor tests require the exact opposite order (WICG/observable#96 resolution ties rejection to the downstream signal as an abort algorithm). Mutually exclusive orderings - upstream test bug, kept per #96."
+  },
+  {
+    "test": "dom/ranges/tentative/OpaqueRange-auto-disconnect.html",
+    "expected": "KnownFail",
+    "reason": "value ranges (OpaqueRange) not implemented"
+  },
+  {
+    "test": "dom/ranges/tentative/OpaqueRange-basic.html",
+    "expected": "KnownFail",
+    "reason": "value ranges (OpaqueRange) not implemented"
+  },
+  {
+    "test": "dom/ranges/tentative/OpaqueRange-disconnect.html",
+    "expected": "KnownFail",
+    "reason": "value ranges (OpaqueRange) not implemented"
+  },
+  {
+    "test": "dom/ranges/tentative/OpaqueRange-display-none.html",
+    "expected": "KnownFail",
+    "reason": "value ranges (OpaqueRange) not implemented"
+  },
+  {
+    "test": "dom/ranges/tentative/OpaqueRange-geometry-basic.html",
+    "expected": "KnownFail",
+    "reason": "value ranges (OpaqueRange) not implemented"
+  },
+  {
+    "test": "dom/ranges/tentative/OpaqueRange-geometry-complexity-and-visibility.html",
+    "expected": "KnownFail",
+    "reason": "value ranges (OpaqueRange) not implemented"
+  },
+  {
+    "test": "dom/ranges/tentative/OpaqueRange-geometry-multiline.html",
+    "expected": "KnownFail",
+    "reason": "value ranges (OpaqueRange) not implemented"
+  },
+  {
+    "test": "dom/ranges/tentative/OpaqueRange-geometry-mutations.html",
+    "expected": "KnownFail",
+    "reason": "value ranges (OpaqueRange) not implemented"
+  },
+  {
+    "test": "dom/ranges/tentative/OpaqueRange-highlight.html",
+    "expected": "KnownFail",
+    "reason": "value ranges (OpaqueRange) not implemented"
+  },
+  {
+    "test": "dom/ranges/tentative/OpaqueRange-highlightsFromPoint.html",
+    "expected": "KnownFail",
+    "reason": "value ranges (OpaqueRange) not implemented"
+  },
+  {
+    "test": "dom/ranges/tentative/OpaqueRange-interactive-basic.html",
+    "expected": "KnownFail",
+    "reason": "value ranges (OpaqueRange) not implemented"
+  },
+  {
+    "test": "dom/ranges/tentative/OpaqueRange-interactive-overlap-and-selection.html",
+    "expected": "KnownFail",
+    "reason": "value ranges (OpaqueRange) not implemented"
+  },
+  {
+    "test": "dom/ranges/tentative/OpaqueRange-offset.html",
+    "expected": "KnownFail",
+    "reason": "value ranges (OpaqueRange) not implemented"
+  },
+  {
+    "test": "dom/ranges/tentative/OpaqueRange-programmatic-updates.html",
+    "expected": "KnownFail",
+    "reason": "value ranges (OpaqueRange) not implemented"
+  },
+  {
+    "test": "dom/ranges/tentative/OpaqueRange-range-updates.html",
+    "expected": "KnownFail",
+    "reason": "value ranges (OpaqueRange) not implemented"
+  },
+  {
+    "test": "dom/ranges/tentative/OpaqueRange-supported-elements.html",
+    "expected": "KnownFail",
+    "reason": "value ranges (OpaqueRange) not implemented"
+  },
+  {
+    "test": "dom/ranges/tentative/OpaqueRange-unsupported-elements.html",
+    "expected": "KnownFail",
+    "reason": "value ranges (OpaqueRange) not implemented"
+  },
+  {
+    "test": "dom/ranges/tentative/OpaqueRange-update-event-order.html",
+    "expected": "KnownFail",
+    "reason": "value ranges (OpaqueRange) not implemented"
+  },
+  {
+    "test": "dom/ranges/tentative/OpaqueRange-validation.html",
+    "expected": "KnownFail",
+    "reason": "value ranges (OpaqueRange) not implemented"
+  },
+  {
+    "test": "dom/traversal/TreeWalker-acceptNode-filter-cross-realm-null-browsing-context.html",
+    "expected": "KnownFail",
+    "reason": "frame realm: top-level function declarations not exposed on frame window (single-realm shim); browsing-context discard (contentWindow null after remove) not implemented"
+  },
+  {
+    "test": "html/dom/documents/dom-tree-accessors/Document.currentScript.html",
+    "expected": "KnownFail",
+    "reason": "Dynamic script execution model (DOM-inserted scripts, script error events, document.write reentrancy) not implemented"
+  },
+  {
+    "test": "html/dom/elements/global-attributes/cdata-dir_auto.html",
+    "expected": "KnownFail",
+    "reason": "Directionality (bidi auto-detection, :dir()) requires text shaping/layout"
+  },
+  {
+    "test": "html/dom/elements/global-attributes/custom-attrs.html",
+    "expected": "KnownFail",
+    "reason": "Shim attribute map is flat: per-namespace duplicate attribute names (data-* in two namespaces) unsupported"
+  },
+  {
+    "test": "html/dom/elements/global-attributes/dir-assorted.window.js",
+    "expected": "KnownFail",
+    "reason": "Directionality (bidi auto-detection, :dir()) requires text shaping/layout"
+  },
+  {
+    "test": "html/dom/elements/global-attributes/dir-auto-div-append-child.html",
+    "expected": "KnownFail",
+    "reason": "Directionality (bidi auto-detection, :dir()) requires text shaping/layout"
+  },
+  {
+    "test": "html/dom/elements/global-attributes/dir-auto-dynamic-changes.window.js",
+    "expected": "KnownFail",
+    "reason": "Directionality (bidi auto-detection, :dir()) requires text shaping/layout"
+  },
+  {
+    "test": "html/dom/elements/global-attributes/dir-auto-form-associated.window.js",
+    "expected": "KnownFail",
+    "reason": "Directionality (bidi auto-detection, :dir()) requires text shaping/layout"
+  },
+  {
+    "test": "html/dom/elements/global-attributes/dir-bdi-script.html",
+    "expected": "KnownFail",
+    "reason": "Directionality (bidi auto-detection, :dir()) requires text shaping/layout"
+  },
+  {
+    "test": "html/dom/elements/global-attributes/dir-slots-directionality.html",
+    "expected": "KnownFail",
+    "reason": "Directionality (bidi auto-detection, :dir()) requires text shaping/layout"
+  },
+  {
+    "test": "html/dom/elements/global-attributes/lang-attribute-shadow.window.js",
+    "expected": "KnownFail",
+    "reason": ":lang() pseudo-class matching not implemented (selector engine gap, layout-adjacent)"
+  },
+  {
+    "test": "html/dom/elements/global-attributes/lang-attribute.window.js",
+    "expected": "KnownFail",
+    "reason": ":lang() pseudo-class matching not implemented (selector engine gap, layout-adjacent)"
+  },
+  {
+    "test": "html/dom/elements/global-attributes/mapped-attribute-adopt-001.html",
+    "expected": "KnownFail",
+    "reason": "getComputedStyle CSS cascade (stylesheet-driven styles) requires layout/CSSOM"
+  },
+  {
+    "test": "html/dom/elements/global-attributes/the-lang-attribute-001.html",
+    "expected": "KnownFail",
+    "reason": ":lang() CSS matching + offsetWidth probing require layout/CSSOM"
+  },
+  {
+    "test": "html/dom/elements/global-attributes/the-lang-attribute-002.html",
+    "expected": "KnownFail",
+    "reason": ":lang() CSS matching + offsetWidth probing require layout/CSSOM"
+  },
+  {
+    "test": "html/dom/elements/global-attributes/the-lang-attribute-003.html",
+    "expected": "KnownFail",
+    "reason": ":lang() CSS matching + offsetWidth probing require layout/CSSOM"
+  },
+  {
+    "test": "html/dom/elements/global-attributes/the-lang-attribute-004.html",
+    "expected": "KnownFail",
+    "reason": ":lang() CSS matching + offsetWidth probing require layout/CSSOM"
+  },
+  {
+    "test": "html/dom/elements/global-attributes/the-lang-attribute-005.html",
+    "expected": "KnownFail",
+    "reason": ":lang() CSS matching + offsetWidth probing require layout/CSSOM"
+  },
+  {
+    "test": "html/dom/elements/global-attributes/the-lang-attribute-006.html",
+    "expected": "KnownFail",
+    "reason": ":lang() CSS matching + offsetWidth probing require layout/CSSOM"
+  },
+  {
+    "test": "html/dom/elements/global-attributes/the-lang-attribute-007.html",
+    "expected": "KnownFail",
+    "reason": ":lang() CSS matching + offsetWidth probing require layout/CSSOM"
+  },
+  {
+    "test": "html/dom/elements/global-attributes/the-lang-attribute-008.html",
+    "expected": "KnownFail",
+    "reason": ":lang() CSS matching + offsetWidth probing require layout/CSSOM"
+  },
+  {
+    "test": "html/dom/elements/global-attributes/the-lang-attribute-009.html",
+    "expected": "KnownFail",
+    "reason": ":lang() CSS matching + offsetWidth probing require layout/CSSOM"
+  },
+  {
+    "test": "html/dom/elements/global-attributes/the-lang-attribute-010.html",
+    "expected": "KnownFail",
+    "reason": ":lang() CSS matching + offsetWidth probing require layout/CSSOM"
+  },
+  {
+    "test": "html/dom/elements/global-attributes/the-lang-attribute-011.html",
+    "expected": "KnownFail",
+    "reason": ":lang() CSS matching + offsetWidth probing require layout/CSSOM"
+  },
+  {
+    "test": "html/dom/elements/images/bypass-cache-revalidation.html",
+    "expected": "KnownFail",
+    "reason": "Image loading + HTTP cache revalidation + canvas pixel readback not implemented"
+  },
+  {
+    "test": "html/dom/elements/the-innertext-and-outertext-properties/dynamic-getter.html",
+    "expected": "KnownFail",
+    "reason": "innerText getter requires CSS layout (whitespace collapsing per display, text-transform, ::first-line)"
+  },
+  {
+    "test": "html/dom/idlharness.any.js",
+    "expected": "KnownFail",
+    "reason": "WebIDL prototype-chain gap: the HTMLAllCollection prototype property resolves to the HTMLCollection function, not Function.prototype (idlharness.js is now served)"
+  },
+  {
+    "test": "html/dom/idlharness.https.html",
+    "expected": "KnownFail",
+    "reason": "WebIDL prototype-chain gaps in all 3 variants: Window.prototype is not EventTarget.prototype, HTMLAllCollection prototype property is not Function.prototype, RadioNodeList.prototype is not NodeList.prototype (idlharness.js is now served)"
+  },
+  {
+    "test": "html/dom/partial-updates/tentative/fragment/empty-for-streaming.html",
+    "expected": "KnownFail",
+    "reason": "Declarative fragment/streaming templates (template src/sanitize/buffer, <?start?> markers) not implemented - tentative feature, out of scope"
+  },
+  {
+    "test": "html/dom/partial-updates/tentative/fragment/sanitize-boolean.html",
+    "expected": "KnownFail",
+    "reason": "Declarative fragment/streaming templates (template src/sanitize/buffer, <?start?> markers) not implemented - tentative feature, out of scope"
+  },
+  {
+    "test": "html/dom/partial-updates/tentative/fragment/sanitize-default.html",
+    "expected": "KnownFail",
+    "reason": "Declarative fragment/streaming templates (template src/sanitize/buffer, <?start?> markers) not implemented - tentative feature, out of scope"
+  },
+  {
+    "test": "html/dom/partial-updates/tentative/fragment/sanitize-nested.html",
+    "expected": "KnownFail",
+    "reason": "Declarative fragment/streaming templates (template src/sanitize/buffer, <?start?> markers) not implemented - tentative feature, out of scope"
+  },
+  {
+    "test": "html/dom/partial-updates/tentative/fragment/sanitize-template-element.html",
+    "expected": "KnownFail",
+    "reason": "Declarative fragment/streaming templates (template src/sanitize/buffer, <?start?> markers) not implemented - tentative feature, out of scope"
+  },
+  {
+    "test": "html/dom/partial-updates/tentative/fragment/sanitize-unsafe.html",
+    "expected": "KnownFail",
+    "reason": "Declarative fragment/streaming templates (template src/sanitize/buffer, <?start?> markers) not implemented - tentative feature, out of scope"
+  },
+  {
+    "test": "html/dom/partial-updates/tentative/fragment/src-csp-cors.sub.html",
+    "expected": "KnownFail",
+    "reason": "Declarative fragment/streaming templates (template src/sanitize/buffer, <?start?> markers) not implemented - tentative feature, out of scope"
+  },
+  {
+    "test": "html/dom/partial-updates/tentative/fragment/src-nonce.sub.html",
+    "expected": "KnownFail",
+    "reason": "Declarative fragment/streaming templates (template src/sanitize/buffer, <?start?> markers) not implemented - tentative feature, out of scope"
+  },
+  {
+    "test": "html/dom/partial-updates/tentative/fragment/src-parser-blocking.html",
+    "expected": "KnownFail",
+    "reason": "Declarative fragment/streaming templates (template src/sanitize/buffer, <?start?> markers) not implemented - tentative feature, out of scope"
+  },
+  {
+    "test": "html/dom/partial-updates/tentative/fragment/src-referrerpolicy.sub.html",
+    "expected": "KnownFail",
+    "reason": "Declarative fragment/streaming templates (template src/sanitize/buffer, <?start?> markers) not implemented - tentative feature, out of scope"
+  },
+  {
+    "test": "html/dom/partial-updates/tentative/fragment/src-sri.sub.html",
+    "expected": "KnownFail",
+    "reason": "Declarative fragment/streaming templates (template src/sanitize/buffer, <?start?> markers) not implemented - tentative feature, out of scope"
+  },
+  {
+    "test": "html/dom/partial-updates/tentative/fragment/src-streaming.html",
+    "expected": "KnownFail",
+    "reason": "Declarative fragment/streaming templates (template src/sanitize/buffer, <?start?> markers) not implemented - tentative feature, out of scope"
+  },
+  {
+    "test": "html/dom/partial-updates/tentative/fragment/streaming-target-marker-removed.html",
+    "expected": "KnownFail",
+    "reason": "Declarative fragment/streaming templates (template src/sanitize/buffer, <?start?> markers) not implemented - tentative feature, out of scope"
+  },
+  {
+    "test": "html/dom/partial-updates/tentative/template-for-case-sensitive-dom-inserted.html",
+    "expected": "KnownFail",
+    "reason": "Declarative fragment/streaming templates (template src/sanitize/buffer, <?start?> markers) not implemented - tentative feature, out of scope"
+  },
+  {
+    "test": "html/dom/partial-updates/tentative/template-for-case-sensitive.html",
+    "expected": "KnownFail",
+    "reason": "Declarative fragment/streaming templates (template src/sanitize/buffer, <?start?> markers) not implemented - tentative feature, out of scope"
+  },
+  {
+    "test": "html/dom/render-blocking/element-render-blocking-007.html",
+    "expected": "KnownFail",
+    "reason": "No rendering pipeline: render-blocking semantics (rAF/first-paint gating, rel=expect unblocking) are unobservable without layout/rendering machinery"
+  },
+  {
+    "test": "html/dom/render-blocking/element-render-blocking-009.html",
+    "expected": "KnownFail",
+    "reason": "No rendering pipeline: render-blocking semantics (rAF/first-paint gating, rel=expect unblocking) are unobservable without layout/rendering machinery"
+  },
+  {
+    "test": "html/dom/render-blocking/element-render-blocking-014.html",
+    "expected": "KnownFail",
+    "reason": "No rendering pipeline: render-blocking semantics (rAF/first-paint gating, rel=expect unblocking) are unobservable without layout/rendering machinery"
+  },
+  {
+    "test": "html/dom/render-blocking/element-render-blocking-016.html",
+    "expected": "KnownFail",
+    "reason": "No rendering pipeline: render-blocking semantics (rAF/first-paint gating, rel=expect unblocking) are unobservable without layout/rendering machinery"
+  },
+  {
+    "test": "html/dom/render-blocking/element-render-blocking-018.html",
+    "expected": "KnownFail",
+    "reason": "No rendering pipeline: render-blocking semantics (rAF/first-paint gating, rel=expect unblocking) are unobservable without layout/rendering machinery"
+  },
+  {
+    "test": "html/dom/render-blocking/element-render-blocking-019.html",
+    "expected": "KnownFail",
+    "reason": "No rendering pipeline: render-blocking semantics (rAF/first-paint gating, rel=expect unblocking) are unobservable without layout/rendering machinery"
+  },
+  {
+    "test": "html/dom/render-blocking/element-render-blocking-021.html",
+    "expected": "KnownFail",
+    "reason": "No rendering pipeline: render-blocking semantics (rAF/first-paint gating, rel=expect unblocking) are unobservable without layout/rendering machinery"
+  },
+  {
+    "test": "html/dom/render-blocking/element-render-blocking-022.html",
+    "expected": "KnownFail",
+    "reason": "No rendering pipeline: render-blocking semantics (rAF/first-paint gating, rel=expect unblocking) are unobservable without layout/rendering machinery"
+  },
+  {
+    "test": "html/dom/render-blocking/element-render-blocking-034.html",
+    "expected": "KnownFail",
+    "reason": "No rendering pipeline: render-blocking semantics (rAF/first-paint gating, rel=expect unblocking) are unobservable without layout/rendering machinery"
+  },
+  {
+    "test": "html/dom/render-blocking/element-render-blocking-035.html",
+    "expected": "KnownFail",
+    "reason": "No rendering pipeline: render-blocking semantics (rAF/first-paint gating, rel=expect unblocking) are unobservable without layout/rendering machinery"
+  },
+  {
+    "test": "html/dom/render-blocking/element-render-blocking-036.html",
+    "expected": "KnownFail",
+    "reason": "No rendering pipeline: render-blocking semantics (rAF/first-paint gating, rel=expect unblocking) are unobservable without layout/rendering machinery"
+  },
+  {
+    "test": "html/dom/render-blocking/element-render-blocking-037.html",
+    "expected": "KnownFail",
+    "reason": "No rendering pipeline: render-blocking semantics (rAF/first-paint gating, rel=expect unblocking) are unobservable without layout/rendering machinery"
+  },
+  {
+    "test": "html/dom/render-blocking/non-render-blocking-scripts.optional.html",
+    "expected": "KnownFail",
+    "reason": "Parser-inserted async script is still not eventually loaded and evaluated (support/test-render-blocking.js is now served)"
+  },
+  {
+    "test": "html/dom/render-blocking/parser-blocking-script.html",
+    "expected": "KnownFail",
+    "reason": "No rendering pipeline: render-blocking semantics (rAF/first-paint gating, rel=expect unblocking) are unobservable without layout/rendering machinery"
+  },
+  {
+    "test": "html/dom/render-blocking/parser-inserted-async-script.html",
+    "expected": "KnownFail",
+    "reason": "No rendering pipeline: render-blocking semantics (rAF/first-paint gating, rel=expect unblocking) are unobservable without layout/rendering machinery"
+  },
+  {
+    "test": "html/dom/render-blocking/parser-inserted-defer-script.html",
+    "expected": "KnownFail",
+    "reason": "No rendering pipeline: render-blocking semantics (rAF/first-paint gating, rel=expect unblocking) are unobservable without layout/rendering machinery"
+  },
+  {
+    "test": "html/dom/render-blocking/parser-inserted-module-script.html",
+    "expected": "KnownFail",
+    "reason": "No rendering pipeline: render-blocking semantics (rAF/first-paint gating, rel=expect unblocking) are unobservable without layout/rendering machinery"
+  },
+  {
+    "test": "html/dom/render-blocking/parser-inserted-style-element.html",
+    "expected": "KnownFail",
+    "reason": "No rendering pipeline: render-blocking semantics (rAF/first-paint gating, rel=expect unblocking) are unobservable without layout/rendering machinery"
+  },
+  {
+    "test": "html/dom/render-blocking/parser-inserted-stylesheet-link.html",
+    "expected": "KnownFail",
+    "reason": "No rendering pipeline: render-blocking semantics (rAF/first-paint gating, rel=expect unblocking) are unobservable without layout/rendering machinery"
+  },
+  {
+    "test": "html/dom/render-blocking/remove-attr-script-keeps-blocking.html",
+    "expected": "KnownFail",
+    "reason": "Render-blocking semantics gap: rendering is not blocked before render-blocking resources are loaded (support/test-render-blocking.js is now served)"
+  },
+  {
+    "test": "html/dom/render-blocking/remove-attr-style-keeps-blocking.html",
+    "expected": "KnownFail",
+    "reason": "Render-blocking semantics gap: rendering is not blocked before render-blocking resources are loaded (support/test-render-blocking.js is now served)"
+  },
+  {
+    "test": "html/dom/render-blocking/remove-attr-stylesheet-link-keeps-blocking.html",
+    "expected": "KnownFail",
+    "reason": "Render-blocking semantics gap: rendering is not blocked before render-blocking resources are loaded (support/test-render-blocking.js is now served)"
+  },
+  {
+    "test": "html/dom/render-blocking/remove-attr-unblocks-rendering.optional.html",
+    "expected": "KnownFail",
+    "reason": "Render-blocking on a script-inserted stylesheet link is still not cancellable after attribute removal (support/test-render-blocking.js is now served)"
+  },
+  {
+    "test": "html/dom/render-blocking/remove-pending-async-render-blocking-script.html",
+    "expected": "KnownFail",
+    "reason": "No rendering pipeline: render-blocking semantics (rAF/first-paint gating, rel=expect unblocking) are unobservable without layout/rendering machinery"
+  },
+  {
+    "test": "html/dom/render-blocking/script-inserted-module-script.html",
+    "expected": "KnownFail",
+    "reason": "No rendering pipeline: render-blocking semantics (rAF/first-paint gating, rel=expect unblocking) are unobservable without layout/rendering machinery"
+  },
+  {
+    "test": "html/dom/render-blocking/script-inserted-script.html",
+    "expected": "KnownFail",
+    "reason": "No rendering pipeline: render-blocking semantics (rAF/first-paint gating, rel=expect unblocking) are unobservable without layout/rendering machinery"
+  },
+  {
+    "test": "html/dom/render-blocking/script-inserted-style-element.html",
+    "expected": "KnownFail",
+    "reason": "No rendering pipeline: render-blocking semantics (rAF/first-paint gating, rel=expect unblocking) are unobservable without layout/rendering machinery"
+  },
+  {
+    "test": "html/dom/render-blocking/script-inserted-stylesheet-link.html",
+    "expected": "KnownFail",
+    "reason": "No rendering pipeline: render-blocking semantics (rAF/first-paint gating, rel=expect unblocking) are unobservable without layout/rendering machinery"
+  },
+  {
+    "test": "html/dom/self-origin.sub.html",
+    "expected": "KnownFail",
+    "reason": "Cross-origin iframe messaging, document.domain, Blob/URL.createObjectURL not implemented"
+  },
+  {
+    "test": "html/dom/usvstring-reflection.https.html",
+    "expected": "KnownFail",
+    "reason": "USVString sanitization across URL-bearing APIs (location.hash, window.open, EventSource, ping) not implemented"
+  },
+  {
+    "test": "html/syntax/parsing/DOMContentLoaded-defer-task-order.tentative.html",
+    "expected": "KnownFail",
+    "reason": "Defer-script task ordering relative to DOMContentLoaded not implemented"
+  },
+  {
+    "test": "html/syntax/parsing/adoption-agency-reparenting-pagehide.tentative.html",
+    "expected": "KnownFail",
+    "reason": "Synchronous pagehide during the adoption agency algorithm not implemented"
+  },
+  {
+    "test": "html/syntax/parsing/foster-parenting-moved-table.window.js",
+    "expected": "KnownFail",
+    "reason": "Foster parenting with a script-moved insertion target: parser/JS interleaving not implemented"
+  },
+  {
+    "test": "url/idlharness.any.js",
+    "expected": "KnownFail",
+    "reason": "WebIDL length semantics gap: URL interface object length is 2, expected 1 (idlharness.js is now served)"
+  }
+]

@@ -1,0 +1,251 @@
+//! KYVELIX-W356A — the dom prelude's trusted-input hooks must survive every
+//! JSC install path.
+//!
+//! Regression (W355A measurement, dom wheel/mouse family): the WPT runner
+//! defaults to the JSC backend (W328A). JSC cannot deserialize the embedded
+//! QuickJS dom-prelude bytecode (`eval_bytecode` fails closed), so every
+//! world installs the prelude through the eager compile/eval fallback. That
+//! fallback used to lose the prelude's trusted-input machinery:
+//! `__kyvelix_hit_test` and `__kyTrustedDispatch` (prelude.js ~51180–51225,
+//! exposed on the Window prototype layer) plus the passive-listener
+//! cancelable downgrade. Symptom: the testdriver shim fell back to untrusted
+//! `dispatchEvent` and to `document.body` wheel targeting.
+//!
+//! Root cause: JavaScriptCore refuses to re-parent the global object
+//! (`Object.setPrototypeOf(globalThis, …)` throws — KYVELIX-W296A), so the
+//! Window prototype layer never forms and the two hooks land as OWN
+//! `__ky*` props on globalThis. THREE sweeps then delete own `__ky*` props:
+//! the prelude's own W82B final sweep (`__kyFinalSweep`, strict mode) and
+//! the Rust-side `KY_SWEEP_JS` (cdp dispatch.rs, sloppy mode, run after the
+//! dom prelude install and again after the host-fn batch). On QuickJS the
+//! prototype swap succeeds, the hooks live on the prototype layer, and no
+//! sweep ever sees them.
+//!
+//! Fix (prelude.js): the hooks are exempted from `__kyFinalSweep` and are
+//! defined **non-configurable** when they must be own props — a sloppy-mode
+//! `delete` is a no-op on a non-configurable property, so `KY_SWEEP_JS`
+//! cannot take them back off. On the prototype layer they stay
+//! configurable (QuickJS behavior unchanged).
+//!
+//! These tests pin the fix: the hooks are functions after both the eager
+//! (compile/eval fallback) and the lazy (Tier-2 carrier) install paths,
+//! and after a verbatim `KY_SWEEP_JS` run.
+
+/// The real cdp dom prelude — the exact source the engine installs.
+const DOM_PRELUDE: &str = include_str!("../../cdp/src/prelude.js");
+
+// -------------------------------------------------------------------
+// Split shape (every build — no JSC needed)
+// -------------------------------------------------------------------
+
+/// The real dom prelude is a lazy shape: the W346A Tier-2 carrier is ONE
+/// `globalThis.Event = (function () { … })()` assignment whose helper body
+/// (Tier-1 hot core + the split-name Tier-2 once-getter loop) references
+/// none of the globals it defers. If a future edit re-introduces a body
+/// reference, the JSC lazy path rejects the prelude and every world pays
+/// the eager install — this test names the regression.
+#[test]
+fn w356a_real_prelude_is_a_lazy_shape() {
+    let scan = jsrt::lazy_prelude_scan(DOM_PRELUDE);
+    assert!(
+        !scan.assignments.is_empty(),
+        "the dom prelude must expose at least one lazy assignment (the Tier-2 carrier)"
+    );
+    assert!(
+        scan.reject_reason.is_none(),
+        "the helper body must not reference the globals it defers: {:?}",
+        scan.reject_reason
+    );
+    assert!(
+        jsrt::lazy_prelude_eligible(DOM_PRELUDE),
+        "the dom prelude must stay lazy-eligible"
+    );
+}
+
+// -------------------------------------------------------------------
+// JSC install paths: the trusted-input hooks survive
+// -------------------------------------------------------------------
+
+/// QuickJS reference point: the same eager install on the backend whose
+/// bytecode path the shipped blob targets. The hooks live on the Window
+/// prototype layer there (the prototype swap succeeds), so the global
+/// object keeps NO `__ky*` own prop at all.
+#[test]
+fn w356a_quickjs_eager_install_reference() {
+    use jsrt::engine::{JsEngine, RuntimeOptions};
+    let mut ctx = jsrt::backends::quickjs::QuickJsEngine
+        .new_runtime(RuntimeOptions::default())
+        .expect("quickjs runtime")
+        .new_context()
+        .expect("quickjs context");
+    ctx.eval_and_run_jobs(
+        "(function () { \
+         const noop = function () {}; \
+         globalThis.setTimeout = noop; globalThis.clearTimeout = noop; \
+         globalThis.setInterval = noop; globalThis.clearInterval = noop; \
+         globalThis.requestAnimationFrame = noop; globalThis.cancelAnimationFrame = noop; \
+         })();",
+        "w356a-timers.js",
+    )
+    .expect("timer stubs");
+    ctx.eval_and_run_jobs(DOM_PRELUDE, "dom-prelude.js")
+        .expect("the eager dom-prelude install must succeed");
+    let leftovers = {
+        // `__kyScriptMark` (W309A) and `__kyParsePerfSpan` (W406A) are
+        // non-deletable strict-mode top-level function declarations in the
+        // prelude (present on both backends); the W82B final sweep cannot
+        // delete them. Exempted here so this hook-survival test tracks the
+        // trusted hooks, not prelude-internal bindings (the W406A own-prop
+        // leak is reported against cdp/prelude.js — out of jsrt scope).
+        let code = "JSON.stringify(Object.getOwnPropertyNames(globalThis).filter(function (n) { return n.indexOf('__ky') === 0 && n !== '__kyScriptMark' && n !== '__kyParsePerfSpan'; }).join(','))";
+        let value = ctx.eval_and_run_jobs(code, "w356a-probe.js").expect("probe");
+        value.to_json().as_str().unwrap_or_default().to_string()
+    };
+    assert_eq!(
+        leftovers, "\"\"",
+        "QuickJS forms the Window prototype layer, so the sweep leaves no __ky* own prop"
+    );
+    let hit = {
+        let code = "JSON.stringify(String(typeof globalThis.__kyvelix_hit_test))";
+        let value = ctx.eval_and_run_jobs(code, "w356a-probe.js").expect("probe");
+        value.to_json().as_str().unwrap_or_default().to_string()
+    };
+    assert_eq!(hit, "\"function\"", "the hit-test hook resolves through the prototype chain");
+}
+
+#[cfg(feature = "backend-jsc")]
+mod jsc_paths {
+    use jsrt::backends::jsc::{JscContext, JscEngine, JscRuntime};
+    use jsrt::engine::{JsContextHandle, JsEngine};
+
+    /// A concrete JSC world with the Web API registry installed (the CDP
+    /// call order).
+    fn mk() -> JscContext {
+        let engine = JscEngine::new().expect("JscEngine::new");
+        let mut ctx = JscRuntime::new()
+            .new_context_concrete()
+            .expect("new_context_concrete");
+        engine.create_web_api_registry().register_all(&mut ctx);
+        // The dispatcher installs the console prelude first; it owns the
+        // timer surface the dom prelude's top level schedules against.
+        // This bare world only needs the timers to EXIST (the deferred
+        // patches they queue never run here).
+        ctx.eval_and_run_jobs(
+            "(function () { \
+             const noop = function () {}; \
+             globalThis.setTimeout = noop; globalThis.clearTimeout = noop; \
+             globalThis.setInterval = noop; globalThis.clearInterval = noop; \
+             globalThis.requestAnimationFrame = noop; globalThis.cancelAnimationFrame = noop; \
+             })();",
+            "w356a-timers.js",
+        )
+        .expect("timer stubs");
+        ctx
+    }
+
+    fn probe(ctx: &mut dyn JsContextHandle, expr: &str) -> String {
+        let code = format!("JSON.stringify(String({expr}))");
+        let value = ctx
+            .eval_and_run_jobs(&code, "w356a-probe.js")
+            .unwrap_or_else(|e| panic!("eval failed for `{expr}`: {e}"));
+        match value.to_json().as_str() {
+            Some(s) => s.to_string(),
+            None => panic!("no JSON string for `{expr}`"),
+        }
+    }
+
+    /// The eager path — what the JSC world actually installs in the shipped
+    /// binary (cdp's `backend-jsc` feature is off, so the lazy block is
+    /// compiled out and `install_dom_prelude` falls back to a direct eval
+    /// after the bytecode attempt fails closed).
+    #[test]
+    fn w356a_eager_install_keeps_trusted_input_hooks() {
+        let mut ctx = mk();
+        ctx.eval_and_run_jobs(super::DOM_PRELUDE, "dom-prelude.js")
+            .expect("the eager dom-prelude install must succeed");
+        assert_eq!(
+            probe(&mut ctx, "typeof globalThis.__kyvelix_hit_test"),
+            "\"function\"",
+            "the wheel hit-test hook must survive the W82B sweep on JSC"
+        );
+        assert_eq!(
+            probe(&mut ctx, "typeof globalThis.__kyTrustedDispatch"),
+            "\"function\"",
+            "the trusted-dispatch hook must survive the W82B sweep on JSC"
+        );
+    }
+
+    /// The lazy path — the Tier-2 carrier defers every dom global behind
+    /// once-getters; the hooks install when the carrier first fires (the
+    /// page's first `document` read) and must survive the carrier's own
+    /// final sweep.
+    #[test]
+    fn w356a_lazy_install_keeps_trusted_input_hooks() {
+        let mut ctx = mk();
+        let (eager_src, _assignments) = jsrt::split_lazy_assignments(super::DOM_PRELUDE);
+        ctx.eval_and_run_jobs(&eager_src, "dom-prelude-eager")
+            .expect("the eager tier must evaluate");
+        let installed = ctx
+            .install_lazy_globals_from_source(super::DOM_PRELUDE)
+            .expect("the dom prelude must stay lazy-eligible");
+        assert!(installed > 0, "the Tier-2 carrier is one lazy global");
+        // Force the carrier the way a page does: read a Tier-2 global.
+        assert_eq!(probe(&mut ctx, "typeof globalThis.document"), "\"object\"");
+        assert_eq!(
+            probe(&mut ctx, "typeof globalThis.__kyvelix_hit_test"),
+            "\"function\"",
+            "the wheel hit-test hook must survive the carrier's final sweep on JSC"
+        );
+        assert_eq!(
+            probe(&mut ctx, "typeof globalThis.__kyTrustedDispatch"),
+            "\"function\"",
+            "the trusted-dispatch hook must survive the carrier's final sweep on JSC"
+        );
+    }
+
+    /// The Rust-side `KY_SWEEP_JS` (cdp dispatch.rs) runs after the dom
+    /// prelude install (and again after the host-fn batch); it deletes every
+    /// own `__ky*` prop off globalThis. The hooks must survive it too —
+    /// this is the exact production order on a JSC world.
+    #[test]
+    fn w356a_hooks_survive_the_rust_side_ky_sweep() {
+        // Verbatim copy of dispatch.rs's KY_SWEEP_JS.
+        const KY_SWEEP_JS: &str = "(function(){var s=Symbol.for('kyvelix.internal');var g=globalThis[s]||(globalThis[s]=Object.create(null));var ns=Object.getOwnPropertyNames(globalThis);for(var i=0;i<ns.length;i++){var n=ns[i];if(n.indexOf('__ky')===0){g[n]=globalThis[n];delete globalThis[n];}}})()";
+        let mut ctx = mk();
+        ctx.eval_and_run_jobs(super::DOM_PRELUDE, "dom-prelude.js")
+            .expect("the eager dom-prelude install must succeed");
+        ctx.eval_and_run_jobs(KY_SWEEP_JS, "ky-sweep")
+            .expect("the rust-side sweep must run");
+        assert_eq!(
+            probe(&mut ctx, "typeof globalThis.__kyvelix_hit_test"),
+            "\"function\"",
+            "the hit-test hook must survive the rust-side ky-sweep on JSC"
+        );
+        assert_eq!(
+            probe(&mut ctx, "typeof globalThis.__kyTrustedDispatch"),
+            "\"function\"",
+            "the trusted-dispatch hook must survive the rust-side ky-sweep on JSC"
+        );
+    }
+
+    /// The W82B anti-detection invariant still holds for everything else:
+    /// no OTHER `__ky*` prop may sit on the global object after the install.
+    /// The two trusted-input hooks are the documented exception on an engine
+    /// that cannot form the Window prototype layer (JSC); `__kyScriptMark`
+    /// (W309A) and `__kyParsePerfSpan` (W406A) are non-deletable strict-mode
+    /// top-level function declarations in the prelude (present on QuickJS
+    /// too; the W406A leak is reported against cdp/prelude.js).
+    #[test]
+    fn w356a_sweep_still_cleans_every_other_ky_prop() {
+        let mut ctx = mk();
+        ctx.eval_and_run_jobs(super::DOM_PRELUDE, "dom-prelude.js")
+            .expect("the eager dom-prelude install must succeed");
+        let leftovers = probe(
+            &mut ctx,
+            "Object.getOwnPropertyNames(globalThis).filter(function (n) { return n.indexOf('__ky') === 0 \
+             && n !== '__kyvelix_hit_test' && n !== '__kyTrustedDispatch' && n !== '__kyScriptMark' \
+             && n !== '__kyParsePerfSpan'; }).join(',')",
+        );
+        assert_eq!(leftovers, "\"\"", "no stray __ky* own props: {leftovers}");
+    }
+}

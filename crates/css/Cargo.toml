@@ -1,0 +1,15 @@
+[package]
+name = "css"
+version = "0.1.0"
+edition = "2021"
+description = "CSS parser, cascade, and computed style engine"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/kyvelix/kyvelix"
+
+[dependencies]
+kyvelix-core = { package = "core", path = "../core" }
+dom = { path = "../dom" }
+thiserror = { workspace = true }
+smallvec = { workspace = true }
+parking_lot = { workspace = true }
+phf = "0.13"

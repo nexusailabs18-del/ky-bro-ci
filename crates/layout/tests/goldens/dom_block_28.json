@@ -1,0 +1,21 @@
+{
+  "kind": "dom",
+  "name": "dom_block_28",
+  "viewport": 800.0,
+  "html": "<div id='a' style='height:10px'></div><div id='b' style='height:20px'></div>",
+  "css": "",
+  "expected": {
+    "a": {
+      "x": 0.0,
+      "y": 0.0,
+      "w": 800.0,
+      "h": 10.0
+    },
+    "b": {
+      "x": 0.0,
+      "y": 10.0,
+      "w": 800.0,
+      "h": 20.0
+    }
+  }
+}

@@ -1,0 +1,96 @@
+{
+  "case": "wire-order",
+  "chromeVersion": "Chrome/131.0.6778.33/@99e6d712212c16b4aaf9747203cd21f893692475",
+  "userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.6778.33 Safari/537.36",
+  "capturedAt": "2026-11-27T13:05:00.000Z",
+  "notes": "Chrome 131's WIRE request-header order (as observed by the fixture server), captured separately from the CDP report order because the two differ. Source: server.js --dump-headers on a stock Chrome-for-Testing 131 --headless=new driven by a raw CDP Page.navigate (no playwright). Node lowercases header names in its dump, so the names below are re-cased to Chrome's own wire casing (taken from the CDP report, which preserves wire casing); the POSITIONS are the raw wire order. The persona subset is what net::cdp_types::PersonaHeaders owns; the remaining headers (Host, Connection, accept, sec-fetch-*, accept-encoding, cache-control, content-length) are the cdp crate's wire-builder surface and are recorded here as the reference.",
+  "requests": [
+    {
+      "kind": "document-navigation",
+      "method": "GET",
+      "path": "/w119a/simple.html",
+      "headers": [
+        "Host",
+        "Connection",
+        "sec-ch-ua",
+        "sec-ch-ua-mobile",
+        "sec-ch-ua-platform",
+        "Accept-Language",
+        "Upgrade-Insecure-Requests",
+        "User-Agent",
+        "Accept",
+        "sec-fetch-site",
+        "sec-fetch-mode",
+        "sec-fetch-user",
+        "sec-fetch-dest",
+        "Accept-Encoding"
+      ]
+    },
+    {
+      "kind": "redirect-followup",
+      "method": "GET",
+      "path": "/w119a/redirect-mid.html",
+      "headers": [
+        "Host",
+        "Connection",
+        "Accept-Language",
+        "Upgrade-Insecure-Requests",
+        "User-Agent",
+        "Accept",
+        "sec-fetch-site",
+        "sec-fetch-mode",
+        "sec-fetch-user",
+        "sec-fetch-dest",
+        "sec-ch-ua",
+        "sec-ch-ua-mobile",
+        "sec-ch-ua-platform",
+        "Accept-Encoding"
+      ]
+    },
+    {
+      "kind": "subresource",
+      "method": "GET",
+      "path": "/w119a/style.css",
+      "headers": [
+        "Host",
+        "Connection",
+        "sec-ch-ua-platform",
+        "Accept-Language",
+        "sec-ch-ua",
+        "User-Agent",
+        "sec-ch-ua-mobile",
+        "Accept",
+        "sec-fetch-site",
+        "sec-fetch-mode",
+        "sec-fetch-dest",
+        "Referer",
+        "Accept-Encoding"
+      ]
+    },
+    {
+      "kind": "form-post",
+      "method": "POST",
+      "path": "/w119a/echo",
+      "headers": [
+        "Host",
+        "Connection",
+        "Content-Length",
+        "Cache-Control",
+        "sec-ch-ua",
+        "sec-ch-ua-mobile",
+        "sec-ch-ua-platform",
+        "Accept-Language",
+        "Origin",
+        "Content-Type",
+        "Upgrade-Insecure-Requests",
+        "User-Agent",
+        "Accept",
+        "sec-fetch-site",
+        "sec-fetch-mode",
+        "sec-fetch-dest",
+        "Referer",
+        "Accept-Encoding"
+      ]
+    }
+  ]
+}

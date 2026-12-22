@@ -1,0 +1,3504 @@
+{
+  "meta": {
+    "engine": "chrome",
+    "browserVersion": "Chrome/131.0.6778.33/@99e6d712212c16b4aaf9747203cd21f893692475",
+    "userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/131.0.0.0 Safari/537.36",
+    "capturedAt": "2026-10-30T05:26:14.232Z",
+    "fixtureBase": "http://127.0.0.1:9500",
+    "matrix": [
+      "simple",
+      "subresources",
+      "redirect-chain",
+      "xhr",
+      "fetch",
+      "iframe",
+      "data-url",
+      "post-form",
+      "missing-404"
+    ],
+    "normalization": {
+      "timestamp": "tMs = ms since first event of the case (0.1ms resolution)",
+      "wallTime": "wallTimeOffsetMs = ms since first wallTime of the case",
+      "requestId": "requestIdShape (digits->N) + requestIdIndex (ordinal)",
+      "loaderId": "loaderIdShape + loaderIdIndex",
+      "frameId": "frameIdShape + frameIdIndex",
+      "headers": "sorted key list + FNV-1a value hash",
+      "remotePort": "literal \"PORT\"",
+      "timing": "key list only (values are ms-since-requestTime, volatile)"
+    }
+  },
+  "cases": {
+    "simple": {
+      "url": "http://127.0.0.1:9500/chrome-ref/simple.html",
+      "kind": "goto",
+      "targetId": "AFB374C92F40B61C05867CA9CA4EBA8C",
+      "sessionId": "16274B45A7E48FFBA5CB69C77759C67B",
+      "events": [
+        {
+          "method": "Network.requestWillBeSent",
+          "params": {
+            "requestIdShape": "ECNBDNCNCCENFNCDNFFNCF",
+            "requestIdIndex": 0,
+            "loaderIdShape": "ECNBDNCNCCENFNCDNFFNCF",
+            "loaderIdIndex": 0,
+            "documentURL": "http://127.0.0.1:9500/chrome-ref/simple.html",
+            "request": {
+              "url": "http://127.0.0.1:9500/chrome-ref/simple.html",
+              "method": "GET",
+              "headers": {
+                "keys": [
+                  "Accept-Language",
+                  "Upgrade-Insecure-Requests",
+                  "User-Agent",
+                  "sec-ch-ua",
+                  "sec-ch-ua-mobile",
+                  "sec-ch-ua-platform"
+                ],
+                "valueHash": "add5e033"
+              },
+              "mixedContentType": "none",
+              "initialPriority": "VeryHigh",
+              "referrerPolicy": "strict-origin-when-cross-origin",
+              "isSameSite": true
+            },
+            "tMs": 0,
+            "wallTimeOffsetMs": 0,
+            "initiator": {
+              "type": "other"
+            },
+            "redirectHasExtraInfo": false,
+            "type": "Document",
+            "frameIdShape": "AFBNCNFNBNCNCANCANEBANC",
+            "frameIdIndex": 0,
+            "hasUserGesture": false
+          }
+        },
+        {
+          "method": "Network.requestWillBeSentExtraInfo",
+          "params": {
+            "requestIdShape": "ECNBDNCNCCENFNCDNFFNCF",
+            "requestIdIndex": 0,
+            "associatedCookies": [],
+            "headers": {
+              "keys": [
+                "Accept",
+                "Accept-Encoding",
+                "Accept-Language",
+                "Connection",
+                "Host",
+                "Sec-Fetch-Dest",
+                "Sec-Fetch-Mode",
+                "Sec-Fetch-Site",
+                "Sec-Fetch-User",
+                "Upgrade-Insecure-Requests",
+                "User-Agent",
+                "sec-ch-ua",
+                "sec-ch-ua-mobile",
+                "sec-ch-ua-platform"
+              ],
+              "valueHash": "11aed42d"
+            },
+            "connectTiming": {
+              "requestTime": 1041070.942893
+            },
+            "siteHasCookieInOtherPartition": false
+          }
+        },
+        {
+          "method": "Network.responseReceivedExtraInfo",
+          "params": {
+            "requestIdShape": "ECNBDNCNCCENFNCDNFFNCF",
+            "requestIdIndex": 0,
+            "blockedCookies": [],
+            "headers": {
+              "keys": [
+                "Connection",
+                "Content-Type",
+                "Date",
+                "Keep-Alive",
+                "Transfer-Encoding"
+              ],
+              "valueHash": "048da57e"
+            },
+            "resourceIPAddressSpace": "Local",
+            "statusCode": 200,
+            "headersText": "11aba164",
+            "cookiePartitionKey": {
+              "topLevelSite": "http://127.0.0.1",
+              "hasCrossSiteAncestor": false
+            },
+            "cookiePartitionKeyOpaque": false,
+            "exemptedCookies": []
+          }
+        },
+        {
+          "method": "Network.responseReceived",
+          "params": {
+            "requestIdShape": "ECNBDNCNCCENFNCDNFFNCF",
+            "requestIdIndex": 0,
+            "loaderIdShape": "ECNBDNCNCCENFNCDNFFNCF",
+            "loaderIdIndex": 0,
+            "tMs": 3,
+            "type": "Document",
+            "response": {
+              "url": "http://127.0.0.1:9500/chrome-ref/simple.html",
+              "status": 200,
+              "statusText": "OK",
+              "headers": {
+                "keys": [
+                  "Connection",
+                  "Content-Type",
+                  "Date",
+                  "Keep-Alive",
+                  "Transfer-Encoding"
+                ],
+                "valueHash": "048da57e"
+              },
+              "mimeType": "text/html",
+              "charset": "utf-8",
+              "connectionReused": true,
+              "connectionId": "CONNID",
+              "remoteIPAddress": "IP",
+              "remotePort": "PORT",
+              "fromDiskCache": false,
+              "fromServiceWorker": false,
+              "fromPrefetchCache": false,
+              "encodedDataLength": 171,
+              "timing": [
+                "connectEnd",
+                "connectStart",
+                "dnsEnd",
+                "dnsStart",
+                "proxyEnd",
+                "proxyStart",
+                "pushEnd",
+                "pushStart",
+                "receiveHeadersEnd",
+                "receiveHeadersStart",
+                "requestTime",
+                "sendEnd",
+                "sendStart",
+                "sslEnd",
+                "sslStart",
+                "workerFetchStart",
+                "workerReady",
+                "workerRespondWithSettled",
+                "workerStart"
+              ],
+              "responseTime": "TIME",
+              "protocol": "http/1.1",
+              "alternateProtocolUsage": "unspecifiedReason",
+              "securityState": "secure"
+            },
+            "hasExtraInfo": true,
+            "frameIdShape": "AFBNCNFNBNCNCANCANEBANC",
+            "frameIdIndex": 0
+          }
+        },
+        {
+          "method": "Network.dataReceived",
+          "params": {
+            "requestIdShape": "ECNBDNCNCCENFNCDNFFNCF",
+            "requestIdIndex": 0,
+            "tMs": 6.8,
+            "dataLength": 168,
+            "encodedDataLength": 0
+          }
+        },
+        {
+          "method": "Network.loadingFinished",
+          "params": {
+            "requestIdShape": "ECNBDNCNCCENFNCDNFFNCF",
+            "requestIdIndex": 0,
+            "tMs": 2.6,
+            "encodedDataLength": 350
+          }
+        },
+        {
+          "method": "Network.requestWillBeSent",
+          "params": {
+            "requestIdShape": "N.N",
+            "requestIdIndex": 1,
+            "loaderIdShape": "ECNBDNCNCCENFNCDNFFNCF",
+            "loaderIdIndex": 0,
+            "documentURL": "http://127.0.0.1:9500/chrome-ref/simple.html",
+            "request": {
+              "url": "http://127.0.0.1:9500/favicon.ico",
+              "method": "GET",
+              "headers": {
+                "keys": [
+                  "Accept-Language",
+                  "Referer",
+                  "User-Agent",
+                  "sec-ch-ua",
+                  "sec-ch-ua-mobile",
+                  "sec-ch-ua-platform"
+                ],
+                "valueHash": "a03118ad"
+              },
+              "mixedContentType": "none",
+              "initialPriority": "High",
+              "referrerPolicy": "strict-origin-when-cross-origin",
+              "isSameSite": true
+            },
+            "tMs": 16.2,
+            "wallTimeOffsetMs": 16,
+            "initiator": {
+              "type": "other"
+            },
+            "redirectHasExtraInfo": false,
+            "type": "Other",
+            "frameIdShape": "AFBNCNFNBNCNCANCANEBANC",
+            "frameIdIndex": 0,
+            "hasUserGesture": false
+          }
+        },
+        {
+          "method": "Network.requestWillBeSentExtraInfo",
+          "params": {
+            "requestIdShape": "N.N",
+            "requestIdIndex": 1,
+            "associatedCookies": [],
+            "headers": {
+              "keys": [
+                "Accept",
+                "Accept-Encoding",
+                "Accept-Language",
+                "Connection",
+                "Host",
+                "Referer",
+                "Sec-Fetch-Dest",
+                "Sec-Fetch-Mode",
+                "Sec-Fetch-Site",
+                "User-Agent",
+                "sec-ch-ua",
+                "sec-ch-ua-mobile",
+                "sec-ch-ua-platform"
+              ],
+              "valueHash": "3e192289"
+            },
+            "connectTiming": {
+              "requestTime": 1041070.95888
+            },
+            "clientSecurityState": {
+              "initiatorIsSecureContext": true,
+              "initiatorIPAddressSpace": "Local",
+              "privateNetworkRequestPolicy": "PreflightWarn"
+            },
+            "siteHasCookieInOtherPartition": false
+          }
+        },
+        {
+          "method": "Network.responseReceivedExtraInfo",
+          "params": {
+            "requestIdShape": "N.N",
+            "requestIdIndex": 1,
+            "blockedCookies": [],
+            "headers": {
+              "keys": [
+                "Connection",
+                "Content-Type",
+                "Date",
+                "Keep-Alive",
+                "Transfer-Encoding"
+              ],
+              "valueHash": "048da57e"
+            },
+            "resourceIPAddressSpace": "Local",
+            "statusCode": 404,
+            "headersText": "b6a9e28d",
+            "cookiePartitionKey": {
+              "topLevelSite": "http://127.0.0.1",
+              "hasCrossSiteAncestor": false
+            },
+            "cookiePartitionKeyOpaque": false,
+            "exemptedCookies": []
+          }
+        },
+        {
+          "method": "Network.responseReceived",
+          "params": {
+            "requestIdShape": "N.N",
+            "requestIdIndex": 1,
+            "loaderIdShape": "ECNBDNCNCCENFNCDNFFNCF",
+            "loaderIdIndex": 0,
+            "tMs": 18.4,
+            "type": "Other",
+            "response": {
+              "url": "http://127.0.0.1:9500/favicon.ico",
+              "status": 404,
+              "statusText": "Not Found",
+              "headers": {
+                "keys": [
+                  "Connection",
+                  "Content-Type",
+                  "Date",
+                  "Keep-Alive",
+                  "Transfer-Encoding"
+                ],
+                "valueHash": "048da57e"
+              },
+              "mimeType": "text/html",
+              "charset": "utf-8",
+              "connectionReused": true,
+              "connectionId": "CONNID",
+              "remoteIPAddress": "IP",
+              "remotePort": "PORT",
+              "fromDiskCache": false,
+              "fromServiceWorker": false,
+              "fromPrefetchCache": false,
+              "encodedDataLength": 178,
+              "timing": [
+                "connectEnd",
+                "connectStart",
+                "dnsEnd",
+                "dnsStart",
+                "proxyEnd",
+                "proxyStart",
+                "pushEnd",
+                "pushStart",
+                "receiveHeadersEnd",
+                "receiveHeadersStart",
+                "requestTime",
+                "sendEnd",
+                "sendStart",
+                "sslEnd",
+                "sslStart",
+                "workerFetchStart",
+                "workerReady",
+                "workerRespondWithSettled",
+                "workerStart"
+              ],
+              "responseTime": "TIME",
+              "protocol": "http/1.1",
+              "alternateProtocolUsage": "unspecifiedReason",
+              "securityState": "secure"
+            },
+            "hasExtraInfo": true,
+            "frameIdShape": "AFBNCNFNBNCNCANCANEBANC",
+            "frameIdIndex": 0
+          }
+        },
+        {
+          "method": "Network.dataReceived",
+          "params": {
+            "requestIdShape": "N.N",
+            "requestIdIndex": 1,
+            "tMs": 18.5,
+            "dataLength": 116,
+            "encodedDataLength": 0
+          }
+        },
+        {
+          "method": "Network.dataReceived",
+          "params": {
+            "requestIdShape": "N.N",
+            "requestIdIndex": 1,
+            "tMs": 18.9,
+            "dataLength": 0,
+            "encodedDataLength": 127
+          }
+        },
+        {
+          "method": "Network.loadingFinished",
+          "params": {
+            "requestIdShape": "N.N",
+            "requestIdIndex": 1,
+            "tMs": 18.3,
+            "encodedDataLength": 305
+          }
+        }
+      ]
+    },
+    "subresources": {
+      "url": "http://127.0.0.1:9500/chrome-ref/subresources.html",
+      "kind": "goto",
+      "targetId": "ACDA1CCC16512E848A18FF1BA811803F",
+      "sessionId": "812329FAAEBEB779549126357DE0ECA2",
+      "events": [
+        {
+          "method": "Network.requestWillBeSent",
+          "params": {
+            "requestIdShape": "NDNANECENDNBAFNDABNFFBNDNEN",
+            "requestIdIndex": 0,
+            "loaderIdShape": "NDNANECENDNBAFNDABNFFBNDNEN",
+            "loaderIdIndex": 0,
+            "documentURL": "http://127.0.0.1:9500/chrome-ref/subresources.html",
+            "request": {
+              "url": "http://127.0.0.1:9500/chrome-ref/subresources.html",
+              "method": "GET",
+              "headers": {
+                "keys": [
+                  "Accept-Language",
+                  "Upgrade-Insecure-Requests",
+                  "User-Agent",
+                  "sec-ch-ua",
+                  "sec-ch-ua-mobile",
+                  "sec-ch-ua-platform"
+                ],
+                "valueHash": "add5e033"
+              },
+              "mixedContentType": "none",
+              "initialPriority": "VeryHigh",
+              "referrerPolicy": "strict-origin-when-cross-origin",
+              "isSameSite": true
+            },
+            "tMs": 0,
+            "wallTimeOffsetMs": 0,
+            "initiator": {
+              "type": "other"
+            },
+            "redirectHasExtraInfo": false,
+            "type": "Document",
+            "frameIdShape": "ACDANCCCNENANFFNBANF",
+            "frameIdIndex": 0,
+            "hasUserGesture": false
+          }
+        },
+        {
+          "method": "Network.requestWillBeSentExtraInfo",
+          "params": {
+            "requestIdShape": "NDNANECENDNBAFNDABNFFBNDNEN",
+            "requestIdIndex": 0,
+            "associatedCookies": [],
+            "headers": {
+              "keys": [
+                "Accept",
+                "Accept-Encoding",
+                "Accept-Language",
+                "Connection",
+                "Host",
+                "Sec-Fetch-Dest",
+                "Sec-Fetch-Mode",
+                "Sec-Fetch-Site",
+                "Sec-Fetch-User",
+                "Upgrade-Insecure-Requests",
+                "User-Agent",
+                "sec-ch-ua",
+                "sec-ch-ua-mobile",
+                "sec-ch-ua-platform"
+              ],
+              "valueHash": "11aed42d"
+            },
+            "connectTiming": {
+              "requestTime": 1041073.470738
+            },
+            "siteHasCookieInOtherPartition": false
+          }
+        },
+        {
+          "method": "Network.responseReceivedExtraInfo",
+          "params": {
+            "requestIdShape": "NDNANECENDNBAFNDABNFFBNDNEN",
+            "requestIdIndex": 0,
+            "blockedCookies": [],
+            "headers": {
+              "keys": [
+                "Connection",
+                "Content-Type",
+                "Date",
+                "Keep-Alive",
+                "Transfer-Encoding"
+              ],
+              "valueHash": "8ce7de37"
+            },
+            "resourceIPAddressSpace": "Local",
+            "statusCode": 200,
+            "headersText": "37664c19",
+            "cookiePartitionKey": {
+              "topLevelSite": "http://127.0.0.1",
+              "hasCrossSiteAncestor": false
+            },
+            "cookiePartitionKeyOpaque": false,
+            "exemptedCookies": []
+          }
+        },
+        {
+          "method": "Network.responseReceived",
+          "params": {
+            "requestIdShape": "NDNANECENDNBAFNDABNFFBNDNEN",
+            "requestIdIndex": 0,
+            "loaderIdShape": "NDNANECENDNBAFNDABNFFBNDNEN",
+            "loaderIdIndex": 0,
+            "tMs": 1.9,
+            "type": "Document",
+            "response": {
+              "url": "http://127.0.0.1:9500/chrome-ref/subresources.html",
+              "status": 200,
+              "statusText": "OK",
+              "headers": {
+                "keys": [
+                  "Connection",
+                  "Content-Type",
+                  "Date",
+                  "Keep-Alive",
+                  "Transfer-Encoding"
+                ],
+                "valueHash": "8ce7de37"
+              },
+              "mimeType": "text/html",
+              "charset": "utf-8",
+              "connectionReused": true,
+              "connectionId": "CONNID",
+              "remoteIPAddress": "IP",
+              "remotePort": "PORT",
+              "fromDiskCache": false,
+              "fromServiceWorker": false,
+              "fromPrefetchCache": false,
+              "encodedDataLength": 171,
+              "timing": [
+                "connectEnd",
+                "connectStart",
+                "dnsEnd",
+                "dnsStart",
+                "proxyEnd",
+                "proxyStart",
+                "pushEnd",
+                "pushStart",
+                "receiveHeadersEnd",
+                "receiveHeadersStart",
+                "requestTime",
+                "sendEnd",
+                "sendStart",
+                "sslEnd",
+                "sslStart",
+                "workerFetchStart",
+                "workerReady",
+                "workerRespondWithSettled",
+                "workerStart"
+              ],
+              "responseTime": "TIME",
+              "protocol": "http/1.1",
+              "alternateProtocolUsage": "unspecifiedReason",
+              "securityState": "secure"
+            },
+            "hasExtraInfo": true,
+            "frameIdShape": "ACDANCCCNENANFFNBANF",
+            "frameIdIndex": 0
+          }
+        },
+        {
+          "method": "Network.dataReceived",
+          "params": {
+            "requestIdShape": "NDNANECENDNBAFNDABNFFBNDNEN",
+            "requestIdIndex": 0,
+            "tMs": 4.1,
+            "dataLength": 348,
+            "encodedDataLength": 0
+          }
+        },
+        {
+          "method": "Network.requestWillBeSent",
+          "params": {
+            "requestIdShape": "N.N",
+            "requestIdIndex": 1,
+            "loaderIdShape": "NDNANECENDNBAFNDABNFFBNDNEN",
+            "loaderIdIndex": 0,
+            "documentURL": "http://127.0.0.1:9500/chrome-ref/subresources.html",
+            "request": {
+              "url": "http://127.0.0.1:9500/chrome-ref/style.css",
+              "method": "GET",
+              "headers": {
+                "keys": [
+                  "Accept-Language",
+                  "Referer",
+                  "User-Agent",
+                  "sec-ch-ua",
+                  "sec-ch-ua-mobile",
+                  "sec-ch-ua-platform"
+                ],
+                "valueHash": "7baffc20"
+              },
+              "mixedContentType": "none",
+              "initialPriority": "VeryHigh",
+              "referrerPolicy": "strict-origin-when-cross-origin",
+              "isSameSite": true
+            },
+            "tMs": 4.4,
+            "wallTimeOffsetMs": 5,
+            "initiator": {
+              "type": "parser",
+              "url": "http://127.0.0.1:9500/chrome-ref/subresources.html",
+              "lineNumber": 7,
+              "columnNumber": 52
+            },
+            "redirectHasExtraInfo": false,
+            "type": "Stylesheet",
+            "frameIdShape": "ACDANCCCNENANFFNBANF",
+            "frameIdIndex": 0,
+            "hasUserGesture": false
+          }
+        },
+        {
+          "method": "Network.requestWillBeSent",
+          "params": {
+            "requestIdShape": "N.N",
+            "requestIdIndex": 2,
+            "loaderIdShape": "NDNANECENDNBAFNDABNFFBNDNEN",
+            "loaderIdIndex": 0,
+            "documentURL": "http://127.0.0.1:9500/chrome-ref/subresources.html",
+            "request": {
+              "url": "http://127.0.0.1:9500/chrome-ref/app.js",
+              "method": "GET",
+              "headers": {
+                "keys": [
+                  "Accept-Language",
+                  "Referer",
+                  "User-Agent",
+                  "sec-ch-ua",
+                  "sec-ch-ua-mobile",
+                  "sec-ch-ua-platform"
+                ],
+                "valueHash": "7baffc20"
+              },
+              "mixedContentType": "none",
+              "initialPriority": "High",
+              "referrerPolicy": "strict-origin-when-cross-origin",
+              "isSameSite": true
+            },
+            "tMs": 4.8,
+            "wallTimeOffsetMs": 5,
+            "initiator": {
+              "type": "parser",
+              "url": "http://127.0.0.1:9500/chrome-ref/subresources.html",
+              "lineNumber": 8,
+              "columnNumber": 33
+            },
+            "redirectHasExtraInfo": false,
+            "type": "Script",
+            "frameIdShape": "ACDANCCCNENANFFNBANF",
+            "frameIdIndex": 0,
+            "hasUserGesture": false
+          }
+        },
+        {
+          "method": "Network.requestWillBeSent",
+          "params": {
+            "requestIdShape": "N.N",
+            "requestIdIndex": 3,
+            "loaderIdShape": "NDNANECENDNBAFNDABNFFBNDNEN",
+            "loaderIdIndex": 0,
+            "documentURL": "http://127.0.0.1:9500/chrome-ref/subresources.html",
+            "request": {
+              "url": "http://127.0.0.1:9500/chrome-ref/pixel.png",
+              "method": "GET",
+              "headers": {
+                "keys": [
+                  "Accept-Language",
+                  "Referer",
+                  "User-Agent",
+                  "sec-ch-ua",
+                  "sec-ch-ua-mobile",
+                  "sec-ch-ua-platform"
+                ],
+                "valueHash": "7baffc20"
+              },
+              "mixedContentType": "none",
+              "initialPriority": "Low",
+              "referrerPolicy": "strict-origin-when-cross-origin",
+              "isSameSite": true
+            },
+            "tMs": 4.9,
+            "wallTimeOffsetMs": 5,
+            "initiator": {
+              "type": "parser",
+              "url": "http://127.0.0.1:9500/chrome-ref/subresources.html",
+              "lineNumber": 9,
+              "columnNumber": 63
+            },
+            "redirectHasExtraInfo": false,
+            "type": "Image",
+            "frameIdShape": "ACDANCCCNENANFFNBANF",
+            "frameIdIndex": 0,
+            "hasUserGesture": false
+          }
+        },
+        {
+          "method": "Network.responseReceived",
+          "params": {
+            "requestIdShape": "N.N",
+            "requestIdIndex": 1,
+            "loaderIdShape": "NDNANECENDNBAFNDABNFFBNDNEN",
+            "loaderIdIndex": 0,
+            "tMs": 6.6,
+            "type": "Stylesheet",
+            "response": {
+              "url": "http://127.0.0.1:9500/chrome-ref/style.css",
+              "status": 200,
+              "statusText": "OK",
+              "headers": {
+                "keys": [
+                  "Connection",
+                  "Content-Type",
+                  "Date",
+                  "Keep-Alive",
+                  "Transfer-Encoding"
+                ],
+                "valueHash": "01d8852b"
+              },
+              "mimeType": "text/css",
+              "charset": "",
+              "connectionReused": true,
+              "connectionId": "CONNID",
+              "remoteIPAddress": "IP",
+              "remotePort": "PORT",
+              "fromDiskCache": false,
+              "fromServiceWorker": false,
+              "fromPrefetchCache": false,
+              "encodedDataLength": 155,
+              "timing": [
+                "connectEnd",
+                "connectStart",
+                "dnsEnd",
+                "dnsStart",
+                "proxyEnd",
+                "proxyStart",
+                "pushEnd",
+                "pushStart",
+                "receiveHeadersEnd",
+                "receiveHeadersStart",
+                "requestTime",
+                "sendEnd",
+                "sendStart",
+                "sslEnd",
+                "sslStart",
+                "workerFetchStart",
+                "workerReady",
+                "workerRespondWithSettled",
+                "workerStart"
+              ],
+              "responseTime": "TIME",
+              "protocol": "http/1.1",
+              "alternateProtocolUsage": "unspecifiedReason",
+              "securityState": "secure"
+            },
+            "hasExtraInfo": true,
+            "frameIdShape": "ACDANCCCNENANFFNBANF",
+            "frameIdIndex": 0
+          }
+        },
+        {
+          "method": "Network.dataReceived",
+          "params": {
+            "requestIdShape": "N.N",
+            "requestIdIndex": 1,
+            "tMs": 6.7,
+            "dataLength": 54,
+            "encodedDataLength": 0
+          }
+        },
+        {
+          "method": "Network.loadingFinished",
+          "params": {
+            "requestIdShape": "NDNANECENDNBAFNDABNFFBNDNEN",
+            "requestIdIndex": 0,
+            "tMs": 1.7,
+            "encodedDataLength": 531
+          }
+        },
+        {
+          "method": "Network.dataReceived",
+          "params": {
+            "requestIdShape": "N.N",
+            "requestIdIndex": 1,
+            "tMs": 7.8,
+            "dataLength": 0,
+            "encodedDataLength": 65
+          }
+        },
+        {
+          "method": "Network.loadingFinished",
+          "params": {
+            "requestIdShape": "N.N",
+            "requestIdIndex": 1,
+            "tMs": 7.3,
+            "encodedDataLength": 220
+          }
+        },
+        {
+          "method": "Network.responseReceived",
+          "params": {
+            "requestIdShape": "N.N",
+            "requestIdIndex": 2,
+            "loaderIdShape": "NDNANECENDNBAFNDABNFFBNDNEN",
+            "loaderIdIndex": 0,
+            "tMs": 8.2,
+            "type": "Script",
+            "response": {
+              "url": "http://127.0.0.1:9500/chrome-ref/app.js",
+              "status": 200,
+              "statusText": "OK",
+              "headers": {
+                "keys": [
+                  "Connection",
+                  "Content-Type",
+                  "Date",
+                  "Keep-Alive",
+                  "Transfer-Encoding"
+                ],
+                "valueHash": "0b1916ae"
+              },
+              "mimeType": "application/javascript",
+              "charset": "utf-8",
+              "connectionReused": false,
+              "connectionId": "CONNID",
+              "remoteIPAddress": "IP",
+              "remotePort": "PORT",
+              "fromDiskCache": false,
+              "fromServiceWorker": false,
+              "fromPrefetchCache": false,
+              "encodedDataLength": 184,
+              "timing": [
+                "connectEnd",
+                "connectStart",
+                "dnsEnd",
+                "dnsStart",
+                "proxyEnd",
+                "proxyStart",
+                "pushEnd",
+                "pushStart",
+                "receiveHeadersEnd",
+                "receiveHeadersStart",
+                "requestTime",
+                "sendEnd",
+                "sendStart",
+                "sslEnd",
+                "sslStart",
+                "workerFetchStart",
+                "workerReady",
+                "workerRespondWithSettled",
+                "workerStart"
+              ],
+              "responseTime": "TIME",
+              "protocol": "http/1.1",
+              "alternateProtocolUsage": "unspecifiedReason",
+              "securityState": "secure"
+            },
+            "hasExtraInfo": true,
+            "frameIdShape": "ACDANCCCNENANFFNBANF",
+            "frameIdIndex": 0
+          }
+        },
+        {
+          "method": "Network.dataReceived",
+          "params": {
+            "requestIdShape": "N.N",
+            "requestIdIndex": 2,
+            "tMs": 8.2,
+            "dataLength": 41,
+            "encodedDataLength": 0
+          }
+        },
+        {
+          "method": "Network.dataReceived",
+          "params": {
+            "requestIdShape": "N.N",
+            "requestIdIndex": 2,
+            "tMs": 8.2,
+            "dataLength": 0,
+            "encodedDataLength": 52
+          }
+        },
+        {
+          "method": "Network.loadingFinished",
+          "params": {
+            "requestIdShape": "N.N",
+            "requestIdIndex": 2,
+            "tMs": 7.4,
+            "encodedDataLength": 236
+          }
+        },
+        {
+          "method": "Network.requestWillBeSentExtraInfo",
+          "params": {
+            "requestIdShape": "N.N",
+            "requestIdIndex": 1,
+            "associatedCookies": [],
+            "headers": {
+              "keys": [
+                "Accept",
+                "Accept-Encoding",
+                "Accept-Language",
+                "Connection",
+                "Host",
+                "Referer",
+                "Sec-Fetch-Dest",
+                "Sec-Fetch-Mode",
+                "Sec-Fetch-Site",
+                "User-Agent",
+                "sec-ch-ua",
+                "sec-ch-ua-mobile",
+                "sec-ch-ua-platform"
+              ],
+              "valueHash": "198a1dcc"
+            },
+            "connectTiming": {
+              "requestTime": 1041073.47533
+            },
+            "clientSecurityState": {
+              "initiatorIsSecureContext": true,
+              "initiatorIPAddressSpace": "Local",
+              "privateNetworkRequestPolicy": "PreflightWarn"
+            },
+            "siteHasCookieInOtherPartition": false
+          }
+        },
+        {
+          "method": "Network.requestWillBeSentExtraInfo",
+          "params": {
+            "requestIdShape": "N.N",
+            "requestIdIndex": 2,
+            "associatedCookies": [],
+            "headers": {
+              "keys": [
+                "Accept",
+                "Accept-Encoding",
+                "Accept-Language",
+                "Connection",
+                "Host",
+                "Referer",
+                "Sec-Fetch-Dest",
+                "Sec-Fetch-Mode",
+                "Sec-Fetch-Site",
+                "User-Agent",
+                "sec-ch-ua",
+                "sec-ch-ua-mobile",
+                "sec-ch-ua-platform"
+              ],
+              "valueHash": "2efaa79d"
+            },
+            "connectTiming": {
+              "requestTime": 1041073.475492
+            },
+            "clientSecurityState": {
+              "initiatorIsSecureContext": true,
+              "initiatorIPAddressSpace": "Local",
+              "privateNetworkRequestPolicy": "PreflightWarn"
+            },
+            "siteHasCookieInOtherPartition": false
+          }
+        },
+        {
+          "method": "Network.responseReceivedExtraInfo",
+          "params": {
+            "requestIdShape": "N.N",
+            "requestIdIndex": 1,
+            "blockedCookies": [],
+            "headers": {
+              "keys": [
+                "Connection",
+                "Content-Type",
+                "Date",
+                "Keep-Alive",
+                "Transfer-Encoding"
+              ],
+              "valueHash": "01d8852b"
+            },
+            "resourceIPAddressSpace": "Local",
+            "statusCode": 200,
+            "headersText": "38eebfbd",
+            "cookiePartitionKey": {
+              "topLevelSite": "http://127.0.0.1",
+              "hasCrossSiteAncestor": false
+            },
+            "cookiePartitionKeyOpaque": false,
+            "exemptedCookies": []
+          }
+        },
+        {
+          "method": "Network.responseReceivedExtraInfo",
+          "params": {
+            "requestIdShape": "N.N",
+            "requestIdIndex": 2,
+            "blockedCookies": [],
+            "headers": {
+              "keys": [
+                "Connection",
+                "Content-Type",
+                "Date",
+                "Keep-Alive",
+                "Transfer-Encoding"
+              ],
+              "valueHash": "0b1916ae"
+            },
+            "resourceIPAddressSpace": "Local",
+            "statusCode": 200,
+            "headersText": "76dfdf28",
+            "cookiePartitionKey": {
+              "topLevelSite": "http://127.0.0.1",
+              "hasCrossSiteAncestor": false
+            },
+            "cookiePartitionKeyOpaque": false,
+            "exemptedCookies": []
+          }
+        },
+        {
+          "method": "Network.requestWillBeSentExtraInfo",
+          "params": {
+            "requestIdShape": "N.N",
+            "requestIdIndex": 3,
+            "associatedCookies": [],
+            "headers": {
+              "keys": [
+                "Accept",
+                "Accept-Encoding",
+                "Accept-Language",
+                "Connection",
+                "Host",
+                "Referer",
+                "Sec-Fetch-Dest",
+                "Sec-Fetch-Mode",
+                "Sec-Fetch-Site",
+                "User-Agent",
+                "sec-ch-ua",
+                "sec-ch-ua-mobile",
+                "sec-ch-ua-platform"
+              ],
+              "valueHash": "f7a089d0"
+            },
+            "connectTiming": {
+              "requestTime": 1041073.477461
+            },
+            "clientSecurityState": {
+              "initiatorIsSecureContext": true,
+              "initiatorIPAddressSpace": "Local",
+              "privateNetworkRequestPolicy": "PreflightWarn"
+            },
+            "siteHasCookieInOtherPartition": false
+          }
+        },
+        {
+          "method": "Network.responseReceivedExtraInfo",
+          "params": {
+            "requestIdShape": "N.N",
+            "requestIdIndex": 3,
+            "blockedCookies": [],
+            "headers": {
+              "keys": [
+                "Connection",
+                "Content-Type",
+                "Date",
+                "Keep-Alive",
+                "Transfer-Encoding"
+              ],
+              "valueHash": "6e3072fd"
+            },
+            "resourceIPAddressSpace": "Local",
+            "statusCode": 200,
+            "headersText": "5dbee3f9",
+            "cookiePartitionKey": {
+              "topLevelSite": "http://127.0.0.1",
+              "hasCrossSiteAncestor": false
+            },
+            "cookiePartitionKeyOpaque": false,
+            "exemptedCookies": []
+          }
+        },
+        {
+          "method": "Network.responseReceived",
+          "params": {
+            "requestIdShape": "N.N",
+            "requestIdIndex": 3,
+            "loaderIdShape": "NDNANECENDNBAFNDABNFFBNDNEN",
+            "loaderIdIndex": 0,
+            "tMs": 8.8,
+            "type": "Image",
+            "response": {
+              "url": "http://127.0.0.1:9500/chrome-ref/pixel.png",
+              "status": 200,
+              "statusText": "OK",
+              "headers": {
+                "keys": [
+                  "Connection",
+                  "Content-Type",
+                  "Date",
+                  "Keep-Alive",
+                  "Transfer-Encoding"
+                ],
+                "valueHash": "6e3072fd"
+              },
+              "mimeType": "image/png",
+              "charset": "",
+              "connectionReused": false,
+              "connectionId": "CONNID",
+              "remoteIPAddress": "IP",
+              "remotePort": "PORT",
+              "fromDiskCache": false,
+              "fromServiceWorker": false,
+              "fromPrefetchCache": false,
+              "encodedDataLength": 156,
+              "timing": [
+                "connectEnd",
+                "connectStart",
+                "dnsEnd",
+                "dnsStart",
+                "proxyEnd",
+                "proxyStart",
+                "pushEnd",
+                "pushStart",
+                "receiveHeadersEnd",
+                "receiveHeadersStart",
+                "requestTime",
+                "sendEnd",
+                "sendStart",
+                "sslEnd",
+                "sslStart",
+                "workerFetchStart",
+                "workerReady",
+                "workerRespondWithSettled",
+                "workerStart"
+              ],
+              "responseTime": "TIME",
+              "protocol": "http/1.1",
+              "alternateProtocolUsage": "unspecifiedReason",
+              "securityState": "secure"
+            },
+            "hasExtraInfo": true,
+            "frameIdShape": "ACDANCCCNENANFFNBANF",
+            "frameIdIndex": 0
+          }
+        },
+        {
+          "method": "Network.dataReceived",
+          "params": {
+            "requestIdShape": "N.N",
+            "requestIdIndex": 3,
+            "tMs": 8.8,
+            "dataLength": 67,
+            "encodedDataLength": 0
+          }
+        },
+        {
+          "method": "Network.dataReceived",
+          "params": {
+            "requestIdShape": "N.N",
+            "requestIdIndex": 3,
+            "tMs": 9.2,
+            "dataLength": 0,
+            "encodedDataLength": 78
+          }
+        },
+        {
+          "method": "Network.loadingFinished",
+          "params": {
+            "requestIdShape": "N.N",
+            "requestIdIndex": 3,
+            "tMs": 8.6,
+            "encodedDataLength": 234
+          }
+        }
+      ]
+    },
+    "redirect-chain": {
+      "url": "http://127.0.0.1:9500/chrome-ref/redirect-start.html",
+      "kind": "goto",
+      "targetId": "CB6F2CEA89E6020724679F870F58DF8B",
+      "sessionId": "05DF842BDCE6153B04340E9EDE877C92",
+      "events": [
+        {
+          "method": "Network.requestWillBeSent",
+          "params": {
+            "requestIdShape": "NBENAABFDNFNADBNCNBDFN",
+            "requestIdIndex": 0,
+            "loaderIdShape": "NBENAABFDNFNADBNCNBDFN",
+            "loaderIdIndex": 0,
+            "documentURL": "http://127.0.0.1:9500/chrome-ref/redirect-start.html",
+            "request": {
+              "url": "http://127.0.0.1:9500/chrome-ref/redirect-start.html",
+              "method": "GET",
+              "headers": {
+                "keys": [
+                  "Accept-Language",
+                  "Upgrade-Insecure-Requests",
+                  "User-Agent",
+                  "sec-ch-ua",
+                  "sec-ch-ua-mobile",
+                  "sec-ch-ua-platform"
+                ],
+                "valueHash": "add5e033"
+              },
+              "mixedContentType": "none",
+              "initialPriority": "VeryHigh",
+              "referrerPolicy": "strict-origin-when-cross-origin",
+              "isSameSite": true
+            },
+            "tMs": 0,
+            "wallTimeOffsetMs": 0,
+            "initiator": {
+              "type": "other"
+            },
+            "redirectHasExtraInfo": false,
+            "type": "Document",
+            "frameIdShape": "CBNFNCEANENFNFNDFNB",
+            "frameIdIndex": 0,
+            "hasUserGesture": false
+          }
+        },
+        {
+          "method": "Network.requestWillBeSentExtraInfo",
+          "params": {
+            "requestIdShape": "NBENAABFDNFNADBNCNBDFN",
+            "requestIdIndex": 0,
+            "associatedCookies": [],
+            "headers": {
+              "keys": [
+                "Accept",
+                "Accept-Encoding",
+                "Accept-Language",
+                "Connection",
+                "Host",
+                "Sec-Fetch-Dest",
+                "Sec-Fetch-Mode",
+                "Sec-Fetch-Site",
+                "Sec-Fetch-User",
+                "Upgrade-Insecure-Requests",
+                "User-Agent",
+                "sec-ch-ua",
+                "sec-ch-ua-mobile",
+                "sec-ch-ua-platform"
+              ],
+              "valueHash": "11aed42d"
+            },
+            "connectTiming": {
+              "requestTime": 1041075.99265
+            },
+            "siteHasCookieInOtherPartition": false
+          }
+        },
+        {
+          "method": "Network.requestWillBeSent",
+          "params": {
+            "requestIdShape": "NBENAABFDNFNADBNCNBDFN",
+            "requestIdIndex": 0,
+            "loaderIdShape": "NBENAABFDNFNADBNCNBDFN",
+            "loaderIdIndex": 0,
+            "documentURL": "http://127.0.0.1:9500/chrome-ref/redirect-mid.html",
+            "request": {
+              "url": "http://127.0.0.1:9500/chrome-ref/redirect-mid.html",
+              "method": "GET",
+              "headers": {
+                "keys": [
+                  "Accept-Language",
+                  "Upgrade-Insecure-Requests",
+                  "User-Agent",
+                  "sec-ch-ua",
+                  "sec-ch-ua-mobile",
+                  "sec-ch-ua-platform"
+                ],
+                "valueHash": "add5e033"
+              },
+              "mixedContentType": "none",
+              "initialPriority": "VeryHigh",
+              "referrerPolicy": "strict-origin-when-cross-origin",
+              "isSameSite": true
+            },
+            "tMs": 2,
+            "wallTimeOffsetMs": 2,
+            "initiator": {
+              "type": "other"
+            },
+            "redirectHasExtraInfo": true,
+            "redirectResponse": {
+              "url": "http://127.0.0.1:9500/chrome-ref/redirect-start.html",
+              "status": 302,
+              "statusText": "Found",
+              "headers": {
+                "keys": [
+                  "Connection",
+                  "Content-Type",
+                  "Date",
+                  "Keep-Alive",
+                  "Location",
+                  "Transfer-Encoding"
+                ],
+                "valueHash": "d05e3190"
+              },
+              "mimeType": "text/html",
+              "charset": "utf-8",
+              "connectionReused": true,
+              "connectionId": "CONNID",
+              "remoteIPAddress": "IP",
+              "remotePort": "PORT",
+              "fromDiskCache": false,
+              "fromServiceWorker": false,
+              "fromPrefetchCache": false,
+              "encodedDataLength": 215,
+              "timing": [
+                "connectEnd",
+                "connectStart",
+                "dnsEnd",
+                "dnsStart",
+                "proxyEnd",
+                "proxyStart",
+                "pushEnd",
+                "pushStart",
+                "receiveHeadersEnd",
+                "receiveHeadersStart",
+                "requestTime",
+                "sendEnd",
+                "sendStart",
+                "sslEnd",
+                "sslStart",
+                "workerFetchStart",
+                "workerReady",
+                "workerRespondWithSettled",
+                "workerStart"
+              ],
+              "responseTime": "TIME",
+              "protocol": "http/1.1",
+              "alternateProtocolUsage": "unspecifiedReason",
+              "securityState": "secure"
+            },
+            "type": "Document",
+            "frameIdShape": "CBNFNCEANENFNFNDFNB",
+            "frameIdIndex": 0,
+            "hasUserGesture": false
+          }
+        },
+        {
+          "method": "Network.responseReceivedExtraInfo",
+          "params": {
+            "requestIdShape": "NBENAABFDNFNADBNCNBDFN",
+            "requestIdIndex": 0,
+            "blockedCookies": [],
+            "headers": {
+              "keys": [
+                "Connection",
+                "Content-Type",
+                "Date",
+                "Keep-Alive",
+                "Location",
+                "Transfer-Encoding"
+              ],
+              "valueHash": "d05e3190"
+            },
+            "resourceIPAddressSpace": "Local",
+            "statusCode": 302,
+            "headersText": "eeeffc4e",
+            "cookiePartitionKey": {
+              "topLevelSite": "http://127.0.0.1",
+              "hasCrossSiteAncestor": false
+            },
+            "cookiePartitionKeyOpaque": false,
+            "exemptedCookies": []
+          }
+        },
+        {
+          "method": "Network.requestWillBeSentExtraInfo",
+          "params": {
+            "requestIdShape": "NBENAABFDNFNADBNCNBDFN",
+            "requestIdIndex": 0,
+            "associatedCookies": [],
+            "headers": {
+              "keys": [
+                "Accept",
+                "Accept-Encoding",
+                "Accept-Language",
+                "Connection",
+                "Host",
+                "Sec-Fetch-Dest",
+                "Sec-Fetch-Mode",
+                "Sec-Fetch-Site",
+                "Sec-Fetch-User",
+                "Upgrade-Insecure-Requests",
+                "User-Agent",
+                "sec-ch-ua",
+                "sec-ch-ua-mobile",
+                "sec-ch-ua-platform"
+              ],
+              "valueHash": "11aed42d"
+            },
+            "connectTiming": {
+              "requestTime": 1041075.994395
+            },
+            "siteHasCookieInOtherPartition": false
+          }
+        },
+        {
+          "method": "Network.requestWillBeSent",
+          "params": {
+            "requestIdShape": "NBENAABFDNFNADBNCNBDFN",
+            "requestIdIndex": 0,
+            "loaderIdShape": "NBENAABFDNFNADBNCNBDFN",
+            "loaderIdIndex": 0,
+            "documentURL": "http://127.0.0.1:9500/chrome-ref/redirect-end.html",
+            "request": {
+              "url": "http://127.0.0.1:9500/chrome-ref/redirect-end.html",
+              "method": "GET",
+              "headers": {
+                "keys": [
+                  "Accept-Language",
+                  "Upgrade-Insecure-Requests",
+                  "User-Agent",
+                  "sec-ch-ua",
+                  "sec-ch-ua-mobile",
+                  "sec-ch-ua-platform"
+                ],
+                "valueHash": "add5e033"
+              },
+              "mixedContentType": "none",
+              "initialPriority": "VeryHigh",
+              "referrerPolicy": "strict-origin-when-cross-origin",
+              "isSameSite": true
+            },
+            "tMs": 3.1,
+            "wallTimeOffsetMs": 3,
+            "initiator": {
+              "type": "other"
+            },
+            "redirectHasExtraInfo": true,
+            "redirectResponse": {
+              "url": "http://127.0.0.1:9500/chrome-ref/redirect-mid.html",
+              "status": 302,
+              "statusText": "Found",
+              "headers": {
+                "keys": [
+                  "Connection",
+                  "Content-Type",
+                  "Date",
+                  "Keep-Alive",
+                  "Location",
+                  "Transfer-Encoding"
+                ],
+                "valueHash": "901d5007"
+              },
+              "mimeType": "text/html",
+              "charset": "utf-8",
+              "connectionReused": true,
+              "connectionId": "CONNID",
+              "remoteIPAddress": "IP",
+              "remotePort": "PORT",
+              "fromDiskCache": false,
+              "fromServiceWorker": false,
+              "fromPrefetchCache": false,
+              "encodedDataLength": 215,
+              "timing": [
+                "connectEnd",
+                "connectStart",
+                "dnsEnd",
+                "dnsStart",
+                "proxyEnd",
+                "proxyStart",
+                "pushEnd",
+                "pushStart",
+                "receiveHeadersEnd",
+                "receiveHeadersStart",
+                "requestTime",
+                "sendEnd",
+                "sendStart",
+                "sslEnd",
+                "sslStart",
+                "workerFetchStart",
+                "workerReady",
+                "workerRespondWithSettled",
+                "workerStart"
+              ],
+              "responseTime": "TIME",
+              "protocol": "http/1.1",
+              "alternateProtocolUsage": "unspecifiedReason",
+              "securityState": "secure"
+            },
+            "type": "Document",
+            "frameIdShape": "CBNFNCEANENFNFNDFNB",
+            "frameIdIndex": 0,
+            "hasUserGesture": false
+          }
+        },
+        {
+          "method": "Network.responseReceivedExtraInfo",
+          "params": {
+            "requestIdShape": "NBENAABFDNFNADBNCNBDFN",
+            "requestIdIndex": 0,
+            "blockedCookies": [],
+            "headers": {
+              "keys": [
+                "Connection",
+                "Content-Type",
+                "Date",
+                "Keep-Alive",
+                "Location",
+                "Transfer-Encoding"
+              ],
+              "valueHash": "901d5007"
+            },
+            "resourceIPAddressSpace": "Local",
+            "statusCode": 302,
+            "headersText": "4ba39673",
+            "cookiePartitionKey": {
+              "topLevelSite": "http://127.0.0.1",
+              "hasCrossSiteAncestor": false
+            },
+            "cookiePartitionKeyOpaque": false,
+            "exemptedCookies": []
+          }
+        },
+        {
+          "method": "Network.requestWillBeSentExtraInfo",
+          "params": {
+            "requestIdShape": "NBENAABFDNFNADBNCNBDFN",
+            "requestIdIndex": 0,
+            "associatedCookies": [],
+            "headers": {
+              "keys": [
+                "Accept",
+                "Accept-Encoding",
+                "Accept-Language",
+                "Connection",
+                "Host",
+                "Sec-Fetch-Dest",
+                "Sec-Fetch-Mode",
+                "Sec-Fetch-Site",
+                "Sec-Fetch-User",
+                "Upgrade-Insecure-Requests",
+                "User-Agent",
+                "sec-ch-ua",
+                "sec-ch-ua-mobile",
+                "sec-ch-ua-platform"
+              ],
+              "valueHash": "11aed42d"
+            },
+            "connectTiming": {
+              "requestTime": 1041075.995497
+            },
+            "siteHasCookieInOtherPartition": false
+          }
+        },
+        {
+          "method": "Network.responseReceivedExtraInfo",
+          "params": {
+            "requestIdShape": "NBENAABFDNFNADBNCNBDFN",
+            "requestIdIndex": 0,
+            "blockedCookies": [],
+            "headers": {
+              "keys": [
+                "Connection",
+                "Content-Type",
+                "Date",
+                "Keep-Alive",
+                "Transfer-Encoding"
+              ],
+              "valueHash": "d713d0a5"
+            },
+            "resourceIPAddressSpace": "Local",
+            "statusCode": 200,
+            "headersText": "79dd2f13",
+            "cookiePartitionKey": {
+              "topLevelSite": "http://127.0.0.1",
+              "hasCrossSiteAncestor": false
+            },
+            "cookiePartitionKeyOpaque": false,
+            "exemptedCookies": []
+          }
+        },
+        {
+          "method": "Network.responseReceived",
+          "params": {
+            "requestIdShape": "NBENAABFDNFNADBNCNBDFN",
+            "requestIdIndex": 0,
+            "loaderIdShape": "NBENAABFDNFNADBNCNBDFN",
+            "loaderIdIndex": 0,
+            "tMs": 4.5,
+            "type": "Document",
+            "response": {
+              "url": "http://127.0.0.1:9500/chrome-ref/redirect-end.html",
+              "status": 200,
+              "statusText": "OK",
+              "headers": {
+                "keys": [
+                  "Connection",
+                  "Content-Type",
+                  "Date",
+                  "Keep-Alive",
+                  "Transfer-Encoding"
+                ],
+                "valueHash": "d713d0a5"
+              },
+              "mimeType": "text/html",
+              "charset": "utf-8",
+              "connectionReused": true,
+              "connectionId": "CONNID",
+              "remoteIPAddress": "IP",
+              "remotePort": "PORT",
+              "fromDiskCache": false,
+              "fromServiceWorker": false,
+              "fromPrefetchCache": false,
+              "encodedDataLength": 171,
+              "timing": [
+                "connectEnd",
+                "connectStart",
+                "dnsEnd",
+                "dnsStart",
+                "proxyEnd",
+                "proxyStart",
+                "pushEnd",
+                "pushStart",
+                "receiveHeadersEnd",
+                "receiveHeadersStart",
+                "requestTime",
+                "sendEnd",
+                "sendStart",
+                "sslEnd",
+                "sslStart",
+                "workerFetchStart",
+                "workerReady",
+                "workerRespondWithSettled",
+                "workerStart"
+              ],
+              "responseTime": "TIME",
+              "protocol": "http/1.1",
+              "alternateProtocolUsage": "unspecifiedReason",
+              "securityState": "secure"
+            },
+            "hasExtraInfo": true,
+            "frameIdShape": "CBNFNCEANENFNFNDFNB",
+            "frameIdIndex": 0
+          }
+        },
+        {
+          "method": "Network.dataReceived",
+          "params": {
+            "requestIdShape": "NBENAABFDNFNADBNCNBDFN",
+            "requestIdIndex": 0,
+            "tMs": 6.7,
+            "dataLength": 141,
+            "encodedDataLength": 0
+          }
+        },
+        {
+          "method": "Network.loadingFinished",
+          "params": {
+            "requestIdShape": "NBENAABFDNFNADBNCNBDFN",
+            "requestIdIndex": 0,
+            "tMs": 4.3,
+            "encodedDataLength": 323
+          }
+        }
+      ]
+    },
+    "xhr": {
+      "url": "http://127.0.0.1:9500/chrome-ref/xhr.html",
+      "kind": "goto",
+      "targetId": "4E42472E68C878A17E14168D37CC6377",
+      "sessionId": "6065F4B31BDA96B7DE3B4CEF9BA2F334",
+      "events": [
+        {
+          "method": "Network.requestWillBeSent",
+          "params": {
+            "requestIdShape": "NANANFDDNFEANFNDFNDCA",
+            "requestIdIndex": 0,
+            "loaderIdShape": "NANANFDDNFEANFNDFNDCA",
+            "loaderIdIndex": 0,
+            "documentURL": "http://127.0.0.1:9500/chrome-ref/xhr.html",
+            "request": {
+              "url": "http://127.0.0.1:9500/chrome-ref/xhr.html",
+              "method": "GET",
+              "headers": {
+                "keys": [
+                  "Accept-Language",
+                  "Upgrade-Insecure-Requests",
+                  "User-Agent",
+                  "sec-ch-ua",
+                  "sec-ch-ua-mobile",
+                  "sec-ch-ua-platform"
+                ],
+                "valueHash": "add5e033"
+              },
+              "mixedContentType": "none",
+              "initialPriority": "VeryHigh",
+              "referrerPolicy": "strict-origin-when-cross-origin",
+              "isSameSite": true
+            },
+            "tMs": 0,
+            "wallTimeOffsetMs": 0,
+            "initiator": {
+              "type": "other"
+            },
+            "redirectHasExtraInfo": false,
+            "type": "Document",
+            "frameIdShape": "NENENCNANENDNCCN",
+            "frameIdIndex": 0,
+            "hasUserGesture": false
+          }
+        },
+        {
+          "method": "Network.requestWillBeSentExtraInfo",
+          "params": {
+            "requestIdShape": "NANANFDDNFEANFNDFNDCA",
+            "requestIdIndex": 0,
+            "associatedCookies": [],
+            "headers": {
+              "keys": [
+                "Accept",
+                "Accept-Encoding",
+                "Accept-Language",
+                "Connection",
+                "Host",
+                "Sec-Fetch-Dest",
+                "Sec-Fetch-Mode",
+                "Sec-Fetch-Site",
+                "Sec-Fetch-User",
+                "Upgrade-Insecure-Requests",
+                "User-Agent",
+                "sec-ch-ua",
+                "sec-ch-ua-mobile",
+                "sec-ch-ua-platform"
+              ],
+              "valueHash": "11aed42d"
+            },
+            "connectTiming": {
+              "requestTime": 1041078.519564
+            },
+            "siteHasCookieInOtherPartition": false
+          }
+        },
+        {
+          "method": "Network.responseReceivedExtraInfo",
+          "params": {
+            "requestIdShape": "NANANFDDNFEANFNDFNDCA",
+            "requestIdIndex": 0,
+            "blockedCookies": [],
+            "headers": {
+              "keys": [
+                "Connection",
+                "Content-Type",
+                "Date",
+                "Keep-Alive",
+                "Transfer-Encoding"
+              ],
+              "valueHash": "83414456"
+            },
+            "resourceIPAddressSpace": "Local",
+            "statusCode": 200,
+            "headersText": "6fa6ae4c",
+            "cookiePartitionKey": {
+              "topLevelSite": "http://127.0.0.1",
+              "hasCrossSiteAncestor": false
+            },
+            "cookiePartitionKeyOpaque": false,
+            "exemptedCookies": []
+          }
+        },
+        {
+          "method": "Network.responseReceived",
+          "params": {
+            "requestIdShape": "NANANFDDNFEANFNDFNDCA",
+            "requestIdIndex": 0,
+            "loaderIdShape": "NANANFDDNFEANFNDFNDCA",
+            "loaderIdIndex": 0,
+            "tMs": 6.7,
+            "type": "Document",
+            "response": {
+              "url": "http://127.0.0.1:9500/chrome-ref/xhr.html",
+              "status": 200,
+              "statusText": "OK",
+              "headers": {
+                "keys": [
+                  "Connection",
+                  "Content-Type",
+                  "Date",
+                  "Keep-Alive",
+                  "Transfer-Encoding"
+                ],
+                "valueHash": "83414456"
+              },
+              "mimeType": "text/html",
+              "charset": "utf-8",
+              "connectionReused": true,
+              "connectionId": "CONNID",
+              "remoteIPAddress": "IP",
+              "remotePort": "PORT",
+              "fromDiskCache": false,
+              "fromServiceWorker": false,
+              "fromPrefetchCache": false,
+              "encodedDataLength": 171,
+              "timing": [
+                "connectEnd",
+                "connectStart",
+                "dnsEnd",
+                "dnsStart",
+                "proxyEnd",
+                "proxyStart",
+                "pushEnd",
+                "pushStart",
+                "receiveHeadersEnd",
+                "receiveHeadersStart",
+                "requestTime",
+                "sendEnd",
+                "sendStart",
+                "sslEnd",
+                "sslStart",
+                "workerFetchStart",
+                "workerReady",
+                "workerRespondWithSettled",
+                "workerStart"
+              ],
+              "responseTime": "TIME",
+              "protocol": "http/1.1",
+              "alternateProtocolUsage": "unspecifiedReason",
+              "securityState": "secure"
+            },
+            "hasExtraInfo": true,
+            "frameIdShape": "NENENCNANENDNCCN",
+            "frameIdIndex": 0
+          }
+        },
+        {
+          "method": "Network.dataReceived",
+          "params": {
+            "requestIdShape": "NANANFDDNFEANFNDFNDCA",
+            "requestIdIndex": 0,
+            "tMs": 9.2,
+            "dataLength": 295,
+            "encodedDataLength": 0
+          }
+        },
+        {
+          "method": "Network.requestWillBeSent",
+          "params": {
+            "requestIdShape": "N.N",
+            "requestIdIndex": 1,
+            "loaderIdShape": "NANANFDDNFEANFNDFNDCA",
+            "loaderIdIndex": 0,
+            "documentURL": "http://127.0.0.1:9500/chrome-ref/xhr.html",
+            "request": {
+              "url": "http://127.0.0.1:9500/chrome-ref/api/data.json",
+              "method": "GET",
+              "headers": {
+                "keys": [
+                  "Accept-Language",
+                  "Referer",
+                  "User-Agent",
+                  "sec-ch-ua",
+                  "sec-ch-ua-mobile",
+                  "sec-ch-ua-platform"
+                ],
+                "valueHash": "b0499fc3"
+              },
+              "mixedContentType": "none",
+              "initialPriority": "High",
+              "referrerPolicy": "strict-origin-when-cross-origin",
+              "isSameSite": true
+            },
+            "tMs": 11.7,
+            "wallTimeOffsetMs": 12,
+            "initiator": {
+              "type": "script",
+              "stack": {
+                "callFrames": [
+                  {
+                    "functionName": "",
+                    "scriptId": "5",
+                    "url": "http://127.0.0.1:9500/chrome-ref/xhr.html",
+                    "lineNumber": 12,
+                    "columnNumber": 2
+                  }
+                ]
+              }
+            },
+            "redirectHasExtraInfo": false,
+            "type": "XHR",
+            "frameIdShape": "NENENCNANENDNCCN",
+            "frameIdIndex": 0,
+            "hasUserGesture": false
+          }
+        },
+        {
+          "method": "Network.loadingFinished",
+          "params": {
+            "requestIdShape": "NANANFDDNFEANFNDFNDCA",
+            "requestIdIndex": 0,
+            "tMs": 4.6,
+            "encodedDataLength": 478
+          }
+        },
+        {
+          "method": "Network.requestWillBeSentExtraInfo",
+          "params": {
+            "requestIdShape": "N.N",
+            "requestIdIndex": 1,
+            "associatedCookies": [],
+            "headers": {
+              "keys": [
+                "Accept",
+                "Accept-Encoding",
+                "Accept-Language",
+                "Connection",
+                "Host",
+                "Referer",
+                "Sec-Fetch-Dest",
+                "Sec-Fetch-Mode",
+                "Sec-Fetch-Site",
+                "User-Agent",
+                "sec-ch-ua",
+                "sec-ch-ua-mobile",
+                "sec-ch-ua-platform"
+              ],
+              "valueHash": "25fc3edc"
+            },
+            "connectTiming": {
+              "requestTime": 1041078.529531
+            },
+            "clientSecurityState": {
+              "initiatorIsSecureContext": true,
+              "initiatorIPAddressSpace": "Local",
+              "privateNetworkRequestPolicy": "PreflightWarn"
+            },
+            "siteHasCookieInOtherPartition": false
+          }
+        },
+        {
+          "method": "Network.responseReceivedExtraInfo",
+          "params": {
+            "requestIdShape": "N.N",
+            "requestIdIndex": 1,
+            "blockedCookies": [],
+            "headers": {
+              "keys": [
+                "Connection",
+                "Content-Length",
+                "Content-Type",
+                "Date",
+                "Keep-Alive"
+              ],
+              "valueHash": "f5995570"
+            },
+            "resourceIPAddressSpace": "Local",
+            "statusCode": 200,
+            "headersText": "64968df6",
+            "cookiePartitionKey": {
+              "topLevelSite": "http://127.0.0.1",
+              "hasCrossSiteAncestor": false
+            },
+            "cookiePartitionKeyOpaque": false,
+            "exemptedCookies": []
+          }
+        },
+        {
+          "method": "Network.responseReceived",
+          "params": {
+            "requestIdShape": "N.N",
+            "requestIdIndex": 1,
+            "loaderIdShape": "NANANFDDNFEANFNDFNDCA",
+            "loaderIdIndex": 0,
+            "tMs": 14.5,
+            "type": "XHR",
+            "response": {
+              "url": "http://127.0.0.1:9500/chrome-ref/api/data.json",
+              "status": 200,
+              "statusText": "OK",
+              "headers": {
+                "keys": [
+                  "Connection",
+                  "Content-Length",
+                  "Content-Type",
+                  "Date",
+                  "Keep-Alive"
+                ],
+                "valueHash": "f5995570"
+              },
+              "mimeType": "application/json",
+              "charset": "utf-8",
+              "connectionReused": true,
+              "connectionId": "CONNID",
+              "remoteIPAddress": "IP",
+              "remotePort": "PORT",
+              "fromDiskCache": false,
+              "fromServiceWorker": false,
+              "fromPrefetchCache": false,
+              "encodedDataLength": 170,
+              "timing": [
+                "connectEnd",
+                "connectStart",
+                "dnsEnd",
+                "dnsStart",
+                "proxyEnd",
+                "proxyStart",
+                "pushEnd",
+                "pushStart",
+                "receiveHeadersEnd",
+                "receiveHeadersStart",
+                "requestTime",
+                "sendEnd",
+                "sendStart",
+                "sslEnd",
+                "sslStart",
+                "workerFetchStart",
+                "workerReady",
+                "workerRespondWithSettled",
+                "workerStart"
+              ],
+              "responseTime": "TIME",
+              "protocol": "http/1.1",
+              "alternateProtocolUsage": "unspecifiedReason",
+              "securityState": "secure"
+            },
+            "hasExtraInfo": true,
+            "frameIdShape": "NENENCNANENDNCCN",
+            "frameIdIndex": 0
+          }
+        },
+        {
+          "method": "Network.dataReceived",
+          "params": {
+            "requestIdShape": "N.N",
+            "requestIdIndex": 1,
+            "tMs": 14.6,
+            "dataLength": 36,
+            "encodedDataLength": 0
+          }
+        },
+        {
+          "method": "Network.dataReceived",
+          "params": {
+            "requestIdShape": "N.N",
+            "requestIdIndex": 1,
+            "tMs": 15.1,
+            "dataLength": 0,
+            "encodedDataLength": 36
+          }
+        },
+        {
+          "method": "Network.loadingFinished",
+          "params": {
+            "requestIdShape": "N.N",
+            "requestIdIndex": 1,
+            "tMs": 13.7,
+            "encodedDataLength": 206
+          }
+        }
+      ]
+    },
+    "fetch": {
+      "url": "http://127.0.0.1:9500/chrome-ref/fetch.html",
+      "kind": "goto",
+      "targetId": "F6B2D385116C208FB076EA10086A5EAC",
+      "sessionId": "0BA9C444915FA38F6A85DF39716B75B7",
+      "events": [
+        {
+          "method": "Network.requestWillBeSent",
+          "params": {
+            "requestIdShape": "DAENCNANBCNBNBD",
+            "requestIdIndex": 0,
+            "loaderIdShape": "DAENCNANBCNBNBD",
+            "loaderIdIndex": 0,
+            "documentURL": "http://127.0.0.1:9500/chrome-ref/fetch.html",
+            "request": {
+              "url": "http://127.0.0.1:9500/chrome-ref/fetch.html",
+              "method": "GET",
+              "headers": {
+                "keys": [
+                  "Accept-Language",
+                  "Upgrade-Insecure-Requests",
+                  "User-Agent",
+                  "sec-ch-ua",
+                  "sec-ch-ua-mobile",
+                  "sec-ch-ua-platform"
+                ],
+                "valueHash": "add5e033"
+              },
+              "mixedContentType": "none",
+              "initialPriority": "VeryHigh",
+              "referrerPolicy": "strict-origin-when-cross-origin",
+              "isSameSite": true
+            },
+            "tMs": 0,
+            "wallTimeOffsetMs": 0,
+            "initiator": {
+              "type": "other"
+            },
+            "redirectHasExtraInfo": false,
+            "type": "Document",
+            "frameIdShape": "FNBNDNCNFBNEANANEAC",
+            "frameIdIndex": 0,
+            "hasUserGesture": false
+          }
+        },
+        {
+          "method": "Network.requestWillBeSentExtraInfo",
+          "params": {
+            "requestIdShape": "DAENCNANBCNBNBD",
+            "requestIdIndex": 0,
+            "associatedCookies": [],
+            "headers": {
+              "keys": [
+                "Accept",
+                "Accept-Encoding",
+                "Accept-Language",
+                "Connection",
+                "Host",
+                "Sec-Fetch-Dest",
+                "Sec-Fetch-Mode",
+                "Sec-Fetch-Site",
+                "Sec-Fetch-User",
+                "Upgrade-Insecure-Requests",
+                "User-Agent",
+                "sec-ch-ua",
+                "sec-ch-ua-mobile",
+                "sec-ch-ua-platform"
+              ],
+              "valueHash": "11aed42d"
+            },
+            "connectTiming": {
+              "requestTime": 1041081.046837
+            },
+            "siteHasCookieInOtherPartition": false
+          }
+        },
+        {
+          "method": "Network.responseReceivedExtraInfo",
+          "params": {
+            "requestIdShape": "DAENCNANBCNBNBD",
+            "requestIdIndex": 0,
+            "blockedCookies": [],
+            "headers": {
+              "keys": [
+                "Connection",
+                "Content-Type",
+                "Date",
+                "Keep-Alive",
+                "Transfer-Encoding"
+              ],
+              "valueHash": "c68aa068"
+            },
+            "resourceIPAddressSpace": "Local",
+            "statusCode": 200,
+            "headersText": "64581782",
+            "cookiePartitionKey": {
+              "topLevelSite": "http://127.0.0.1",
+              "hasCrossSiteAncestor": false
+            },
+            "cookiePartitionKeyOpaque": false,
+            "exemptedCookies": []
+          }
+        },
+        {
+          "method": "Network.responseReceived",
+          "params": {
+            "requestIdShape": "DAENCNANBCNBNBD",
+            "requestIdIndex": 0,
+            "loaderIdShape": "DAENCNANBCNBNBD",
+            "loaderIdIndex": 0,
+            "tMs": 2.4,
+            "type": "Document",
+            "response": {
+              "url": "http://127.0.0.1:9500/chrome-ref/fetch.html",
+              "status": 200,
+              "statusText": "OK",
+              "headers": {
+                "keys": [
+                  "Connection",
+                  "Content-Type",
+                  "Date",
+                  "Keep-Alive",
+                  "Transfer-Encoding"
+                ],
+                "valueHash": "c68aa068"
+              },
+              "mimeType": "text/html",
+              "charset": "utf-8",
+              "connectionReused": true,
+              "connectionId": "CONNID",
+              "remoteIPAddress": "IP",
+              "remotePort": "PORT",
+              "fromDiskCache": false,
+              "fromServiceWorker": false,
+              "fromPrefetchCache": false,
+              "encodedDataLength": 171,
+              "timing": [
+                "connectEnd",
+                "connectStart",
+                "dnsEnd",
+                "dnsStart",
+                "proxyEnd",
+                "proxyStart",
+                "pushEnd",
+                "pushStart",
+                "receiveHeadersEnd",
+                "receiveHeadersStart",
+                "requestTime",
+                "sendEnd",
+                "sendStart",
+                "sslEnd",
+                "sslStart",
+                "workerFetchStart",
+                "workerReady",
+                "workerRespondWithSettled",
+                "workerStart"
+              ],
+              "responseTime": "TIME",
+              "protocol": "http/1.1",
+              "alternateProtocolUsage": "unspecifiedReason",
+              "securityState": "secure"
+            },
+            "hasExtraInfo": true,
+            "frameIdShape": "FNBNDNCNFBNEANANEAC",
+            "frameIdIndex": 0
+          }
+        },
+        {
+          "method": "Network.dataReceived",
+          "params": {
+            "requestIdShape": "DAENCNANBCNBNBD",
+            "requestIdIndex": 0,
+            "tMs": 4.4,
+            "dataLength": 270,
+            "encodedDataLength": 0
+          }
+        },
+        {
+          "method": "Network.requestWillBeSent",
+          "params": {
+            "requestIdShape": "N.N",
+            "requestIdIndex": 1,
+            "loaderIdShape": "DAENCNANBCNBNBD",
+            "loaderIdIndex": 0,
+            "documentURL": "http://127.0.0.1:9500/chrome-ref/fetch.html",
+            "request": {
+              "url": "http://127.0.0.1:9500/chrome-ref/api/data.json",
+              "method": "GET",
+              "headers": {
+                "keys": [
+                  "Accept-Language",
+                  "Referer",
+                  "User-Agent",
+                  "sec-ch-ua",
+                  "sec-ch-ua-mobile",
+                  "sec-ch-ua-platform"
+                ],
+                "valueHash": "9a69cf59"
+              },
+              "mixedContentType": "none",
+              "initialPriority": "High",
+              "referrerPolicy": "strict-origin-when-cross-origin",
+              "isSameSite": true
+            },
+            "tMs": 5.9,
+            "wallTimeOffsetMs": 6,
+            "initiator": {
+              "type": "script",
+              "stack": {
+                "callFrames": [
+                  {
+                    "functionName": "",
+                    "scriptId": "5",
+                    "url": "http://127.0.0.1:9500/chrome-ref/fetch.html",
+                    "lineNumber": 9,
+                    "columnNumber": 0
+                  }
+                ]
+              }
+            },
+            "redirectHasExtraInfo": false,
+            "type": "Fetch",
+            "frameIdShape": "FNBNDNCNFBNEANANEAC",
+            "frameIdIndex": 0,
+            "hasUserGesture": false
+          }
+        },
+        {
+          "method": "Network.loadingFinished",
+          "params": {
+            "requestIdShape": "DAENCNANBCNBNBD",
+            "requestIdIndex": 0,
+            "tMs": 2,
+            "encodedDataLength": 453
+          }
+        },
+        {
+          "method": "Network.requestWillBeSentExtraInfo",
+          "params": {
+            "requestIdShape": "N.N",
+            "requestIdIndex": 1,
+            "associatedCookies": [],
+            "headers": {
+              "keys": [
+                "Accept",
+                "Accept-Encoding",
+                "Accept-Language",
+                "Connection",
+                "Host",
+                "Referer",
+                "Sec-Fetch-Dest",
+                "Sec-Fetch-Mode",
+                "Sec-Fetch-Site",
+                "User-Agent",
+                "sec-ch-ua",
+                "sec-ch-ua-mobile",
+                "sec-ch-ua-platform"
+              ],
+              "valueHash": "2d3efaea"
+            },
+            "connectTiming": {
+              "requestTime": 1041081.052744
+            },
+            "clientSecurityState": {
+              "initiatorIsSecureContext": true,
+              "initiatorIPAddressSpace": "Local",
+              "privateNetworkRequestPolicy": "PreflightWarn"
+            },
+            "siteHasCookieInOtherPartition": false
+          }
+        },
+        {
+          "method": "Network.responseReceivedExtraInfo",
+          "params": {
+            "requestIdShape": "N.N",
+            "requestIdIndex": 1,
+            "blockedCookies": [],
+            "headers": {
+              "keys": [
+                "Connection",
+                "Content-Length",
+                "Content-Type",
+                "Date",
+                "Keep-Alive"
+              ],
+              "valueHash": "4509e64a"
+            },
+            "resourceIPAddressSpace": "Local",
+            "statusCode": 200,
+            "headersText": "80db2974",
+            "cookiePartitionKey": {
+              "topLevelSite": "http://127.0.0.1",
+              "hasCrossSiteAncestor": false
+            },
+            "cookiePartitionKeyOpaque": false,
+            "exemptedCookies": []
+          }
+        },
+        {
+          "method": "Network.responseReceived",
+          "params": {
+            "requestIdShape": "N.N",
+            "requestIdIndex": 1,
+            "loaderIdShape": "DAENCNANBCNBNBD",
+            "loaderIdIndex": 0,
+            "tMs": 8.5,
+            "type": "Fetch",
+            "response": {
+              "url": "http://127.0.0.1:9500/chrome-ref/api/data.json",
+              "status": 200,
+              "statusText": "OK",
+              "headers": {
+                "keys": [
+                  "Connection",
+                  "Content-Length",
+                  "Content-Type",
+                  "Date",
+                  "Keep-Alive"
+                ],
+                "valueHash": "4509e64a"
+              },
+              "mimeType": "application/json",
+              "charset": "utf-8",
+              "connectionReused": true,
+              "connectionId": "CONNID",
+              "remoteIPAddress": "IP",
+              "remotePort": "PORT",
+              "fromDiskCache": false,
+              "fromServiceWorker": false,
+              "fromPrefetchCache": false,
+              "encodedDataLength": 170,
+              "timing": [
+                "connectEnd",
+                "connectStart",
+                "dnsEnd",
+                "dnsStart",
+                "proxyEnd",
+                "proxyStart",
+                "pushEnd",
+                "pushStart",
+                "receiveHeadersEnd",
+                "receiveHeadersStart",
+                "requestTime",
+                "sendEnd",
+                "sendStart",
+                "sslEnd",
+                "sslStart",
+                "workerFetchStart",
+                "workerReady",
+                "workerRespondWithSettled",
+                "workerStart"
+              ],
+              "responseTime": "TIME",
+              "protocol": "http/1.1",
+              "alternateProtocolUsage": "unspecifiedReason",
+              "securityState": "secure"
+            },
+            "hasExtraInfo": true,
+            "frameIdShape": "FNBNDNCNFBNEANANEAC",
+            "frameIdIndex": 0
+          }
+        },
+        {
+          "method": "Network.dataReceived",
+          "params": {
+            "requestIdShape": "N.N",
+            "requestIdIndex": 1,
+            "tMs": 9.9,
+            "dataLength": 36,
+            "encodedDataLength": 36
+          }
+        },
+        {
+          "method": "Network.loadingFinished",
+          "params": {
+            "requestIdShape": "N.N",
+            "requestIdIndex": 1,
+            "tMs": 7.6,
+            "encodedDataLength": 206
+          }
+        }
+      ]
+    },
+    "iframe": {
+      "url": "http://127.0.0.1:9500/chrome-ref/iframe.html",
+      "kind": "goto",
+      "targetId": "E16EF50696B0D160E5B0026761FF8BE1",
+      "sessionId": "10164568CB4302E620A53B3FBF7D0CF9",
+      "events": [
+        {
+          "method": "Network.requestWillBeSent",
+          "params": {
+            "requestIdShape": "ANEENANCANANBENANENA",
+            "requestIdIndex": 0,
+            "loaderIdShape": "ANEENANCANANBENANENA",
+            "loaderIdIndex": 0,
+            "documentURL": "http://127.0.0.1:9500/chrome-ref/iframe.html",
+            "request": {
+              "url": "http://127.0.0.1:9500/chrome-ref/iframe.html",
+              "method": "GET",
+              "headers": {
+                "keys": [
+                  "Accept-Language",
+                  "Upgrade-Insecure-Requests",
+                  "User-Agent",
+                  "sec-ch-ua",
+                  "sec-ch-ua-mobile",
+                  "sec-ch-ua-platform"
+                ],
+                "valueHash": "add5e033"
+              },
+              "mixedContentType": "none",
+              "initialPriority": "VeryHigh",
+              "referrerPolicy": "strict-origin-when-cross-origin",
+              "isSameSite": true
+            },
+            "tMs": 0,
+            "wallTimeOffsetMs": 0,
+            "initiator": {
+              "type": "other"
+            },
+            "redirectHasExtraInfo": false,
+            "type": "Document",
+            "frameIdShape": "ENEFNBNDNENBNFFNBEN",
+            "frameIdIndex": 0,
+            "hasUserGesture": false
+          }
+        },
+        {
+          "method": "Network.responseReceived",
+          "params": {
+            "requestIdShape": "ANEENANCANANBENANENA",
+            "requestIdIndex": 0,
+            "loaderIdShape": "ANEENANCANANBENANENA",
+            "loaderIdIndex": 0,
+            "tMs": 3.8,
+            "type": "Document",
+            "response": {
+              "url": "http://127.0.0.1:9500/chrome-ref/iframe.html",
+              "status": 200,
+              "statusText": "OK",
+              "headers": {
+                "keys": [
+                  "Connection",
+                  "Content-Type",
+                  "Date",
+                  "Keep-Alive",
+                  "Transfer-Encoding"
+                ],
+                "valueHash": "def72bb9"
+              },
+              "mimeType": "text/html",
+              "charset": "utf-8",
+              "connectionReused": true,
+              "connectionId": "CONNID",
+              "remoteIPAddress": "IP",
+              "remotePort": "PORT",
+              "fromDiskCache": false,
+              "fromServiceWorker": false,
+              "fromPrefetchCache": false,
+              "encodedDataLength": 171,
+              "timing": [
+                "connectEnd",
+                "connectStart",
+                "dnsEnd",
+                "dnsStart",
+                "proxyEnd",
+                "proxyStart",
+                "pushEnd",
+                "pushStart",
+                "receiveHeadersEnd",
+                "receiveHeadersStart",
+                "requestTime",
+                "sendEnd",
+                "sendStart",
+                "sslEnd",
+                "sslStart",
+                "workerFetchStart",
+                "workerReady",
+                "workerRespondWithSettled",
+                "workerStart"
+              ],
+              "responseTime": "TIME",
+              "protocol": "http/1.1",
+              "alternateProtocolUsage": "unspecifiedReason",
+              "securityState": "secure"
+            },
+            "hasExtraInfo": true,
+            "frameIdShape": "ENEFNBNDNENBNFFNBEN",
+            "frameIdIndex": 0
+          }
+        },
+        {
+          "method": "Network.requestWillBeSentExtraInfo",
+          "params": {
+            "requestIdShape": "ANEENANCANANBENANENA",
+            "requestIdIndex": 0,
+            "associatedCookies": [],
+            "headers": {
+              "keys": [
+                "Accept",
+                "Accept-Encoding",
+                "Accept-Language",
+                "Connection",
+                "Host",
+                "Sec-Fetch-Dest",
+                "Sec-Fetch-Mode",
+                "Sec-Fetch-Site",
+                "Sec-Fetch-User",
+                "Upgrade-Insecure-Requests",
+                "User-Agent",
+                "sec-ch-ua",
+                "sec-ch-ua-mobile",
+                "sec-ch-ua-platform"
+              ],
+              "valueHash": "11aed42d"
+            },
+            "connectTiming": {
+              "requestTime": 1041083.575349
+            },
+            "siteHasCookieInOtherPartition": false
+          }
+        },
+        {
+          "method": "Network.responseReceivedExtraInfo",
+          "params": {
+            "requestIdShape": "ANEENANCANANBENANENA",
+            "requestIdIndex": 0,
+            "blockedCookies": [],
+            "headers": {
+              "keys": [
+                "Connection",
+                "Content-Type",
+                "Date",
+                "Keep-Alive",
+                "Transfer-Encoding"
+              ],
+              "valueHash": "def72bb9"
+            },
+            "resourceIPAddressSpace": "Local",
+            "statusCode": 200,
+            "headersText": "86dba0d7",
+            "cookiePartitionKey": {
+              "topLevelSite": "http://127.0.0.1",
+              "hasCrossSiteAncestor": false
+            },
+            "cookiePartitionKeyOpaque": false,
+            "exemptedCookies": []
+          }
+        },
+        {
+          "method": "Network.dataReceived",
+          "params": {
+            "requestIdShape": "ANEENANCANANBENANENA",
+            "requestIdIndex": 0,
+            "tMs": 6.5,
+            "dataLength": 208,
+            "encodedDataLength": 0
+          }
+        },
+        {
+          "method": "Network.requestWillBeSent",
+          "params": {
+            "requestIdShape": "NANDCCNCNENCNANDNAND",
+            "requestIdIndex": 1,
+            "loaderIdShape": "NANDCCNCNENCNANDNAND",
+            "loaderIdIndex": 1,
+            "documentURL": "http://127.0.0.1:9500/chrome-ref/iframe-child.html",
+            "request": {
+              "url": "http://127.0.0.1:9500/chrome-ref/iframe-child.html",
+              "method": "GET",
+              "headers": {
+                "keys": [
+                  "Accept-Language",
+                  "Referer",
+                  "Upgrade-Insecure-Requests",
+                  "User-Agent",
+                  "sec-ch-ua",
+                  "sec-ch-ua-mobile",
+                  "sec-ch-ua-platform"
+                ],
+                "valueHash": "44d8dd60"
+              },
+              "mixedContentType": "none",
+              "initialPriority": "VeryHigh",
+              "referrerPolicy": "strict-origin-when-cross-origin",
+              "isSameSite": true
+            },
+            "tMs": 10.2,
+            "wallTimeOffsetMs": 10,
+            "initiator": {
+              "type": "parser",
+              "url": "http://127.0.0.1:9500/chrome-ref/iframe.html",
+              "lineNumber": 8,
+              "columnNumber": 69
+            },
+            "redirectHasExtraInfo": false,
+            "type": "Document",
+            "frameIdShape": "NANCFNBNBNFNANDNFNADDNABN",
+            "frameIdIndex": 1,
+            "hasUserGesture": false
+          }
+        },
+        {
+          "method": "Network.loadingFinished",
+          "params": {
+            "requestIdShape": "ANEENANCANANBENANENA",
+            "requestIdIndex": 0,
+            "tMs": 2.7,
+            "encodedDataLength": 390
+          }
+        },
+        {
+          "method": "Network.requestWillBeSentExtraInfo",
+          "params": {
+            "requestIdShape": "NANDCCNCNENCNANDNAND",
+            "requestIdIndex": 1,
+            "associatedCookies": [],
+            "headers": {
+              "keys": [
+                "Accept",
+                "Accept-Encoding",
+                "Accept-Language",
+                "Connection",
+                "Host",
+                "Referer",
+                "Sec-Fetch-Dest",
+                "Sec-Fetch-Mode",
+                "Sec-Fetch-Site",
+                "Upgrade-Insecure-Requests",
+                "User-Agent",
+                "sec-ch-ua",
+                "sec-ch-ua-mobile",
+                "sec-ch-ua-platform"
+              ],
+              "valueHash": "9c94a098"
+            },
+            "connectTiming": {
+              "requestTime": 1041083.585536
+            },
+            "clientSecurityState": {
+              "initiatorIsSecureContext": true,
+              "initiatorIPAddressSpace": "Local",
+              "privateNetworkRequestPolicy": "Allow"
+            },
+            "siteHasCookieInOtherPartition": false
+          }
+        },
+        {
+          "method": "Network.responseReceivedExtraInfo",
+          "params": {
+            "requestIdShape": "NANDCCNCNENCNANDNAND",
+            "requestIdIndex": 1,
+            "blockedCookies": [],
+            "headers": {
+              "keys": [
+                "Connection",
+                "Content-Type",
+                "Date",
+                "Keep-Alive",
+                "Transfer-Encoding"
+              ],
+              "valueHash": "def72bb9"
+            },
+            "resourceIPAddressSpace": "Local",
+            "statusCode": 200,
+            "headersText": "86dba0d7",
+            "cookiePartitionKey": {
+              "topLevelSite": "http://127.0.0.1",
+              "hasCrossSiteAncestor": false
+            },
+            "cookiePartitionKeyOpaque": false,
+            "exemptedCookies": []
+          }
+        },
+        {
+          "method": "Network.responseReceived",
+          "params": {
+            "requestIdShape": "NANDCCNCNENCNANDNAND",
+            "requestIdIndex": 1,
+            "loaderIdShape": "NANDCCNCNENCNANDNAND",
+            "loaderIdIndex": 1,
+            "tMs": 12.7,
+            "type": "Document",
+            "response": {
+              "url": "http://127.0.0.1:9500/chrome-ref/iframe-child.html",
+              "status": 200,
+              "statusText": "OK",
+              "headers": {
+                "keys": [
+                  "Connection",
+                  "Content-Type",
+                  "Date",
+                  "Keep-Alive",
+                  "Transfer-Encoding"
+                ],
+                "valueHash": "def72bb9"
+              },
+              "mimeType": "text/html",
+              "charset": "utf-8",
+              "connectionReused": true,
+              "connectionId": "CONNID",
+              "remoteIPAddress": "IP",
+              "remotePort": "PORT",
+              "fromDiskCache": false,
+              "fromServiceWorker": false,
+              "fromPrefetchCache": false,
+              "encodedDataLength": 171,
+              "timing": [
+                "connectEnd",
+                "connectStart",
+                "dnsEnd",
+                "dnsStart",
+                "proxyEnd",
+                "proxyStart",
+                "pushEnd",
+                "pushStart",
+                "receiveHeadersEnd",
+                "receiveHeadersStart",
+                "requestTime",
+                "sendEnd",
+                "sendStart",
+                "sslEnd",
+                "sslStart",
+                "workerFetchStart",
+                "workerReady",
+                "workerRespondWithSettled",
+                "workerStart"
+              ],
+              "responseTime": "TIME",
+              "protocol": "http/1.1",
+              "alternateProtocolUsage": "unspecifiedReason",
+              "securityState": "secure"
+            },
+            "hasExtraInfo": true,
+            "frameIdShape": "NANCFNBNBNFNANDNFNADDNABN",
+            "frameIdIndex": 1
+          }
+        },
+        {
+          "method": "Network.dataReceived",
+          "params": {
+            "requestIdShape": "NANDCCNCNENCNANDNAND",
+            "requestIdIndex": 1,
+            "tMs": 17.4,
+            "dataLength": 141,
+            "encodedDataLength": 0
+          }
+        },
+        {
+          "method": "Network.loadingFinished",
+          "params": {
+            "requestIdShape": "NANDCCNCNENCNANDNAND",
+            "requestIdIndex": 1,
+            "tMs": 12.4,
+            "encodedDataLength": 323
+          }
+        }
+      ]
+    },
+    "data-url": {
+      "url": "data:text/html;charset=utf-8,%3Ch1%3Edata-url-target%3C%2Fh1%3E",
+      "kind": "goto",
+      "targetId": "B1ED49724F5F57F34CAA8190B08C6F59",
+      "sessionId": "7A8F868D9F6AB1799E3564C0BE0A59C5",
+      "events": [
+        {
+          "method": "Network.requestWillBeSent",
+          "params": {
+            "requestIdShape": "CANFNFBNANBNCNDNENACNA",
+            "requestIdIndex": 0,
+            "loaderIdShape": "CANFNFBNANBNCNDNENACNA",
+            "loaderIdIndex": 0,
+            "documentURL": "data:text/html;charset=utf-8,%3Ch1%3Edata-url-target%3C%2Fh1%3E",
+            "request": {
+              "url": "data:text/html;charset=utf-8,%3Ch1%3Edata-url-target%3C%2Fh1%3E",
+              "method": "GET",
+              "headers": {
+                "keys": [],
+                "valueHash": "811c9dc5"
+              },
+              "mixedContentType": "none",
+              "initialPriority": "VeryHigh",
+              "referrerPolicy": "strict-origin-when-cross-origin",
+              "isSameSite": true
+            },
+            "tMs": 0,
+            "wallTimeOffsetMs": 0,
+            "initiator": {
+              "type": "other"
+            },
+            "redirectHasExtraInfo": false,
+            "type": "Document",
+            "frameIdShape": "BNEDNFNFNFNCAANBNCNFN",
+            "frameIdIndex": 0,
+            "hasUserGesture": false
+          }
+        },
+        {
+          "method": "Network.responseReceived",
+          "params": {
+            "requestIdShape": "CANFNFBNANBNCNDNENACNA",
+            "requestIdIndex": 0,
+            "loaderIdShape": "CANFNFBNANBNCNDNENACNA",
+            "loaderIdIndex": 0,
+            "tMs": 0.6,
+            "type": "Document",
+            "response": {
+              "url": "data:text/html;charset=utf-8,%3Ch1%3Edata-url-target%3C%2Fh1%3E",
+              "status": 200,
+              "statusText": "OK",
+              "headers": {
+                "keys": [
+                  "Content-Type"
+                ],
+                "valueHash": "96c6477e"
+              },
+              "mimeType": "text/html",
+              "charset": "utf-8",
+              "connectionReused": false,
+              "connectionId": "CONNID",
+              "remoteIPAddress": "",
+              "remotePort": "PORT",
+              "fromDiskCache": false,
+              "fromServiceWorker": false,
+              "fromPrefetchCache": false,
+              "encodedDataLength": -1,
+              "protocol": "data",
+              "alternateProtocolUsage": "alternativeJobWonWithoutRace",
+              "securityState": "secure"
+            },
+            "hasExtraInfo": false,
+            "frameIdShape": "BNEDNFNFNFNCAANBNCNFN",
+            "frameIdIndex": 0
+          }
+        },
+        {
+          "method": "Network.dataReceived",
+          "params": {
+            "requestIdShape": "CANFNFBNANBNCNDNENACNA",
+            "requestIdIndex": 0,
+            "tMs": 3.2,
+            "dataLength": 24,
+            "encodedDataLength": 0
+          }
+        },
+        {
+          "method": "Network.loadingFinished",
+          "params": {
+            "requestIdShape": "CANFNFBNANBNCNDNENACNA",
+            "requestIdIndex": 0,
+            "tMs": 0.5,
+            "encodedDataLength": 24
+          }
+        }
+      ]
+    },
+    "post-form": {
+      "url": "http://127.0.0.1:9500/chrome-ref/post-form.html",
+      "kind": "goto",
+      "targetId": "30CB2D5A728A48D619AB2E8C409008C9",
+      "sessionId": "B8988E94D3E72B09173DEC46F83039F0",
+      "events": [
+        {
+          "method": "Network.requestWillBeSent",
+          "params": {
+            "requestIdShape": "NENAFNCNBNBNANEN",
+            "requestIdIndex": 0,
+            "loaderIdShape": "NENAFNCNBNBNANEN",
+            "loaderIdIndex": 0,
+            "documentURL": "http://127.0.0.1:9500/chrome-ref/post-form.html",
+            "request": {
+              "url": "http://127.0.0.1:9500/chrome-ref/post-form.html",
+              "method": "GET",
+              "headers": {
+                "keys": [
+                  "Accept-Language",
+                  "Upgrade-Insecure-Requests",
+                  "User-Agent",
+                  "sec-ch-ua",
+                  "sec-ch-ua-mobile",
+                  "sec-ch-ua-platform"
+                ],
+                "valueHash": "add5e033"
+              },
+              "mixedContentType": "none",
+              "initialPriority": "VeryHigh",
+              "referrerPolicy": "strict-origin-when-cross-origin",
+              "isSameSite": true
+            },
+            "tMs": 0,
+            "wallTimeOffsetMs": 0,
+            "initiator": {
+              "type": "other"
+            },
+            "redirectHasExtraInfo": false,
+            "type": "Document",
+            "frameIdShape": "NCBNDNANANDNABNENCNCN",
+            "frameIdIndex": 0,
+            "hasUserGesture": false
+          }
+        },
+        {
+          "method": "Network.requestWillBeSentExtraInfo",
+          "params": {
+            "requestIdShape": "NENAFNCNBNBNANEN",
+            "requestIdIndex": 0,
+            "associatedCookies": [],
+            "headers": {
+              "keys": [
+                "Accept",
+                "Accept-Encoding",
+                "Accept-Language",
+                "Connection",
+                "Host",
+                "Sec-Fetch-Dest",
+                "Sec-Fetch-Mode",
+                "Sec-Fetch-Site",
+                "Sec-Fetch-User",
+                "Upgrade-Insecure-Requests",
+                "User-Agent",
+                "sec-ch-ua",
+                "sec-ch-ua-mobile",
+                "sec-ch-ua-platform"
+              ],
+              "valueHash": "11aed42d"
+            },
+            "connectTiming": {
+              "requestTime": 1041088.627969
+            },
+            "siteHasCookieInOtherPartition": false
+          }
+        },
+        {
+          "method": "Network.responseReceivedExtraInfo",
+          "params": {
+            "requestIdShape": "NENAFNCNBNBNANEN",
+            "requestIdIndex": 0,
+            "blockedCookies": [],
+            "headers": {
+              "keys": [
+                "Connection",
+                "Content-Type",
+                "Date",
+                "Keep-Alive",
+                "Transfer-Encoding"
+              ],
+              "valueHash": "44f45530"
+            },
+            "resourceIPAddressSpace": "Local",
+            "statusCode": 200,
+            "headersText": "9154cc5a",
+            "cookiePartitionKey": {
+              "topLevelSite": "http://127.0.0.1",
+              "hasCrossSiteAncestor": false
+            },
+            "cookiePartitionKeyOpaque": false,
+            "exemptedCookies": []
+          }
+        },
+        {
+          "method": "Network.responseReceived",
+          "params": {
+            "requestIdShape": "NENAFNCNBNBNANEN",
+            "requestIdIndex": 0,
+            "loaderIdShape": "NENAFNCNBNBNANEN",
+            "loaderIdIndex": 0,
+            "tMs": 2.4,
+            "type": "Document",
+            "response": {
+              "url": "http://127.0.0.1:9500/chrome-ref/post-form.html",
+              "status": 200,
+              "statusText": "OK",
+              "headers": {
+                "keys": [
+                  "Connection",
+                  "Content-Type",
+                  "Date",
+                  "Keep-Alive",
+                  "Transfer-Encoding"
+                ],
+                "valueHash": "44f45530"
+              },
+              "mimeType": "text/html",
+              "charset": "utf-8",
+              "connectionReused": true,
+              "connectionId": "CONNID",
+              "remoteIPAddress": "IP",
+              "remotePort": "PORT",
+              "fromDiskCache": false,
+              "fromServiceWorker": false,
+              "fromPrefetchCache": false,
+              "encodedDataLength": 171,
+              "timing": [
+                "connectEnd",
+                "connectStart",
+                "dnsEnd",
+                "dnsStart",
+                "proxyEnd",
+                "proxyStart",
+                "pushEnd",
+                "pushStart",
+                "receiveHeadersEnd",
+                "receiveHeadersStart",
+                "requestTime",
+                "sendEnd",
+                "sendStart",
+                "sslEnd",
+                "sslStart",
+                "workerFetchStart",
+                "workerReady",
+                "workerRespondWithSettled",
+                "workerStart"
+              ],
+              "responseTime": "TIME",
+              "protocol": "http/1.1",
+              "alternateProtocolUsage": "unspecifiedReason",
+              "securityState": "secure"
+            },
+            "hasExtraInfo": true,
+            "frameIdShape": "NCBNDNANANDNABNENCNCN",
+            "frameIdIndex": 0
+          }
+        },
+        {
+          "method": "Network.dataReceived",
+          "params": {
+            "requestIdShape": "NENAFNCNBNBNANEN",
+            "requestIdIndex": 0,
+            "tMs": 5.1,
+            "dataLength": 346,
+            "encodedDataLength": 0
+          }
+        },
+        {
+          "method": "Network.loadingFinished",
+          "params": {
+            "requestIdShape": "NENAFNCNBNBNANEN",
+            "requestIdIndex": 0,
+            "tMs": 2.2,
+            "encodedDataLength": 529
+          }
+        },
+        {
+          "method": "Network.requestWillBeSent",
+          "params": {
+            "requestIdShape": "NCCENDNDBNENEAFN",
+            "requestIdIndex": 1,
+            "loaderIdShape": "NCCENDNDBNENEAFN",
+            "loaderIdIndex": 1,
+            "documentURL": "http://127.0.0.1:9500/chrome-ref/echo",
+            "request": {
+              "url": "http://127.0.0.1:9500/chrome-ref/echo",
+              "method": "POST",
+              "headers": {
+                "keys": [
+                  "Accept-Language",
+                  "Content-Type",
+                  "Origin",
+                  "Referer",
+                  "Upgrade-Insecure-Requests",
+                  "User-Agent",
+                  "sec-ch-ua",
+                  "sec-ch-ua-mobile",
+                  "sec-ch-ua-platform"
+                ],
+                "valueHash": "56dcd5d6"
+              },
+              "postData": "field=value",
+              "hasPostData": true,
+              "postDataEntries": [
+                {
+                  "bytes": "ZmllbGQ9dmFsdWU="
+                }
+              ],
+              "mixedContentType": "none",
+              "initialPriority": "VeryHigh",
+              "referrerPolicy": "strict-origin-when-cross-origin",
+              "isSameSite": true
+            },
+            "tMs": 13.7,
+            "wallTimeOffsetMs": 14,
+            "initiator": {
+              "type": "other"
+            },
+            "redirectHasExtraInfo": false,
+            "type": "Document",
+            "frameIdShape": "NCBNDNANANDNABNENCNCN",
+            "frameIdIndex": 0,
+            "hasUserGesture": false
+          }
+        },
+        {
+          "method": "Network.requestWillBeSentExtraInfo",
+          "params": {
+            "requestIdShape": "NCCENDNDBNENEAFN",
+            "requestIdIndex": 1,
+            "associatedCookies": [],
+            "headers": {
+              "keys": [
+                "Accept",
+                "Accept-Encoding",
+                "Accept-Language",
+                "Cache-Control",
+                "Connection",
+                "Content-Length",
+                "Content-Type",
+                "Host",
+                "Origin",
+                "Referer",
+                "Sec-Fetch-Dest",
+                "Sec-Fetch-Mode",
+                "Sec-Fetch-Site",
+                "Upgrade-Insecure-Requests",
+                "User-Agent",
+                "sec-ch-ua",
+                "sec-ch-ua-mobile",
+                "sec-ch-ua-platform"
+              ],
+              "valueHash": "6f4d1a84"
+            },
+            "connectTiming": {
+              "requestTime": 1041088.641745
+            },
+            "clientSecurityState": {
+              "initiatorIsSecureContext": true,
+              "initiatorIPAddressSpace": "Local",
+              "privateNetworkRequestPolicy": "Allow"
+            },
+            "siteHasCookieInOtherPartition": false
+          }
+        },
+        {
+          "method": "Network.responseReceivedExtraInfo",
+          "params": {
+            "requestIdShape": "NCCENDNDBNENEAFN",
+            "requestIdIndex": 1,
+            "blockedCookies": [],
+            "headers": {
+              "keys": [
+                "Connection",
+                "Content-Type",
+                "Date",
+                "Keep-Alive",
+                "Transfer-Encoding"
+              ],
+              "valueHash": "44f45530"
+            },
+            "resourceIPAddressSpace": "Local",
+            "statusCode": 200,
+            "headersText": "9154cc5a",
+            "cookiePartitionKey": {
+              "topLevelSite": "http://127.0.0.1",
+              "hasCrossSiteAncestor": false
+            },
+            "cookiePartitionKeyOpaque": false,
+            "exemptedCookies": []
+          }
+        },
+        {
+          "method": "Network.responseReceived",
+          "params": {
+            "requestIdShape": "NCCENDNDBNENEAFN",
+            "requestIdIndex": 1,
+            "loaderIdShape": "NCCENDNDBNENEAFN",
+            "loaderIdIndex": 1,
+            "tMs": 16.1,
+            "type": "Document",
+            "response": {
+              "url": "http://127.0.0.1:9500/chrome-ref/echo",
+              "status": 200,
+              "statusText": "OK",
+              "headers": {
+                "keys": [
+                  "Connection",
+                  "Content-Type",
+                  "Date",
+                  "Keep-Alive",
+                  "Transfer-Encoding"
+                ],
+                "valueHash": "44f45530"
+              },
+              "mimeType": "text/html",
+              "charset": "utf-8",
+              "connectionReused": true,
+              "connectionId": "CONNID",
+              "remoteIPAddress": "IP",
+              "remotePort": "PORT",
+              "fromDiskCache": false,
+              "fromServiceWorker": false,
+              "fromPrefetchCache": false,
+              "encodedDataLength": 171,
+              "timing": [
+                "connectEnd",
+                "connectStart",
+                "dnsEnd",
+                "dnsStart",
+                "proxyEnd",
+                "proxyStart",
+                "pushEnd",
+                "pushStart",
+                "receiveHeadersEnd",
+                "receiveHeadersStart",
+                "requestTime",
+                "sendEnd",
+                "sendStart",
+                "sslEnd",
+                "sslStart",
+                "workerFetchStart",
+                "workerReady",
+                "workerRespondWithSettled",
+                "workerStart"
+              ],
+              "responseTime": "TIME",
+              "protocol": "http/1.1",
+              "alternateProtocolUsage": "unspecifiedReason",
+              "securityState": "secure"
+            },
+            "hasExtraInfo": true,
+            "frameIdShape": "NCBNDNANANDNABNENCNCN",
+            "frameIdIndex": 0
+          }
+        },
+        {
+          "method": "Network.dataReceived",
+          "params": {
+            "requestIdShape": "NCCENDNDBNENEAFN",
+            "requestIdIndex": 1,
+            "tMs": 17.9,
+            "dataLength": 154,
+            "encodedDataLength": 0
+          }
+        },
+        {
+          "method": "Network.loadingFinished",
+          "params": {
+            "requestIdShape": "NCCENDNDBNENEAFN",
+            "requestIdIndex": 1,
+            "tMs": 15.9,
+            "encodedDataLength": 336
+          }
+        }
+      ]
+    },
+    "missing-404": {
+      "url": "http://127.0.0.1:9500/chrome-ref/nope.html",
+      "kind": "goto",
+      "targetId": "FC1E227800CDBE122FA4D14F752D8807",
+      "sessionId": "DF4C5263C7CBE23721E3F5B34BD5AB1A",
+      "events": [
+        {
+          "method": "Network.requestWillBeSent",
+          "params": {
+            "requestIdShape": "BCNDFNBNCNDENDCNBNEEENBN",
+            "requestIdIndex": 0,
+            "loaderIdShape": "BCNDFNBNCNDENDCNBNEEENBN",
+            "loaderIdIndex": 0,
+            "documentURL": "http://127.0.0.1:9500/chrome-ref/nope.html",
+            "request": {
+              "url": "http://127.0.0.1:9500/chrome-ref/nope.html",
+              "method": "GET",
+              "headers": {
+                "keys": [
+                  "Accept-Language",
+                  "Upgrade-Insecure-Requests",
+                  "User-Agent",
+                  "sec-ch-ua",
+                  "sec-ch-ua-mobile",
+                  "sec-ch-ua-platform"
+                ],
+                "valueHash": "add5e033"
+              },
+              "mixedContentType": "none",
+              "initialPriority": "VeryHigh",
+              "referrerPolicy": "strict-origin-when-cross-origin",
+              "isSameSite": true
+            },
+            "tMs": 0,
+            "wallTimeOffsetMs": 0,
+            "initiator": {
+              "type": "other"
+            },
+            "redirectHasExtraInfo": false,
+            "type": "Document",
+            "frameIdShape": "FCNENCDBENFANDNFNDN",
+            "frameIdIndex": 0,
+            "hasUserGesture": false
+          }
+        },
+        {
+          "method": "Network.requestWillBeSentExtraInfo",
+          "params": {
+            "requestIdShape": "BCNDFNBNCNDENDCNBNEEENBN",
+            "requestIdIndex": 0,
+            "associatedCookies": [],
+            "headers": {
+              "keys": [
+                "Accept",
+                "Accept-Encoding",
+                "Accept-Language",
+                "Connection",
+                "Host",
+                "Sec-Fetch-Dest",
+                "Sec-Fetch-Mode",
+                "Sec-Fetch-Site",
+                "Sec-Fetch-User",
+                "Upgrade-Insecure-Requests",
+                "User-Agent",
+                "sec-ch-ua",
+                "sec-ch-ua-mobile",
+                "sec-ch-ua-platform"
+              ],
+              "valueHash": "11aed42d"
+            },
+            "connectTiming": {
+              "requestTime": 1041091.154292
+            },
+            "siteHasCookieInOtherPartition": false
+          }
+        },
+        {
+          "method": "Network.responseReceived",
+          "params": {
+            "requestIdShape": "BCNDFNBNCNDENDCNBNEEENBN",
+            "requestIdIndex": 0,
+            "loaderIdShape": "BCNDFNBNCNDENDCNBNEEENBN",
+            "loaderIdIndex": 0,
+            "tMs": 2.4,
+            "type": "Document",
+            "response": {
+              "url": "http://127.0.0.1:9500/chrome-ref/nope.html",
+              "status": 404,
+              "statusText": "Not Found",
+              "headers": {
+                "keys": [
+                  "Connection",
+                  "Content-Type",
+                  "Date",
+                  "Keep-Alive",
+                  "Transfer-Encoding"
+                ],
+                "valueHash": "7f66b3a3"
+              },
+              "mimeType": "text/html",
+              "charset": "utf-8",
+              "connectionReused": true,
+              "connectionId": "CONNID",
+              "remoteIPAddress": "IP",
+              "remotePort": "PORT",
+              "fromDiskCache": false,
+              "fromServiceWorker": false,
+              "fromPrefetchCache": false,
+              "encodedDataLength": 178,
+              "timing": [
+                "connectEnd",
+                "connectStart",
+                "dnsEnd",
+                "dnsStart",
+                "proxyEnd",
+                "proxyStart",
+                "pushEnd",
+                "pushStart",
+                "receiveHeadersEnd",
+                "receiveHeadersStart",
+                "requestTime",
+                "sendEnd",
+                "sendStart",
+                "sslEnd",
+                "sslStart",
+                "workerFetchStart",
+                "workerReady",
+                "workerRespondWithSettled",
+                "workerStart"
+              ],
+              "responseTime": "TIME",
+              "protocol": "http/1.1",
+              "alternateProtocolUsage": "unspecifiedReason",
+              "securityState": "secure"
+            },
+            "hasExtraInfo": true,
+            "frameIdShape": "FCNENCDBENFANDNFNDN",
+            "frameIdIndex": 0
+          }
+        },
+        {
+          "method": "Network.responseReceivedExtraInfo",
+          "params": {
+            "requestIdShape": "BCNDFNBNCNDENDCNBNEEENBN",
+            "requestIdIndex": 0,
+            "blockedCookies": [],
+            "headers": {
+              "keys": [
+                "Connection",
+                "Content-Type",
+                "Date",
+                "Keep-Alive",
+                "Transfer-Encoding"
+              ],
+              "valueHash": "7f66b3a3"
+            },
+            "resourceIPAddressSpace": "Local",
+            "statusCode": 404,
+            "headersText": "d5c87284",
+            "cookiePartitionKey": {
+              "topLevelSite": "http://127.0.0.1",
+              "hasCrossSiteAncestor": false
+            },
+            "cookiePartitionKeyOpaque": false,
+            "exemptedCookies": []
+          }
+        },
+        {
+          "method": "Network.dataReceived",
+          "params": {
+            "requestIdShape": "BCNDFNBNCNDENDCNBNEEENBN",
+            "requestIdIndex": 0,
+            "tMs": 4.8,
+            "dataLength": 116,
+            "encodedDataLength": 0
+          }
+        },
+        {
+          "method": "Network.loadingFinished",
+          "params": {
+            "requestIdShape": "BCNDFNBNCNDENDCNBNEEENBN",
+            "requestIdIndex": 0,
+            "tMs": 1.7,
+            "encodedDataLength": 305
+          }
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,22 @@
+[package]
+name = "ipc"
+version = "0.1.0"
+edition = "2021"
+description = "IPC: shared memory rings, process communication"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/kyvelix/kyvelix"
+
+[features]
+default = []
+shmem = []
+
+[dependencies]
+kyvelix-core = { package = "core", path = "../core" }
+thiserror = { workspace = true }
+smallvec = { workspace = true }
+memmap2 = { workspace = true }
+nix = { workspace = true }
+crossbeam = { workspace = true }
+parking_lot = { workspace = true }
+libc = { version = "0.2" }
+uuid = { workspace = true }

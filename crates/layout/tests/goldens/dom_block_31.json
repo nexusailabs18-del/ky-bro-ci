@@ -1,0 +1,27 @@
+{
+  "kind": "dom",
+  "name": "dom_block_31",
+  "viewport": 800.0,
+  "html": "<div id='outer'><div id='inner' style='height:30px'></div></div><div id='next' style='height:1px'></div>",
+  "css": "",
+  "expected": {
+    "inner": {
+      "x": 0.0,
+      "y": 0.0,
+      "w": 800.0,
+      "h": 30.0
+    },
+    "next": {
+      "x": 0.0,
+      "y": 30.0,
+      "w": 800.0,
+      "h": 1.0
+    },
+    "outer": {
+      "x": 0.0,
+      "y": 0.0,
+      "w": 800.0,
+      "h": 30.0
+    }
+  }
+}

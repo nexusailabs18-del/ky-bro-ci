@@ -1,0 +1,2546 @@
+{
+  "cases": {
+    "simple": {
+      "url": "http://127.0.0.1:9500/chrome-ref/simple.html",
+      "chromeEventCount": 13,
+      "oursEventCount": 12,
+      "chromeMethodCounts": {
+        "Network.requestWillBeSent": 2,
+        "Network.requestWillBeSentExtraInfo": 2,
+        "Network.responseReceivedExtraInfo": 2,
+        "Network.responseReceived": 2,
+        "Network.dataReceived": 3,
+        "Network.loadingFinished": 2
+      },
+      "oursMethodCounts": {
+        "Network.requestWillBeSent": 2,
+        "Network.requestWillBeSentExtraInfo": 2,
+        "Network.responseReceivedExtraInfo": 2,
+        "Network.responseReceived": 2,
+        "Network.dataReceived": 2,
+        "Network.loadingFinished": 2
+      },
+      "missingEvents": [],
+      "extraEvents": [],
+      "countMismatches": [
+        {
+          "method": "Network.dataReceived",
+          "chromeCount": 3,
+          "oursCount": 2
+        }
+      ],
+      "fieldDivergences": [
+        {
+          "method": "Network.requestWillBeSent",
+          "occurrence": 0,
+          "missingFields": [],
+          "extraFields": [
+            "networkIdShape"
+          ],
+          "typeMismatches": []
+        },
+        {
+          "method": "Network.requestWillBeSent",
+          "occurrence": 1,
+          "missingFields": [],
+          "extraFields": [
+            "initiator.columnNumber",
+            "initiator.lineNumber",
+            "initiator.url",
+            "networkIdShape"
+          ],
+          "typeMismatches": []
+        },
+        {
+          "method": "Network.requestWillBeSentExtraInfo",
+          "occurrence": 1,
+          "missingFields": [
+            "clientSecurityState.initiatorIsSecureContext",
+            "clientSecurityState.initiatorIPAddressSpace",
+            "clientSecurityState.privateNetworkRequestPolicy"
+          ],
+          "extraFields": [],
+          "typeMismatches": []
+        }
+      ],
+      "orderingDivergences": [
+        {
+          "chrome": [
+            "requestWillBeSent#0",
+            "requestWillBeSentExtraInfo#0",
+            "responseReceivedExtraInfo#0",
+            "responseReceived#0",
+            "dataReceived#0",
+            "loadingFinished#0",
+            "requestWillBeSent#1",
+            "requestWillBeSentExtraInfo#1",
+            "responseReceivedExtraInfo#1",
+            "responseReceived#1",
+            "dataReceived#1",
+            "dataReceived#1",
+            "loadingFinished#1"
+          ],
+          "ours": [
+            "requestWillBeSent#0",
+            "requestWillBeSentExtraInfo#0",
+            "responseReceivedExtraInfo#0",
+            "responseReceived#0",
+            "dataReceived#0",
+            "loadingFinished#0",
+            "requestWillBeSent#1",
+            "requestWillBeSentExtraInfo#1",
+            "responseReceivedExtraInfo#1",
+            "responseReceived#1",
+            "dataReceived#1",
+            "loadingFinished#1"
+          ]
+        }
+      ],
+      "idShapeDivergences": [
+        {
+          "field": "requestIdShape",
+          "chrome": [
+            "ECNBDNCNCCENFNCDNFFNCF",
+            "N.N"
+          ],
+          "ours": [
+            "deNfNeNbNbNfNdNaNb",
+            "N.N"
+          ]
+        },
+        {
+          "field": "loaderIdShape",
+          "chrome": [
+            "ECNBDNCNCCENFNCDNFFNCF"
+          ],
+          "ours": [
+            "deNfNeNbNbNfNdNaNb"
+          ]
+        },
+        {
+          "field": "frameIdShape",
+          "chrome": [
+            "AFBNCNFNBNCNCANCANEBANC"
+          ],
+          "ours": [
+            "NmNbNvcNgwNazcbNkxNdsyf"
+          ]
+        }
+      ],
+      "monotonicity": {
+        "chromeTimestampCount": 9,
+        "oursTimestampCount": 8,
+        "chromeTimestampMonotonic": false,
+        "oursTimestampMonotonic": true,
+        "chromeWallTimeCount": 2,
+        "oursWallTimeCount": 2,
+        "chromeWallTimeMonotonic": true,
+        "oursWallTimeMonotonic": true
+      },
+      "redirectChaining": {
+        "chromeRequestWillBeSent": 2,
+        "oursRequestWillBeSent": 2,
+        "chromeWithRedirectResponse": 0,
+        "oursWithRedirectResponse": 0,
+        "chromeUrls": [
+          "/chrome-ref/simple.html",
+          "/favicon.ico"
+        ],
+        "oursUrls": [
+          "/chrome-ref/simple.html",
+          "/favicon.ico"
+        ],
+        "chromeResponseReceived": 2,
+        "oursResponseReceived": 2,
+        "chromeLoadingFinished": 2,
+        "oursLoadingFinished": 2
+      },
+      "subresourceCoverage": {
+        "chromeUrls": [
+          "/chrome-ref/simple.html",
+          "/favicon.ico"
+        ],
+        "oursUrls": [
+          "/chrome-ref/simple.html",
+          "/favicon.ico"
+        ],
+        "missingFromOurs": []
+      },
+      "errors": [],
+      "headerDivergences": []
+    },
+    "subresources": {
+      "url": "http://127.0.0.1:9500/chrome-ref/subresources.html",
+      "chromeEventCount": 27,
+      "oursEventCount": 24,
+      "chromeMethodCounts": {
+        "Network.requestWillBeSent": 4,
+        "Network.requestWillBeSentExtraInfo": 4,
+        "Network.responseReceivedExtraInfo": 4,
+        "Network.responseReceived": 4,
+        "Network.dataReceived": 7,
+        "Network.loadingFinished": 4
+      },
+      "oursMethodCounts": {
+        "Network.requestWillBeSent": 4,
+        "Network.requestWillBeSentExtraInfo": 4,
+        "Network.responseReceivedExtraInfo": 4,
+        "Network.responseReceived": 4,
+        "Network.dataReceived": 4,
+        "Network.loadingFinished": 4
+      },
+      "missingEvents": [],
+      "extraEvents": [],
+      "countMismatches": [
+        {
+          "method": "Network.dataReceived",
+          "chromeCount": 7,
+          "oursCount": 4
+        }
+      ],
+      "fieldDivergences": [
+        {
+          "method": "Network.requestWillBeSent",
+          "occurrence": 0,
+          "missingFields": [],
+          "extraFields": [
+            "networkIdShape"
+          ],
+          "typeMismatches": []
+        },
+        {
+          "method": "Network.requestWillBeSent",
+          "occurrence": 1,
+          "missingFields": [],
+          "extraFields": [
+            "networkIdShape"
+          ],
+          "typeMismatches": []
+        },
+        {
+          "method": "Network.requestWillBeSent",
+          "occurrence": 2,
+          "missingFields": [],
+          "extraFields": [
+            "networkIdShape"
+          ],
+          "typeMismatches": []
+        },
+        {
+          "method": "Network.requestWillBeSent",
+          "occurrence": 3,
+          "missingFields": [],
+          "extraFields": [
+            "networkIdShape"
+          ],
+          "typeMismatches": []
+        },
+        {
+          "method": "Network.requestWillBeSentExtraInfo",
+          "occurrence": 1,
+          "missingFields": [
+            "clientSecurityState.initiatorIsSecureContext",
+            "clientSecurityState.initiatorIPAddressSpace",
+            "clientSecurityState.privateNetworkRequestPolicy"
+          ],
+          "extraFields": [],
+          "typeMismatches": []
+        },
+        {
+          "method": "Network.requestWillBeSentExtraInfo",
+          "occurrence": 2,
+          "missingFields": [
+            "clientSecurityState.initiatorIsSecureContext",
+            "clientSecurityState.initiatorIPAddressSpace",
+            "clientSecurityState.privateNetworkRequestPolicy"
+          ],
+          "extraFields": [],
+          "typeMismatches": []
+        },
+        {
+          "method": "Network.requestWillBeSentExtraInfo",
+          "occurrence": 3,
+          "missingFields": [
+            "clientSecurityState.initiatorIsSecureContext",
+            "clientSecurityState.initiatorIPAddressSpace",
+            "clientSecurityState.privateNetworkRequestPolicy"
+          ],
+          "extraFields": [],
+          "typeMismatches": []
+        }
+      ],
+      "orderingDivergences": [
+        {
+          "chrome": [
+            "requestWillBeSent#0",
+            "requestWillBeSentExtraInfo#0",
+            "responseReceivedExtraInfo#0",
+            "responseReceived#0",
+            "dataReceived#0",
+            "requestWillBeSent#1",
+            "requestWillBeSent#2",
+            "requestWillBeSent#3",
+            "responseReceived#1",
+            "dataReceived#1",
+            "loadingFinished#0",
+            "dataReceived#1",
+            "loadingFinished#1",
+            "responseReceived#2",
+            "dataReceived#2",
+            "dataReceived#2",
+            "loadingFinished#2",
+            "requestWillBeSentExtraInfo#1",
+            "requestWillBeSentExtraInfo#2",
+            "responseReceivedExtraInfo#1",
+            "responseReceivedExtraInfo#2",
+            "requestWillBeSentExtraInfo#3",
+            "responseReceivedExtraInfo#3",
+            "responseReceived#3",
+            "dataReceived#3",
+            "dataReceived#3",
+            "loadingFinished#3"
+          ],
+          "ours": [
+            "requestWillBeSent#0",
+            "requestWillBeSentExtraInfo#0",
+            "responseReceivedExtraInfo#0",
+            "responseReceived#0",
+            "dataReceived#0",
+            "loadingFinished#0",
+            "requestWillBeSent#1",
+            "requestWillBeSentExtraInfo#1",
+            "responseReceivedExtraInfo#1",
+            "responseReceived#1",
+            "dataReceived#1",
+            "loadingFinished#1",
+            "requestWillBeSent#2",
+            "requestWillBeSentExtraInfo#2",
+            "responseReceivedExtraInfo#2",
+            "responseReceived#2",
+            "dataReceived#2",
+            "loadingFinished#2",
+            "requestWillBeSent#3",
+            "requestWillBeSentExtraInfo#3",
+            "responseReceivedExtraInfo#3",
+            "responseReceived#3",
+            "dataReceived#3",
+            "loadingFinished#3"
+          ]
+        }
+      ],
+      "idShapeDivergences": [
+        {
+          "field": "requestIdShape",
+          "chrome": [
+            "NDNANECENDNBAFNDABNFFBNDNEN",
+            "N.N"
+          ],
+          "ours": [
+            "NeNcaeeNeNfcNcfaNcNab",
+            "N.N"
+          ]
+        },
+        {
+          "field": "loaderIdShape",
+          "chrome": [
+            "NDNANECENDNBAFNDABNFFBNDNEN"
+          ],
+          "ours": [
+            "NeNcaeeNeNfcNcfaNcNab"
+          ]
+        },
+        {
+          "field": "frameIdShape",
+          "chrome": [
+            "ACDANCCCNENANFFNBANF"
+          ],
+          "ours": [
+            "NmNbNvenyrNsNqjnkqrdteyz"
+          ]
+        }
+      ],
+      "monotonicity": {
+        "chromeTimestampCount": 19,
+        "oursTimestampCount": 16,
+        "chromeTimestampMonotonic": false,
+        "oursTimestampMonotonic": true,
+        "chromeWallTimeCount": 4,
+        "oursWallTimeCount": 4,
+        "chromeWallTimeMonotonic": true,
+        "oursWallTimeMonotonic": true
+      },
+      "redirectChaining": {
+        "chromeRequestWillBeSent": 4,
+        "oursRequestWillBeSent": 4,
+        "chromeWithRedirectResponse": 0,
+        "oursWithRedirectResponse": 0,
+        "chromeUrls": [
+          "/chrome-ref/subresources.html",
+          "/chrome-ref/style.css",
+          "/chrome-ref/app.js",
+          "/chrome-ref/pixel.png"
+        ],
+        "oursUrls": [
+          "/chrome-ref/subresources.html",
+          "/chrome-ref/pixel.png",
+          "/chrome-ref/style.css",
+          "/chrome-ref/app.js"
+        ],
+        "chromeResponseReceived": 4,
+        "oursResponseReceived": 4,
+        "chromeLoadingFinished": 4,
+        "oursLoadingFinished": 4
+      },
+      "subresourceCoverage": {
+        "chromeUrls": [
+          "/chrome-ref/subresources.html",
+          "/chrome-ref/style.css",
+          "/chrome-ref/app.js",
+          "/chrome-ref/pixel.png"
+        ],
+        "oursUrls": [
+          "/chrome-ref/subresources.html",
+          "/chrome-ref/pixel.png",
+          "/chrome-ref/style.css",
+          "/chrome-ref/app.js"
+        ],
+        "missingFromOurs": []
+      },
+      "errors": [],
+      "headerDivergences": []
+    },
+    "redirect-chain": {
+      "url": "http://127.0.0.1:9500/chrome-ref/redirect-start.html",
+      "chromeEventCount": 12,
+      "oursEventCount": 12,
+      "chromeMethodCounts": {
+        "Network.requestWillBeSent": 3,
+        "Network.requestWillBeSentExtraInfo": 3,
+        "Network.responseReceivedExtraInfo": 3,
+        "Network.responseReceived": 1,
+        "Network.dataReceived": 1,
+        "Network.loadingFinished": 1
+      },
+      "oursMethodCounts": {
+        "Network.requestWillBeSent": 3,
+        "Network.requestWillBeSentExtraInfo": 3,
+        "Network.responseReceivedExtraInfo": 3,
+        "Network.responseReceived": 1,
+        "Network.dataReceived": 1,
+        "Network.loadingFinished": 1
+      },
+      "missingEvents": [],
+      "extraEvents": [],
+      "countMismatches": [],
+      "fieldDivergences": [
+        {
+          "method": "Network.requestWillBeSent",
+          "occurrence": 0,
+          "missingFields": [],
+          "extraFields": [
+            "networkIdShape"
+          ],
+          "typeMismatches": []
+        },
+        {
+          "method": "Network.requestWillBeSent",
+          "occurrence": 1,
+          "missingFields": [],
+          "extraFields": [
+            "networkIdShape"
+          ],
+          "typeMismatches": []
+        },
+        {
+          "method": "Network.requestWillBeSent",
+          "occurrence": 2,
+          "missingFields": [],
+          "extraFields": [
+            "networkIdShape"
+          ],
+          "typeMismatches": []
+        }
+      ],
+      "orderingDivergences": [
+        {
+          "chrome": [
+            "requestWillBeSent#0",
+            "requestWillBeSentExtraInfo#0",
+            "requestWillBeSent#0",
+            "responseReceivedExtraInfo#0",
+            "requestWillBeSentExtraInfo#0",
+            "requestWillBeSent#0",
+            "responseReceivedExtraInfo#0",
+            "requestWillBeSentExtraInfo#0",
+            "responseReceivedExtraInfo#0",
+            "responseReceived#0",
+            "dataReceived#0",
+            "loadingFinished#0"
+          ],
+          "ours": [
+            "requestWillBeSent#0",
+            "requestWillBeSentExtraInfo#0",
+            "requestWillBeSent#0",
+            "requestWillBeSentExtraInfo#0",
+            "responseReceivedExtraInfo#0",
+            "requestWillBeSent#0",
+            "requestWillBeSentExtraInfo#0",
+            "responseReceivedExtraInfo#0",
+            "responseReceivedExtraInfo#0",
+            "responseReceived#0",
+            "dataReceived#0",
+            "loadingFinished#0"
+          ]
+        }
+      ],
+      "idShapeDivergences": [
+        {
+          "field": "requestIdShape",
+          "chrome": [
+            "NBENAABFDNFNADBNCNBDFN"
+          ],
+          "ours": [
+            "NdNeNbNaNeNaeNdNcNd"
+          ]
+        },
+        {
+          "field": "loaderIdShape",
+          "chrome": [
+            "NBENAABFDNFNADBNCNBDFN"
+          ],
+          "ours": [
+            "NdNeNbNaNeNaeNdNcNd"
+          ]
+        },
+        {
+          "field": "frameIdShape",
+          "chrome": [
+            "CBNFNCEANENFNFNDFNB"
+          ],
+          "ours": [
+            "NmNbNvhNfevNhNetfrkNpx"
+          ]
+        }
+      ],
+      "monotonicity": {
+        "chromeTimestampCount": 6,
+        "oursTimestampCount": 6,
+        "chromeTimestampMonotonic": false,
+        "oursTimestampMonotonic": true,
+        "chromeWallTimeCount": 3,
+        "oursWallTimeCount": 3,
+        "chromeWallTimeMonotonic": true,
+        "oursWallTimeMonotonic": true
+      },
+      "redirectChaining": {
+        "chromeRequestWillBeSent": 3,
+        "oursRequestWillBeSent": 3,
+        "chromeWithRedirectResponse": 2,
+        "oursWithRedirectResponse": 2,
+        "chromeUrls": [
+          "/chrome-ref/redirect-start.html",
+          "/chrome-ref/redirect-mid.html",
+          "/chrome-ref/redirect-end.html"
+        ],
+        "oursUrls": [
+          "/chrome-ref/redirect-start.html",
+          "/chrome-ref/redirect-mid.html",
+          "/chrome-ref/redirect-end.html"
+        ],
+        "chromeResponseReceived": 1,
+        "oursResponseReceived": 1,
+        "chromeLoadingFinished": 1,
+        "oursLoadingFinished": 1
+      },
+      "subresourceCoverage": {
+        "chromeUrls": [
+          "/chrome-ref/redirect-start.html",
+          "/chrome-ref/redirect-mid.html",
+          "/chrome-ref/redirect-end.html"
+        ],
+        "oursUrls": [
+          "/chrome-ref/redirect-start.html",
+          "/chrome-ref/redirect-mid.html",
+          "/chrome-ref/redirect-end.html"
+        ],
+        "missingFromOurs": []
+      },
+      "errors": [],
+      "headerDivergences": []
+    },
+    "xhr": {
+      "url": "http://127.0.0.1:9500/chrome-ref/xhr.html",
+      "chromeEventCount": 13,
+      "oursEventCount": 12,
+      "chromeMethodCounts": {
+        "Network.requestWillBeSent": 2,
+        "Network.requestWillBeSentExtraInfo": 2,
+        "Network.responseReceivedExtraInfo": 2,
+        "Network.responseReceived": 2,
+        "Network.dataReceived": 3,
+        "Network.loadingFinished": 2
+      },
+      "oursMethodCounts": {
+        "Network.requestWillBeSent": 2,
+        "Network.requestWillBeSentExtraInfo": 2,
+        "Network.responseReceivedExtraInfo": 2,
+        "Network.responseReceived": 2,
+        "Network.dataReceived": 2,
+        "Network.loadingFinished": 2
+      },
+      "missingEvents": [],
+      "extraEvents": [],
+      "countMismatches": [
+        {
+          "method": "Network.dataReceived",
+          "chromeCount": 3,
+          "oursCount": 2
+        }
+      ],
+      "fieldDivergences": [
+        {
+          "method": "Network.requestWillBeSent",
+          "occurrence": 0,
+          "missingFields": [],
+          "extraFields": [
+            "networkIdShape"
+          ],
+          "typeMismatches": []
+        },
+        {
+          "method": "Network.requestWillBeSent",
+          "occurrence": 1,
+          "missingFields": [],
+          "extraFields": [
+            "networkIdShape"
+          ],
+          "typeMismatches": []
+        },
+        {
+          "method": "Network.requestWillBeSentExtraInfo",
+          "occurrence": 1,
+          "missingFields": [
+            "clientSecurityState.initiatorIsSecureContext",
+            "clientSecurityState.initiatorIPAddressSpace",
+            "clientSecurityState.privateNetworkRequestPolicy"
+          ],
+          "extraFields": [],
+          "typeMismatches": []
+        }
+      ],
+      "orderingDivergences": [
+        {
+          "chrome": [
+            "requestWillBeSent#0",
+            "requestWillBeSentExtraInfo#0",
+            "responseReceivedExtraInfo#0",
+            "responseReceived#0",
+            "dataReceived#0",
+            "requestWillBeSent#1",
+            "loadingFinished#0",
+            "requestWillBeSentExtraInfo#1",
+            "responseReceivedExtraInfo#1",
+            "responseReceived#1",
+            "dataReceived#1",
+            "dataReceived#1",
+            "loadingFinished#1"
+          ],
+          "ours": [
+            "requestWillBeSent#0",
+            "requestWillBeSentExtraInfo#0",
+            "responseReceivedExtraInfo#0",
+            "responseReceived#0",
+            "dataReceived#0",
+            "loadingFinished#0",
+            "requestWillBeSent#1",
+            "requestWillBeSentExtraInfo#1",
+            "responseReceivedExtraInfo#1",
+            "responseReceived#1",
+            "dataReceived#1",
+            "loadingFinished#1"
+          ]
+        }
+      ],
+      "idShapeDivergences": [
+        {
+          "field": "requestIdShape",
+          "chrome": [
+            "NANANFDDNFEANFNDFNDCA",
+            "N.N"
+          ],
+          "ours": [
+            "fdcNcNdNfbNbNeeNaNaN",
+            "N.N"
+          ]
+        },
+        {
+          "field": "loaderIdShape",
+          "chrome": [
+            "NANANFDDNFEANFNDFNDCA"
+          ],
+          "ours": [
+            "fdcNcNdNfbNbNeeNaNaN"
+          ]
+        },
+        {
+          "field": "frameIdShape",
+          "chrome": [
+            "NENENCNANENDNCCN"
+          ],
+          "ours": [
+            "NmNbNvkpcvNhpNrNqznkNyghy"
+          ]
+        }
+      ],
+      "monotonicity": {
+        "chromeTimestampCount": 9,
+        "oursTimestampCount": 8,
+        "chromeTimestampMonotonic": false,
+        "oursTimestampMonotonic": true,
+        "chromeWallTimeCount": 2,
+        "oursWallTimeCount": 2,
+        "chromeWallTimeMonotonic": true,
+        "oursWallTimeMonotonic": true
+      },
+      "redirectChaining": {
+        "chromeRequestWillBeSent": 2,
+        "oursRequestWillBeSent": 2,
+        "chromeWithRedirectResponse": 0,
+        "oursWithRedirectResponse": 0,
+        "chromeUrls": [
+          "/chrome-ref/xhr.html",
+          "/chrome-ref/api/data.json"
+        ],
+        "oursUrls": [
+          "/chrome-ref/xhr.html",
+          "/chrome-ref/api/data.json"
+        ],
+        "chromeResponseReceived": 2,
+        "oursResponseReceived": 2,
+        "chromeLoadingFinished": 2,
+        "oursLoadingFinished": 2
+      },
+      "subresourceCoverage": {
+        "chromeUrls": [
+          "/chrome-ref/xhr.html",
+          "/chrome-ref/api/data.json"
+        ],
+        "oursUrls": [
+          "/chrome-ref/xhr.html",
+          "/chrome-ref/api/data.json"
+        ],
+        "missingFromOurs": []
+      },
+      "errors": [],
+      "headerDivergences": []
+    },
+    "fetch": {
+      "url": "http://127.0.0.1:9500/chrome-ref/fetch.html",
+      "chromeEventCount": 12,
+      "oursEventCount": 12,
+      "chromeMethodCounts": {
+        "Network.requestWillBeSent": 2,
+        "Network.requestWillBeSentExtraInfo": 2,
+        "Network.responseReceivedExtraInfo": 2,
+        "Network.responseReceived": 2,
+        "Network.dataReceived": 2,
+        "Network.loadingFinished": 2
+      },
+      "oursMethodCounts": {
+        "Network.requestWillBeSent": 2,
+        "Network.requestWillBeSentExtraInfo": 2,
+        "Network.responseReceivedExtraInfo": 2,
+        "Network.responseReceived": 2,
+        "Network.dataReceived": 2,
+        "Network.loadingFinished": 2
+      },
+      "missingEvents": [],
+      "extraEvents": [],
+      "countMismatches": [],
+      "fieldDivergences": [
+        {
+          "method": "Network.requestWillBeSent",
+          "occurrence": 0,
+          "missingFields": [],
+          "extraFields": [
+            "networkIdShape"
+          ],
+          "typeMismatches": []
+        },
+        {
+          "method": "Network.requestWillBeSent",
+          "occurrence": 1,
+          "missingFields": [],
+          "extraFields": [
+            "networkIdShape"
+          ],
+          "typeMismatches": []
+        },
+        {
+          "method": "Network.requestWillBeSentExtraInfo",
+          "occurrence": 1,
+          "missingFields": [
+            "clientSecurityState.initiatorIsSecureContext",
+            "clientSecurityState.initiatorIPAddressSpace",
+            "clientSecurityState.privateNetworkRequestPolicy"
+          ],
+          "extraFields": [],
+          "typeMismatches": []
+        }
+      ],
+      "orderingDivergences": [
+        {
+          "chrome": [
+            "requestWillBeSent#0",
+            "requestWillBeSentExtraInfo#0",
+            "responseReceivedExtraInfo#0",
+            "responseReceived#0",
+            "dataReceived#0",
+            "requestWillBeSent#1",
+            "loadingFinished#0",
+            "requestWillBeSentExtraInfo#1",
+            "responseReceivedExtraInfo#1",
+            "responseReceived#1",
+            "dataReceived#1",
+            "loadingFinished#1"
+          ],
+          "ours": [
+            "requestWillBeSent#0",
+            "requestWillBeSentExtraInfo#0",
+            "responseReceivedExtraInfo#0",
+            "responseReceived#0",
+            "dataReceived#0",
+            "loadingFinished#0",
+            "requestWillBeSent#1",
+            "requestWillBeSentExtraInfo#1",
+            "responseReceivedExtraInfo#1",
+            "responseReceived#1",
+            "dataReceived#1",
+            "loadingFinished#1"
+          ]
+        }
+      ],
+      "idShapeDivergences": [
+        {
+          "field": "requestIdShape",
+          "chrome": [
+            "DAENCNANBCNBNBD",
+            "N.N"
+          ],
+          "ours": [
+            "bNdNfNbNbeNcNfbNdaNbN",
+            "N.N"
+          ]
+        },
+        {
+          "field": "loaderIdShape",
+          "chrome": [
+            "DAENCNANBCNBNBD"
+          ],
+          "ours": [
+            "bNdNfNbNbeNcNfbNdaNbN"
+          ]
+        },
+        {
+          "field": "frameIdShape",
+          "chrome": [
+            "FNBNDNCNFBNEANANEAC"
+          ],
+          "ours": [
+            "NmNbNvpNdzaNsnnwztkNbNgm"
+          ]
+        }
+      ],
+      "monotonicity": {
+        "chromeTimestampCount": 8,
+        "oursTimestampCount": 8,
+        "chromeTimestampMonotonic": false,
+        "oursTimestampMonotonic": true,
+        "chromeWallTimeCount": 2,
+        "oursWallTimeCount": 2,
+        "chromeWallTimeMonotonic": true,
+        "oursWallTimeMonotonic": true
+      },
+      "redirectChaining": {
+        "chromeRequestWillBeSent": 2,
+        "oursRequestWillBeSent": 2,
+        "chromeWithRedirectResponse": 0,
+        "oursWithRedirectResponse": 0,
+        "chromeUrls": [
+          "/chrome-ref/fetch.html",
+          "/chrome-ref/api/data.json"
+        ],
+        "oursUrls": [
+          "/chrome-ref/fetch.html",
+          "/chrome-ref/api/data.json"
+        ],
+        "chromeResponseReceived": 2,
+        "oursResponseReceived": 2,
+        "chromeLoadingFinished": 2,
+        "oursLoadingFinished": 2
+      },
+      "subresourceCoverage": {
+        "chromeUrls": [
+          "/chrome-ref/fetch.html",
+          "/chrome-ref/api/data.json"
+        ],
+        "oursUrls": [
+          "/chrome-ref/fetch.html",
+          "/chrome-ref/api/data.json"
+        ],
+        "missingFromOurs": []
+      },
+      "errors": [],
+      "headerDivergences": []
+    },
+    "iframe": {
+      "url": "http://127.0.0.1:9500/chrome-ref/iframe.html",
+      "chromeEventCount": 12,
+      "oursEventCount": 12,
+      "chromeMethodCounts": {
+        "Network.requestWillBeSent": 2,
+        "Network.responseReceived": 2,
+        "Network.requestWillBeSentExtraInfo": 2,
+        "Network.responseReceivedExtraInfo": 2,
+        "Network.dataReceived": 2,
+        "Network.loadingFinished": 2
+      },
+      "oursMethodCounts": {
+        "Network.requestWillBeSent": 2,
+        "Network.requestWillBeSentExtraInfo": 2,
+        "Network.responseReceivedExtraInfo": 2,
+        "Network.responseReceived": 2,
+        "Network.dataReceived": 2,
+        "Network.loadingFinished": 2
+      },
+      "missingEvents": [],
+      "extraEvents": [],
+      "countMismatches": [],
+      "fieldDivergences": [
+        {
+          "method": "Network.requestWillBeSent",
+          "occurrence": 0,
+          "missingFields": [],
+          "extraFields": [
+            "networkIdShape"
+          ],
+          "typeMismatches": []
+        },
+        {
+          "method": "Network.requestWillBeSent",
+          "occurrence": 1,
+          "missingFields": [],
+          "extraFields": [
+            "networkIdShape"
+          ],
+          "typeMismatches": []
+        },
+        {
+          "method": "Network.requestWillBeSentExtraInfo",
+          "occurrence": 1,
+          "missingFields": [
+            "clientSecurityState.initiatorIsSecureContext",
+            "clientSecurityState.initiatorIPAddressSpace",
+            "clientSecurityState.privateNetworkRequestPolicy"
+          ],
+          "extraFields": [],
+          "typeMismatches": []
+        }
+      ],
+      "orderingDivergences": [
+        {
+          "chrome": [
+            "requestWillBeSent#0",
+            "responseReceived#0",
+            "requestWillBeSentExtraInfo#0",
+            "responseReceivedExtraInfo#0",
+            "dataReceived#0",
+            "requestWillBeSent#1",
+            "loadingFinished#0",
+            "requestWillBeSentExtraInfo#1",
+            "responseReceivedExtraInfo#1",
+            "responseReceived#1",
+            "dataReceived#1",
+            "loadingFinished#1"
+          ],
+          "ours": [
+            "requestWillBeSent#0",
+            "requestWillBeSentExtraInfo#0",
+            "responseReceivedExtraInfo#0",
+            "responseReceived#0",
+            "dataReceived#0",
+            "loadingFinished#0",
+            "requestWillBeSent#1",
+            "requestWillBeSentExtraInfo#1",
+            "responseReceivedExtraInfo#1",
+            "responseReceived#1",
+            "dataReceived#1",
+            "loadingFinished#1"
+          ]
+        }
+      ],
+      "idShapeDivergences": [
+        {
+          "field": "requestIdShape",
+          "chrome": [
+            "ANEENANCANANBENANENA",
+            "NANDCCNCNENCNANDNAND"
+          ],
+          "ours": [
+            "NdcfebcNceNcdfNcNffNba",
+            "N.N"
+          ]
+        },
+        {
+          "field": "loaderIdShape",
+          "chrome": [
+            "ANEENANCANANBENANENA",
+            "NANDCCNCNENCNANDNAND"
+          ],
+          "ours": [
+            "NdcfebcNceNcdfNcNffNba"
+          ]
+        },
+        {
+          "field": "frameIdShape",
+          "chrome": [
+            "ENEFNBNDNENBNFFNBEN",
+            "NANCFNBNBNFNANDNFNADDNABN"
+          ],
+          "ours": [
+            "NmNbNvrpgwsNyNcjvgkykNss"
+          ]
+        }
+      ],
+      "monotonicity": {
+        "chromeTimestampCount": 8,
+        "oursTimestampCount": 8,
+        "chromeTimestampMonotonic": false,
+        "oursTimestampMonotonic": true,
+        "chromeWallTimeCount": 2,
+        "oursWallTimeCount": 2,
+        "chromeWallTimeMonotonic": true,
+        "oursWallTimeMonotonic": true
+      },
+      "redirectChaining": {
+        "chromeRequestWillBeSent": 2,
+        "oursRequestWillBeSent": 2,
+        "chromeWithRedirectResponse": 0,
+        "oursWithRedirectResponse": 0,
+        "chromeUrls": [
+          "/chrome-ref/iframe.html",
+          "/chrome-ref/iframe-child.html"
+        ],
+        "oursUrls": [
+          "/chrome-ref/iframe.html",
+          "/chrome-ref/iframe-child.html"
+        ],
+        "chromeResponseReceived": 2,
+        "oursResponseReceived": 2,
+        "chromeLoadingFinished": 2,
+        "oursLoadingFinished": 2
+      },
+      "subresourceCoverage": {
+        "chromeUrls": [
+          "/chrome-ref/iframe.html",
+          "/chrome-ref/iframe-child.html"
+        ],
+        "oursUrls": [
+          "/chrome-ref/iframe.html",
+          "/chrome-ref/iframe-child.html"
+        ],
+        "missingFromOurs": []
+      },
+      "errors": [],
+      "headerDivergences": []
+    },
+    "data-url": {
+      "url": "data:text/html;charset=utf-8,%3Ch1%3Edata-url-target%3C%2Fh1%3E",
+      "chromeEventCount": 4,
+      "oursEventCount": 6,
+      "chromeMethodCounts": {
+        "Network.requestWillBeSent": 1,
+        "Network.responseReceived": 1,
+        "Network.dataReceived": 1,
+        "Network.loadingFinished": 1
+      },
+      "oursMethodCounts": {
+        "Network.requestWillBeSent": 1,
+        "Network.requestWillBeSentExtraInfo": 1,
+        "Network.responseReceivedExtraInfo": 1,
+        "Network.responseReceived": 1,
+        "Network.dataReceived": 1,
+        "Network.loadingFinished": 1
+      },
+      "missingEvents": [],
+      "extraEvents": [
+        {
+          "method": "Network.requestWillBeSentExtraInfo",
+          "oursCount": 1,
+          "chromeCount": 0
+        },
+        {
+          "method": "Network.responseReceivedExtraInfo",
+          "oursCount": 1,
+          "chromeCount": 0
+        }
+      ],
+      "countMismatches": [],
+      "fieldDivergences": [
+        {
+          "method": "Network.requestWillBeSent",
+          "occurrence": 0,
+          "missingFields": [],
+          "extraFields": [
+            "networkIdShape"
+          ],
+          "typeMismatches": []
+        },
+        {
+          "method": "Network.responseReceived",
+          "occurrence": 0,
+          "missingFields": [],
+          "extraFields": [
+            "response.responseTime",
+            "response.timing"
+          ],
+          "typeMismatches": []
+        }
+      ],
+      "orderingDivergences": [
+        {
+          "chrome": [
+            "requestWillBeSent#0",
+            "responseReceived#0",
+            "dataReceived#0",
+            "loadingFinished#0"
+          ],
+          "ours": [
+            "requestWillBeSent#0",
+            "requestWillBeSentExtraInfo#0",
+            "responseReceivedExtraInfo#0",
+            "responseReceived#0",
+            "dataReceived#0",
+            "loadingFinished#0"
+          ]
+        }
+      ],
+      "idShapeDivergences": [
+        {
+          "field": "requestIdShape",
+          "chrome": [
+            "CANFNFBNANBNCNDNENACNA"
+          ],
+          "ours": [
+            "NeNbddNeeNeNaNfdNc"
+          ]
+        },
+        {
+          "field": "loaderIdShape",
+          "chrome": [
+            "CANFNFBNANBNCNDNENACNA"
+          ],
+          "ours": [
+            "NeNbddNeeNeNaNfdNc"
+          ]
+        },
+        {
+          "field": "frameIdShape",
+          "chrome": [
+            "BNEDNFNFNFNCAANBNCNFN"
+          ],
+          "ours": [
+            "NmNbNvvNwNrmbNxnNpqN"
+          ]
+        }
+      ],
+      "monotonicity": {
+        "chromeTimestampCount": 4,
+        "oursTimestampCount": 4,
+        "chromeTimestampMonotonic": false,
+        "oursTimestampMonotonic": true,
+        "chromeWallTimeCount": 1,
+        "oursWallTimeCount": 1,
+        "chromeWallTimeMonotonic": true,
+        "oursWallTimeMonotonic": true
+      },
+      "redirectChaining": {
+        "chromeRequestWillBeSent": 1,
+        "oursRequestWillBeSent": 1,
+        "chromeWithRedirectResponse": 0,
+        "oursWithRedirectResponse": 0,
+        "chromeUrls": [
+          "data:text/html;charset=utf-8,%3Ch1%3Edata-url-target%3C%2Fh1%3E"
+        ],
+        "oursUrls": [
+          "data:text/html;charset=utf-8,%3Ch1%3Edata-url-target%3C%2Fh1%3E"
+        ],
+        "chromeResponseReceived": 1,
+        "oursResponseReceived": 1,
+        "chromeLoadingFinished": 1,
+        "oursLoadingFinished": 1
+      },
+      "subresourceCoverage": {
+        "chromeUrls": [
+          "data:text/html;charset=utf-8,%3Ch1%3Edata-url-target%3C%2Fh1%3E"
+        ],
+        "oursUrls": [
+          "data:text/html;charset=utf-8,%3Ch1%3Edata-url-target%3C%2Fh1%3E"
+        ],
+        "missingFromOurs": []
+      },
+      "errors": [],
+      "headerDivergences": []
+    },
+    "post-form": {
+      "url": "http://127.0.0.1:9500/chrome-ref/post-form.html",
+      "chromeEventCount": 12,
+      "oursEventCount": 12,
+      "chromeMethodCounts": {
+        "Network.requestWillBeSent": 2,
+        "Network.requestWillBeSentExtraInfo": 2,
+        "Network.responseReceivedExtraInfo": 2,
+        "Network.responseReceived": 2,
+        "Network.dataReceived": 2,
+        "Network.loadingFinished": 2
+      },
+      "oursMethodCounts": {
+        "Network.requestWillBeSent": 2,
+        "Network.requestWillBeSentExtraInfo": 2,
+        "Network.responseReceivedExtraInfo": 2,
+        "Network.responseReceived": 2,
+        "Network.dataReceived": 2,
+        "Network.loadingFinished": 2
+      },
+      "missingEvents": [],
+      "extraEvents": [],
+      "countMismatches": [],
+      "fieldDivergences": [
+        {
+          "method": "Network.requestWillBeSent",
+          "occurrence": 0,
+          "missingFields": [],
+          "extraFields": [
+            "networkIdShape"
+          ],
+          "typeMismatches": []
+        },
+        {
+          "method": "Network.requestWillBeSent",
+          "occurrence": 1,
+          "missingFields": [],
+          "extraFields": [
+            "networkIdShape"
+          ],
+          "typeMismatches": []
+        },
+        {
+          "method": "Network.requestWillBeSentExtraInfo",
+          "occurrence": 1,
+          "missingFields": [
+            "clientSecurityState.initiatorIsSecureContext",
+            "clientSecurityState.initiatorIPAddressSpace",
+            "clientSecurityState.privateNetworkRequestPolicy"
+          ],
+          "extraFields": [],
+          "typeMismatches": []
+        }
+      ],
+      "orderingDivergences": [],
+      "idShapeDivergences": [
+        {
+          "field": "requestIdShape",
+          "chrome": [
+            "NENAFNCNBNBNANEN",
+            "NCCENDNDBNENEAFN"
+          ],
+          "ours": [
+            "NcNeNaNeNcdfNdNcN",
+            "N.N"
+          ]
+        },
+        {
+          "field": "loaderIdShape",
+          "chrome": [
+            "NENAFNCNBNBNANEN",
+            "NCCENDNDBNENEAFN"
+          ],
+          "ours": [
+            "NcNeNaNeNcdfNdNcN"
+          ]
+        },
+        {
+          "field": "frameIdShape",
+          "chrome": [
+            "NCBNDNANANDNABNENCNCN"
+          ],
+          "ours": [
+            "NmNbNvxptpjNeNpjdapnNbN"
+          ]
+        }
+      ],
+      "monotonicity": {
+        "chromeTimestampCount": 8,
+        "oursTimestampCount": 8,
+        "chromeTimestampMonotonic": false,
+        "oursTimestampMonotonic": true,
+        "chromeWallTimeCount": 2,
+        "oursWallTimeCount": 2,
+        "chromeWallTimeMonotonic": true,
+        "oursWallTimeMonotonic": true
+      },
+      "redirectChaining": {
+        "chromeRequestWillBeSent": 2,
+        "oursRequestWillBeSent": 2,
+        "chromeWithRedirectResponse": 0,
+        "oursWithRedirectResponse": 0,
+        "chromeUrls": [
+          "/chrome-ref/post-form.html",
+          "/chrome-ref/echo"
+        ],
+        "oursUrls": [
+          "/chrome-ref/post-form.html",
+          "/chrome-ref/echo"
+        ],
+        "chromeResponseReceived": 2,
+        "oursResponseReceived": 2,
+        "chromeLoadingFinished": 2,
+        "oursLoadingFinished": 2
+      },
+      "subresourceCoverage": {
+        "chromeUrls": [
+          "/chrome-ref/post-form.html",
+          "/chrome-ref/echo"
+        ],
+        "oursUrls": [
+          "/chrome-ref/post-form.html",
+          "/chrome-ref/echo"
+        ],
+        "missingFromOurs": []
+      },
+      "errors": [],
+      "headerDivergences": []
+    },
+    "missing-404": {
+      "url": "http://127.0.0.1:9500/chrome-ref/nope.html",
+      "chromeEventCount": 6,
+      "oursEventCount": 6,
+      "chromeMethodCounts": {
+        "Network.requestWillBeSent": 1,
+        "Network.requestWillBeSentExtraInfo": 1,
+        "Network.responseReceived": 1,
+        "Network.responseReceivedExtraInfo": 1,
+        "Network.dataReceived": 1,
+        "Network.loadingFinished": 1
+      },
+      "oursMethodCounts": {
+        "Network.requestWillBeSent": 1,
+        "Network.requestWillBeSentExtraInfo": 1,
+        "Network.responseReceivedExtraInfo": 1,
+        "Network.responseReceived": 1,
+        "Network.dataReceived": 1,
+        "Network.loadingFinished": 1
+      },
+      "missingEvents": [],
+      "extraEvents": [],
+      "countMismatches": [],
+      "fieldDivergences": [
+        {
+          "method": "Network.requestWillBeSent",
+          "occurrence": 0,
+          "missingFields": [],
+          "extraFields": [
+            "networkIdShape"
+          ],
+          "typeMismatches": []
+        }
+      ],
+      "orderingDivergences": [
+        {
+          "chrome": [
+            "requestWillBeSent#0",
+            "requestWillBeSentExtraInfo#0",
+            "responseReceived#0",
+            "responseReceivedExtraInfo#0",
+            "dataReceived#0",
+            "loadingFinished#0"
+          ],
+          "ours": [
+            "requestWillBeSent#0",
+            "requestWillBeSentExtraInfo#0",
+            "responseReceivedExtraInfo#0",
+            "responseReceived#0",
+            "dataReceived#0",
+            "loadingFinished#0"
+          ]
+        }
+      ],
+      "idShapeDivergences": [
+        {
+          "field": "requestIdShape",
+          "chrome": [
+            "BCNDFNBNCNDENDCNBNEEENBN"
+          ],
+          "ours": [
+            "NfNafebcaaNcNddN"
+          ]
+        },
+        {
+          "field": "loaderIdShape",
+          "chrome": [
+            "BCNDFNBNCNDENDCNBNEEENBN"
+          ],
+          "ours": [
+            "NfNafebcaaNcNddN"
+          ]
+        },
+        {
+          "field": "frameIdShape",
+          "chrome": [
+            "FCNENCDBENFANDNFNDN"
+          ],
+          "ours": [
+            "NmNbNwNyemNwNvxNrcmerwtk"
+          ]
+        }
+      ],
+      "monotonicity": {
+        "chromeTimestampCount": 4,
+        "oursTimestampCount": 4,
+        "chromeTimestampMonotonic": false,
+        "oursTimestampMonotonic": true,
+        "chromeWallTimeCount": 1,
+        "oursWallTimeCount": 1,
+        "chromeWallTimeMonotonic": true,
+        "oursWallTimeMonotonic": true
+      },
+      "redirectChaining": {
+        "chromeRequestWillBeSent": 1,
+        "oursRequestWillBeSent": 1,
+        "chromeWithRedirectResponse": 0,
+        "oursWithRedirectResponse": 0,
+        "chromeUrls": [
+          "/chrome-ref/nope.html"
+        ],
+        "oursUrls": [
+          "/chrome-ref/nope.html"
+        ],
+        "chromeResponseReceived": 1,
+        "oursResponseReceived": 1,
+        "chromeLoadingFinished": 1,
+        "oursLoadingFinished": 1
+      },
+      "subresourceCoverage": {
+        "chromeUrls": [
+          "/chrome-ref/nope.html"
+        ],
+        "oursUrls": [
+          "/chrome-ref/nope.html"
+        ],
+        "missingFromOurs": []
+      },
+      "errors": [],
+      "headerDivergences": []
+    }
+  },
+  "summary": {
+    "chromeVersion": "Chrome/131.0.6778.33/@99e6d712212c16b4aaf9747203cd21f893692475",
+    "oursVersion": "Chrome/131.0.6778.33/@kyvelix",
+    "casesCompared": 9,
+    "totalDivergences": 88,
+    "counts": {
+      "P0": 0,
+      "P1": 13,
+      "P2": 75,
+      "P3": 0
+    },
+    "ranked": {
+      "P0": [],
+      "P1": [
+        {
+          "case": "simple",
+          "severity": "P1",
+          "kind": "event-count",
+          "detail": "Network.dataReceived: Chrome 3x vs ours 2x"
+        },
+        {
+          "case": "simple",
+          "severity": "P1",
+          "kind": "ordering",
+          "detail": "chrome=[requestWillBeSent#0, requestWillBeSentExtraInfo#0, responseReceivedExtraInfo#0, responseReceived#0, dataReceived#0, loadingFinished#0, requestWillBeSent#1, requestWillBeSentExtraInfo#1, responseReceivedExtraInfo#1, responseReceived#1, dataReceived#1, dataReceived#1, loadingFinished#1] ours=[requestWillBeSent#0, requestWillBeSentExtraInfo#0, responseReceivedExtraInfo#0, responseReceived#0, dataReceived#0, loadingFinished#0, requestWillBeSent#1, requestWillBeSentExtraInfo#1, responseReceivedExtraInfo#1, responseReceived#1, dataReceived#1, loadingFinished#1]"
+        },
+        {
+          "case": "subresources",
+          "severity": "P1",
+          "kind": "event-count",
+          "detail": "Network.dataReceived: Chrome 7x vs ours 4x"
+        },
+        {
+          "case": "subresources",
+          "severity": "P1",
+          "kind": "ordering",
+          "detail": "chrome=[requestWillBeSent#0, requestWillBeSentExtraInfo#0, responseReceivedExtraInfo#0, responseReceived#0, dataReceived#0, requestWillBeSent#1, requestWillBeSent#2, requestWillBeSent#3, responseReceived#1, dataReceived#1, loadingFinished#0, dataReceived#1, loadingFinished#1, responseReceived#2, dataReceived#2, dataReceived#2, loadingFinished#2, requestWillBeSentExtraInfo#1, requestWillBeSentExtraInfo#2, responseReceivedExtraInfo#1, responseReceivedExtraInfo#2, requestWillBeSentExtraInfo#3, responseReceivedExtraInfo#3, responseReceived#3, dataReceived#3, dataReceived#3, loadingFinished#3] ours=[requestWillBeSent#0, requestWillBeSentExtraInfo#0, responseReceivedExtraInfo#0, responseReceived#0, dataReceived#0, loadingFinished#0, requestWillBeSent#1, requestWillBeSentExtraInfo#1, responseReceivedExtraInfo#1, responseReceived#1, dataReceived#1, loadingFinished#1, requestWillBeSent#2, requestWillBeSentExtraInfo#2, responseReceivedExtraInfo#2, responseReceived#2, dataReceived#2, loadingFinished#2, requestWillBeSent#3, requestWillBeSentExtraInfo#3, responseReceivedExtraInfo#3, responseReceived#3, dataReceived#3, loadingFinished#3]"
+        },
+        {
+          "case": "redirect-chain",
+          "severity": "P1",
+          "kind": "ordering",
+          "detail": "chrome=[requestWillBeSent#0, requestWillBeSentExtraInfo#0, requestWillBeSent#0, responseReceivedExtraInfo#0, requestWillBeSentExtraInfo#0, requestWillBeSent#0, responseReceivedExtraInfo#0, requestWillBeSentExtraInfo#0, responseReceivedExtraInfo#0, responseReceived#0, dataReceived#0, loadingFinished#0] ours=[requestWillBeSent#0, requestWillBeSentExtraInfo#0, requestWillBeSent#0, requestWillBeSentExtraInfo#0, responseReceivedExtraInfo#0, requestWillBeSent#0, requestWillBeSentExtraInfo#0, responseReceivedExtraInfo#0, responseReceivedExtraInfo#0, responseReceived#0, dataReceived#0, loadingFinished#0]"
+        },
+        {
+          "case": "xhr",
+          "severity": "P1",
+          "kind": "event-count",
+          "detail": "Network.dataReceived: Chrome 3x vs ours 2x"
+        },
+        {
+          "case": "xhr",
+          "severity": "P1",
+          "kind": "ordering",
+          "detail": "chrome=[requestWillBeSent#0, requestWillBeSentExtraInfo#0, responseReceivedExtraInfo#0, responseReceived#0, dataReceived#0, requestWillBeSent#1, loadingFinished#0, requestWillBeSentExtraInfo#1, responseReceivedExtraInfo#1, responseReceived#1, dataReceived#1, dataReceived#1, loadingFinished#1] ours=[requestWillBeSent#0, requestWillBeSentExtraInfo#0, responseReceivedExtraInfo#0, responseReceived#0, dataReceived#0, loadingFinished#0, requestWillBeSent#1, requestWillBeSentExtraInfo#1, responseReceivedExtraInfo#1, responseReceived#1, dataReceived#1, loadingFinished#1]"
+        },
+        {
+          "case": "fetch",
+          "severity": "P1",
+          "kind": "ordering",
+          "detail": "chrome=[requestWillBeSent#0, requestWillBeSentExtraInfo#0, responseReceivedExtraInfo#0, responseReceived#0, dataReceived#0, requestWillBeSent#1, loadingFinished#0, requestWillBeSentExtraInfo#1, responseReceivedExtraInfo#1, responseReceived#1, dataReceived#1, loadingFinished#1] ours=[requestWillBeSent#0, requestWillBeSentExtraInfo#0, responseReceivedExtraInfo#0, responseReceived#0, dataReceived#0, loadingFinished#0, requestWillBeSent#1, requestWillBeSentExtraInfo#1, responseReceivedExtraInfo#1, responseReceived#1, dataReceived#1, loadingFinished#1]"
+        },
+        {
+          "case": "iframe",
+          "severity": "P1",
+          "kind": "ordering",
+          "detail": "chrome=[requestWillBeSent#0, responseReceived#0, requestWillBeSentExtraInfo#0, responseReceivedExtraInfo#0, dataReceived#0, requestWillBeSent#1, loadingFinished#0, requestWillBeSentExtraInfo#1, responseReceivedExtraInfo#1, responseReceived#1, dataReceived#1, loadingFinished#1] ours=[requestWillBeSent#0, requestWillBeSentExtraInfo#0, responseReceivedExtraInfo#0, responseReceived#0, dataReceived#0, loadingFinished#0, requestWillBeSent#1, requestWillBeSentExtraInfo#1, responseReceivedExtraInfo#1, responseReceived#1, dataReceived#1, loadingFinished#1]"
+        },
+        {
+          "case": "data-url",
+          "severity": "P1",
+          "kind": "extra-event",
+          "detail": "Network.requestWillBeSentExtraInfo (ours 1x, Chrome 0x)"
+        },
+        {
+          "case": "data-url",
+          "severity": "P1",
+          "kind": "extra-event",
+          "detail": "Network.responseReceivedExtraInfo (ours 1x, Chrome 0x)"
+        },
+        {
+          "case": "data-url",
+          "severity": "P1",
+          "kind": "ordering",
+          "detail": "chrome=[requestWillBeSent#0, responseReceived#0, dataReceived#0, loadingFinished#0] ours=[requestWillBeSent#0, requestWillBeSentExtraInfo#0, responseReceivedExtraInfo#0, responseReceived#0, dataReceived#0, loadingFinished#0]"
+        },
+        {
+          "case": "missing-404",
+          "severity": "P1",
+          "kind": "ordering",
+          "detail": "chrome=[requestWillBeSent#0, requestWillBeSentExtraInfo#0, responseReceived#0, responseReceivedExtraInfo#0, dataReceived#0, loadingFinished#0] ours=[requestWillBeSent#0, requestWillBeSentExtraInfo#0, responseReceivedExtraInfo#0, responseReceived#0, dataReceived#0, loadingFinished#0]"
+        }
+      ],
+      "P2": [
+        {
+          "case": "simple",
+          "severity": "P2",
+          "kind": "extra-field",
+          "detail": "Network.requestWillBeSent[0].networkIdShape"
+        },
+        {
+          "case": "simple",
+          "severity": "P2",
+          "kind": "extra-field",
+          "detail": "Network.requestWillBeSent[1].initiator.columnNumber"
+        },
+        {
+          "case": "simple",
+          "severity": "P2",
+          "kind": "extra-field",
+          "detail": "Network.requestWillBeSent[1].initiator.lineNumber"
+        },
+        {
+          "case": "simple",
+          "severity": "P2",
+          "kind": "extra-field",
+          "detail": "Network.requestWillBeSent[1].initiator.url"
+        },
+        {
+          "case": "simple",
+          "severity": "P2",
+          "kind": "extra-field",
+          "detail": "Network.requestWillBeSent[1].networkIdShape"
+        },
+        {
+          "case": "simple",
+          "severity": "P2",
+          "kind": "missing-field",
+          "detail": "Network.requestWillBeSentExtraInfo[1].clientSecurityState.initiatorIsSecureContext"
+        },
+        {
+          "case": "simple",
+          "severity": "P2",
+          "kind": "missing-field",
+          "detail": "Network.requestWillBeSentExtraInfo[1].clientSecurityState.initiatorIPAddressSpace"
+        },
+        {
+          "case": "simple",
+          "severity": "P2",
+          "kind": "missing-field",
+          "detail": "Network.requestWillBeSentExtraInfo[1].clientSecurityState.privateNetworkRequestPolicy"
+        },
+        {
+          "case": "simple",
+          "severity": "P2",
+          "kind": "id-shape",
+          "detail": "requestIdShape: chrome=[\"ECNBDNCNCCENFNCDNFFNCF\",\"N.N\"] ours=[\"deNfNeNbNbNfNdNaNb\",\"N.N\"]"
+        },
+        {
+          "case": "simple",
+          "severity": "P2",
+          "kind": "id-shape",
+          "detail": "loaderIdShape: chrome=[\"ECNBDNCNCCENFNCDNFFNCF\"] ours=[\"deNfNeNbNbNfNdNaNb\"]"
+        },
+        {
+          "case": "simple",
+          "severity": "P2",
+          "kind": "id-shape",
+          "detail": "frameIdShape: chrome=[\"AFBNCNFNBNCNCANCANEBANC\"] ours=[\"NmNbNvcNgwNazcbNkxNdsyf\"]"
+        },
+        {
+          "case": "subresources",
+          "severity": "P2",
+          "kind": "extra-field",
+          "detail": "Network.requestWillBeSent[0].networkIdShape"
+        },
+        {
+          "case": "subresources",
+          "severity": "P2",
+          "kind": "extra-field",
+          "detail": "Network.requestWillBeSent[1].networkIdShape"
+        },
+        {
+          "case": "subresources",
+          "severity": "P2",
+          "kind": "extra-field",
+          "detail": "Network.requestWillBeSent[2].networkIdShape"
+        },
+        {
+          "case": "subresources",
+          "severity": "P2",
+          "kind": "extra-field",
+          "detail": "Network.requestWillBeSent[3].networkIdShape"
+        },
+        {
+          "case": "subresources",
+          "severity": "P2",
+          "kind": "missing-field",
+          "detail": "Network.requestWillBeSentExtraInfo[1].clientSecurityState.initiatorIsSecureContext"
+        },
+        {
+          "case": "subresources",
+          "severity": "P2",
+          "kind": "missing-field",
+          "detail": "Network.requestWillBeSentExtraInfo[1].clientSecurityState.initiatorIPAddressSpace"
+        },
+        {
+          "case": "subresources",
+          "severity": "P2",
+          "kind": "missing-field",
+          "detail": "Network.requestWillBeSentExtraInfo[1].clientSecurityState.privateNetworkRequestPolicy"
+        },
+        {
+          "case": "subresources",
+          "severity": "P2",
+          "kind": "missing-field",
+          "detail": "Network.requestWillBeSentExtraInfo[2].clientSecurityState.initiatorIsSecureContext"
+        },
+        {
+          "case": "subresources",
+          "severity": "P2",
+          "kind": "missing-field",
+          "detail": "Network.requestWillBeSentExtraInfo[2].clientSecurityState.initiatorIPAddressSpace"
+        },
+        {
+          "case": "subresources",
+          "severity": "P2",
+          "kind": "missing-field",
+          "detail": "Network.requestWillBeSentExtraInfo[2].clientSecurityState.privateNetworkRequestPolicy"
+        },
+        {
+          "case": "subresources",
+          "severity": "P2",
+          "kind": "missing-field",
+          "detail": "Network.requestWillBeSentExtraInfo[3].clientSecurityState.initiatorIsSecureContext"
+        },
+        {
+          "case": "subresources",
+          "severity": "P2",
+          "kind": "missing-field",
+          "detail": "Network.requestWillBeSentExtraInfo[3].clientSecurityState.initiatorIPAddressSpace"
+        },
+        {
+          "case": "subresources",
+          "severity": "P2",
+          "kind": "missing-field",
+          "detail": "Network.requestWillBeSentExtraInfo[3].clientSecurityState.privateNetworkRequestPolicy"
+        },
+        {
+          "case": "subresources",
+          "severity": "P2",
+          "kind": "id-shape",
+          "detail": "requestIdShape: chrome=[\"NDNANECENDNBAFNDABNFFBNDNEN\",\"N.N\"] ours=[\"NeNcaeeNeNfcNcfaNcNab\",\"N.N\"]"
+        },
+        {
+          "case": "subresources",
+          "severity": "P2",
+          "kind": "id-shape",
+          "detail": "loaderIdShape: chrome=[\"NDNANECENDNBAFNDABNFFBNDNEN\"] ours=[\"NeNcaeeNeNfcNcfaNcNab\"]"
+        },
+        {
+          "case": "subresources",
+          "severity": "P2",
+          "kind": "id-shape",
+          "detail": "frameIdShape: chrome=[\"ACDANCCCNENANFFNBANF\"] ours=[\"NmNbNvenyrNsNqjnkqrdteyz\"]"
+        },
+        {
+          "case": "redirect-chain",
+          "severity": "P2",
+          "kind": "extra-field",
+          "detail": "Network.requestWillBeSent[0].networkIdShape"
+        },
+        {
+          "case": "redirect-chain",
+          "severity": "P2",
+          "kind": "extra-field",
+          "detail": "Network.requestWillBeSent[1].networkIdShape"
+        },
+        {
+          "case": "redirect-chain",
+          "severity": "P2",
+          "kind": "extra-field",
+          "detail": "Network.requestWillBeSent[2].networkIdShape"
+        },
+        {
+          "case": "redirect-chain",
+          "severity": "P2",
+          "kind": "id-shape",
+          "detail": "requestIdShape: chrome=[\"NBENAABFDNFNADBNCNBDFN\"] ours=[\"NdNeNbNaNeNaeNdNcNd\"]"
+        },
+        {
+          "case": "redirect-chain",
+          "severity": "P2",
+          "kind": "id-shape",
+          "detail": "loaderIdShape: chrome=[\"NBENAABFDNFNADBNCNBDFN\"] ours=[\"NdNeNbNaNeNaeNdNcNd\"]"
+        },
+        {
+          "case": "redirect-chain",
+          "severity": "P2",
+          "kind": "id-shape",
+          "detail": "frameIdShape: chrome=[\"CBNFNCEANENFNFNDFNB\"] ours=[\"NmNbNvhNfevNhNetfrkNpx\"]"
+        },
+        {
+          "case": "xhr",
+          "severity": "P2",
+          "kind": "extra-field",
+          "detail": "Network.requestWillBeSent[0].networkIdShape"
+        },
+        {
+          "case": "xhr",
+          "severity": "P2",
+          "kind": "extra-field",
+          "detail": "Network.requestWillBeSent[1].networkIdShape"
+        },
+        {
+          "case": "xhr",
+          "severity": "P2",
+          "kind": "missing-field",
+          "detail": "Network.requestWillBeSentExtraInfo[1].clientSecurityState.initiatorIsSecureContext"
+        },
+        {
+          "case": "xhr",
+          "severity": "P2",
+          "kind": "missing-field",
+          "detail": "Network.requestWillBeSentExtraInfo[1].clientSecurityState.initiatorIPAddressSpace"
+        },
+        {
+          "case": "xhr",
+          "severity": "P2",
+          "kind": "missing-field",
+          "detail": "Network.requestWillBeSentExtraInfo[1].clientSecurityState.privateNetworkRequestPolicy"
+        },
+        {
+          "case": "xhr",
+          "severity": "P2",
+          "kind": "id-shape",
+          "detail": "requestIdShape: chrome=[\"NANANFDDNFEANFNDFNDCA\",\"N.N\"] ours=[\"fdcNcNdNfbNbNeeNaNaN\",\"N.N\"]"
+        },
+        {
+          "case": "xhr",
+          "severity": "P2",
+          "kind": "id-shape",
+          "detail": "loaderIdShape: chrome=[\"NANANFDDNFEANFNDFNDCA\"] ours=[\"fdcNcNdNfbNbNeeNaNaN\"]"
+        },
+        {
+          "case": "xhr",
+          "severity": "P2",
+          "kind": "id-shape",
+          "detail": "frameIdShape: chrome=[\"NENENCNANENDNCCN\"] ours=[\"NmNbNvkpcvNhpNrNqznkNyghy\"]"
+        },
+        {
+          "case": "fetch",
+          "severity": "P2",
+          "kind": "extra-field",
+          "detail": "Network.requestWillBeSent[0].networkIdShape"
+        },
+        {
+          "case": "fetch",
+          "severity": "P2",
+          "kind": "extra-field",
+          "detail": "Network.requestWillBeSent[1].networkIdShape"
+        },
+        {
+          "case": "fetch",
+          "severity": "P2",
+          "kind": "missing-field",
+          "detail": "Network.requestWillBeSentExtraInfo[1].clientSecurityState.initiatorIsSecureContext"
+        },
+        {
+          "case": "fetch",
+          "severity": "P2",
+          "kind": "missing-field",
+          "detail": "Network.requestWillBeSentExtraInfo[1].clientSecurityState.initiatorIPAddressSpace"
+        },
+        {
+          "case": "fetch",
+          "severity": "P2",
+          "kind": "missing-field",
+          "detail": "Network.requestWillBeSentExtraInfo[1].clientSecurityState.privateNetworkRequestPolicy"
+        },
+        {
+          "case": "fetch",
+          "severity": "P2",
+          "kind": "id-shape",
+          "detail": "requestIdShape: chrome=[\"DAENCNANBCNBNBD\",\"N.N\"] ours=[\"bNdNfNbNbeNcNfbNdaNbN\",\"N.N\"]"
+        },
+        {
+          "case": "fetch",
+          "severity": "P2",
+          "kind": "id-shape",
+          "detail": "loaderIdShape: chrome=[\"DAENCNANBCNBNBD\"] ours=[\"bNdNfNbNbeNcNfbNdaNbN\"]"
+        },
+        {
+          "case": "fetch",
+          "severity": "P2",
+          "kind": "id-shape",
+          "detail": "frameIdShape: chrome=[\"FNBNDNCNFBNEANANEAC\"] ours=[\"NmNbNvpNdzaNsnnwztkNbNgm\"]"
+        },
+        {
+          "case": "iframe",
+          "severity": "P2",
+          "kind": "extra-field",
+          "detail": "Network.requestWillBeSent[0].networkIdShape"
+        },
+        {
+          "case": "iframe",
+          "severity": "P2",
+          "kind": "extra-field",
+          "detail": "Network.requestWillBeSent[1].networkIdShape"
+        },
+        {
+          "case": "iframe",
+          "severity": "P2",
+          "kind": "missing-field",
+          "detail": "Network.requestWillBeSentExtraInfo[1].clientSecurityState.initiatorIsSecureContext"
+        },
+        {
+          "case": "iframe",
+          "severity": "P2",
+          "kind": "missing-field",
+          "detail": "Network.requestWillBeSentExtraInfo[1].clientSecurityState.initiatorIPAddressSpace"
+        },
+        {
+          "case": "iframe",
+          "severity": "P2",
+          "kind": "missing-field",
+          "detail": "Network.requestWillBeSentExtraInfo[1].clientSecurityState.privateNetworkRequestPolicy"
+        },
+        {
+          "case": "iframe",
+          "severity": "P2",
+          "kind": "id-shape",
+          "detail": "requestIdShape: chrome=[\"ANEENANCANANBENANENA\",\"NANDCCNCNENCNANDNAND\"] ours=[\"NdcfebcNceNcdfNcNffNba\",\"N.N\"]"
+        },
+        {
+          "case": "iframe",
+          "severity": "P2",
+          "kind": "id-shape",
+          "detail": "loaderIdShape: chrome=[\"ANEENANCANANBENANENA\",\"NANDCCNCNENCNANDNAND\"] ours=[\"NdcfebcNceNcdfNcNffNba\"]"
+        },
+        {
+          "case": "iframe",
+          "severity": "P2",
+          "kind": "id-shape",
+          "detail": "frameIdShape: chrome=[\"ENEFNBNDNENBNFFNBEN\",\"NANCFNBNBNFNANDNFNADDNABN\"] ours=[\"NmNbNvrpgwsNyNcjvgkykNss\"]"
+        },
+        {
+          "case": "data-url",
+          "severity": "P2",
+          "kind": "extra-field",
+          "detail": "Network.requestWillBeSent[0].networkIdShape"
+        },
+        {
+          "case": "data-url",
+          "severity": "P2",
+          "kind": "extra-field",
+          "detail": "Network.responseReceived[0].response.responseTime"
+        },
+        {
+          "case": "data-url",
+          "severity": "P2",
+          "kind": "extra-field",
+          "detail": "Network.responseReceived[0].response.timing"
+        },
+        {
+          "case": "data-url",
+          "severity": "P2",
+          "kind": "id-shape",
+          "detail": "requestIdShape: chrome=[\"CANFNFBNANBNCNDNENACNA\"] ours=[\"NeNbddNeeNeNaNfdNc\"]"
+        },
+        {
+          "case": "data-url",
+          "severity": "P2",
+          "kind": "id-shape",
+          "detail": "loaderIdShape: chrome=[\"CANFNFBNANBNCNDNENACNA\"] ours=[\"NeNbddNeeNeNaNfdNc\"]"
+        },
+        {
+          "case": "data-url",
+          "severity": "P2",
+          "kind": "id-shape",
+          "detail": "frameIdShape: chrome=[\"BNEDNFNFNFNCAANBNCNFN\"] ours=[\"NmNbNvvNwNrmbNxnNpqN\"]"
+        },
+        {
+          "case": "post-form",
+          "severity": "P2",
+          "kind": "extra-field",
+          "detail": "Network.requestWillBeSent[0].networkIdShape"
+        },
+        {
+          "case": "post-form",
+          "severity": "P2",
+          "kind": "extra-field",
+          "detail": "Network.requestWillBeSent[1].networkIdShape"
+        },
+        {
+          "case": "post-form",
+          "severity": "P2",
+          "kind": "missing-field",
+          "detail": "Network.requestWillBeSentExtraInfo[1].clientSecurityState.initiatorIsSecureContext"
+        },
+        {
+          "case": "post-form",
+          "severity": "P2",
+          "kind": "missing-field",
+          "detail": "Network.requestWillBeSentExtraInfo[1].clientSecurityState.initiatorIPAddressSpace"
+        },
+        {
+          "case": "post-form",
+          "severity": "P2",
+          "kind": "missing-field",
+          "detail": "Network.requestWillBeSentExtraInfo[1].clientSecurityState.privateNetworkRequestPolicy"
+        },
+        {
+          "case": "post-form",
+          "severity": "P2",
+          "kind": "id-shape",
+          "detail": "requestIdShape: chrome=[\"NENAFNCNBNBNANEN\",\"NCCENDNDBNENEAFN\"] ours=[\"NcNeNaNeNcdfNdNcN\",\"N.N\"]"
+        },
+        {
+          "case": "post-form",
+          "severity": "P2",
+          "kind": "id-shape",
+          "detail": "loaderIdShape: chrome=[\"NENAFNCNBNBNANEN\",\"NCCENDNDBNENEAFN\"] ours=[\"NcNeNaNeNcdfNdNcN\"]"
+        },
+        {
+          "case": "post-form",
+          "severity": "P2",
+          "kind": "id-shape",
+          "detail": "frameIdShape: chrome=[\"NCBNDNANANDNABNENCNCN\"] ours=[\"NmNbNvxptpjNeNpjdapnNbN\"]"
+        },
+        {
+          "case": "missing-404",
+          "severity": "P2",
+          "kind": "extra-field",
+          "detail": "Network.requestWillBeSent[0].networkIdShape"
+        },
+        {
+          "case": "missing-404",
+          "severity": "P2",
+          "kind": "id-shape",
+          "detail": "requestIdShape: chrome=[\"BCNDFNBNCNDENDCNBNEEENBN\"] ours=[\"NfNafebcaaNcNddN\"]"
+        },
+        {
+          "case": "missing-404",
+          "severity": "P2",
+          "kind": "id-shape",
+          "detail": "loaderIdShape: chrome=[\"BCNDFNBNCNDENDCNBNEEENBN\"] ours=[\"NfNafebcaaNcNddN\"]"
+        },
+        {
+          "case": "missing-404",
+          "severity": "P2",
+          "kind": "id-shape",
+          "detail": "frameIdShape: chrome=[\"FCNENCDBENFANDNFNDN\"] ours=[\"NmNbNwNyemNwNvxNrcmerwtk\"]"
+        }
+      ],
+      "P3": []
+    },
+    "rankedDeduped": {
+      "P0": [],
+      "P1": [
+        {
+          "case": "simple",
+          "severity": "P1",
+          "kind": "event-count",
+          "detail": "Network.dataReceived: Chrome 3x vs ours 2x",
+          "cases": [
+            "simple",
+            "xhr"
+          ]
+        },
+        {
+          "case": "simple",
+          "severity": "P1",
+          "kind": "ordering",
+          "detail": "chrome=[requestWillBeSent#0, requestWillBeSentExtraInfo#0, responseReceivedExtraInfo#0, responseReceived#0, dataReceived#0, loadingFinished#0, requestWillBeSent#1, requestWillBeSentExtraInfo#1, responseReceivedExtraInfo#1, responseReceived#1, dataReceived#1, dataReceived#1, loadingFinished#1] ours=[requestWillBeSent#0, requestWillBeSentExtraInfo#0, responseReceivedExtraInfo#0, responseReceived#0, dataReceived#0, loadingFinished#0, requestWillBeSent#1, requestWillBeSentExtraInfo#1, responseReceivedExtraInfo#1, responseReceived#1, dataReceived#1, loadingFinished#1]",
+          "cases": [
+            "simple"
+          ]
+        },
+        {
+          "case": "subresources",
+          "severity": "P1",
+          "kind": "event-count",
+          "detail": "Network.dataReceived: Chrome 7x vs ours 4x",
+          "cases": [
+            "subresources"
+          ]
+        },
+        {
+          "case": "subresources",
+          "severity": "P1",
+          "kind": "ordering",
+          "detail": "chrome=[requestWillBeSent#0, requestWillBeSentExtraInfo#0, responseReceivedExtraInfo#0, responseReceived#0, dataReceived#0, requestWillBeSent#1, requestWillBeSent#2, requestWillBeSent#3, responseReceived#1, dataReceived#1, loadingFinished#0, dataReceived#1, loadingFinished#1, responseReceived#2, dataReceived#2, dataReceived#2, loadingFinished#2, requestWillBeSentExtraInfo#1, requestWillBeSentExtraInfo#2, responseReceivedExtraInfo#1, responseReceivedExtraInfo#2, requestWillBeSentExtraInfo#3, responseReceivedExtraInfo#3, responseReceived#3, dataReceived#3, dataReceived#3, loadingFinished#3] ours=[requestWillBeSent#0, requestWillBeSentExtraInfo#0, responseReceivedExtraInfo#0, responseReceived#0, dataReceived#0, loadingFinished#0, requestWillBeSent#1, requestWillBeSentExtraInfo#1, responseReceivedExtraInfo#1, responseReceived#1, dataReceived#1, loadingFinished#1, requestWillBeSent#2, requestWillBeSentExtraInfo#2, responseReceivedExtraInfo#2, responseReceived#2, dataReceived#2, loadingFinished#2, requestWillBeSent#3, requestWillBeSentExtraInfo#3, responseReceivedExtraInfo#3, responseReceived#3, dataReceived#3, loadingFinished#3]",
+          "cases": [
+            "subresources"
+          ]
+        },
+        {
+          "case": "redirect-chain",
+          "severity": "P1",
+          "kind": "ordering",
+          "detail": "chrome=[requestWillBeSent#0, requestWillBeSentExtraInfo#0, requestWillBeSent#0, responseReceivedExtraInfo#0, requestWillBeSentExtraInfo#0, requestWillBeSent#0, responseReceivedExtraInfo#0, requestWillBeSentExtraInfo#0, responseReceivedExtraInfo#0, responseReceived#0, dataReceived#0, loadingFinished#0] ours=[requestWillBeSent#0, requestWillBeSentExtraInfo#0, requestWillBeSent#0, requestWillBeSentExtraInfo#0, responseReceivedExtraInfo#0, requestWillBeSent#0, requestWillBeSentExtraInfo#0, responseReceivedExtraInfo#0, responseReceivedExtraInfo#0, responseReceived#0, dataReceived#0, loadingFinished#0]",
+          "cases": [
+            "redirect-chain"
+          ]
+        },
+        {
+          "case": "xhr",
+          "severity": "P1",
+          "kind": "ordering",
+          "detail": "chrome=[requestWillBeSent#0, requestWillBeSentExtraInfo#0, responseReceivedExtraInfo#0, responseReceived#0, dataReceived#0, requestWillBeSent#1, loadingFinished#0, requestWillBeSentExtraInfo#1, responseReceivedExtraInfo#1, responseReceived#1, dataReceived#1, dataReceived#1, loadingFinished#1] ours=[requestWillBeSent#0, requestWillBeSentExtraInfo#0, responseReceivedExtraInfo#0, responseReceived#0, dataReceived#0, loadingFinished#0, requestWillBeSent#1, requestWillBeSentExtraInfo#1, responseReceivedExtraInfo#1, responseReceived#1, dataReceived#1, loadingFinished#1]",
+          "cases": [
+            "xhr"
+          ]
+        },
+        {
+          "case": "fetch",
+          "severity": "P1",
+          "kind": "ordering",
+          "detail": "chrome=[requestWillBeSent#0, requestWillBeSentExtraInfo#0, responseReceivedExtraInfo#0, responseReceived#0, dataReceived#0, requestWillBeSent#1, loadingFinished#0, requestWillBeSentExtraInfo#1, responseReceivedExtraInfo#1, responseReceived#1, dataReceived#1, loadingFinished#1] ours=[requestWillBeSent#0, requestWillBeSentExtraInfo#0, responseReceivedExtraInfo#0, responseReceived#0, dataReceived#0, loadingFinished#0, requestWillBeSent#1, requestWillBeSentExtraInfo#1, responseReceivedExtraInfo#1, responseReceived#1, dataReceived#1, loadingFinished#1]",
+          "cases": [
+            "fetch"
+          ]
+        },
+        {
+          "case": "iframe",
+          "severity": "P1",
+          "kind": "ordering",
+          "detail": "chrome=[requestWillBeSent#0, responseReceived#0, requestWillBeSentExtraInfo#0, responseReceivedExtraInfo#0, dataReceived#0, requestWillBeSent#1, loadingFinished#0, requestWillBeSentExtraInfo#1, responseReceivedExtraInfo#1, responseReceived#1, dataReceived#1, loadingFinished#1] ours=[requestWillBeSent#0, requestWillBeSentExtraInfo#0, responseReceivedExtraInfo#0, responseReceived#0, dataReceived#0, loadingFinished#0, requestWillBeSent#1, requestWillBeSentExtraInfo#1, responseReceivedExtraInfo#1, responseReceived#1, dataReceived#1, loadingFinished#1]",
+          "cases": [
+            "iframe"
+          ]
+        },
+        {
+          "case": "data-url",
+          "severity": "P1",
+          "kind": "extra-event",
+          "detail": "Network.requestWillBeSentExtraInfo (ours 1x, Chrome 0x)",
+          "cases": [
+            "data-url"
+          ]
+        },
+        {
+          "case": "data-url",
+          "severity": "P1",
+          "kind": "extra-event",
+          "detail": "Network.responseReceivedExtraInfo (ours 1x, Chrome 0x)",
+          "cases": [
+            "data-url"
+          ]
+        },
+        {
+          "case": "data-url",
+          "severity": "P1",
+          "kind": "ordering",
+          "detail": "chrome=[requestWillBeSent#0, responseReceived#0, dataReceived#0, loadingFinished#0] ours=[requestWillBeSent#0, requestWillBeSentExtraInfo#0, responseReceivedExtraInfo#0, responseReceived#0, dataReceived#0, loadingFinished#0]",
+          "cases": [
+            "data-url"
+          ]
+        },
+        {
+          "case": "missing-404",
+          "severity": "P1",
+          "kind": "ordering",
+          "detail": "chrome=[requestWillBeSent#0, requestWillBeSentExtraInfo#0, responseReceived#0, responseReceivedExtraInfo#0, dataReceived#0, loadingFinished#0] ours=[requestWillBeSent#0, requestWillBeSentExtraInfo#0, responseReceivedExtraInfo#0, responseReceived#0, dataReceived#0, loadingFinished#0]",
+          "cases": [
+            "missing-404"
+          ]
+        }
+      ],
+      "P2": [
+        {
+          "case": "simple",
+          "severity": "P2",
+          "kind": "extra-field",
+          "detail": "Network.requestWillBeSent[0].networkIdShape",
+          "cases": [
+            "simple",
+            "subresources",
+            "redirect-chain",
+            "xhr",
+            "fetch",
+            "iframe",
+            "data-url",
+            "post-form",
+            "missing-404"
+          ]
+        },
+        {
+          "case": "simple",
+          "severity": "P2",
+          "kind": "extra-field",
+          "detail": "Network.requestWillBeSent[1].initiator.columnNumber",
+          "cases": [
+            "simple"
+          ]
+        },
+        {
+          "case": "simple",
+          "severity": "P2",
+          "kind": "extra-field",
+          "detail": "Network.requestWillBeSent[1].initiator.lineNumber",
+          "cases": [
+            "simple"
+          ]
+        },
+        {
+          "case": "simple",
+          "severity": "P2",
+          "kind": "extra-field",
+          "detail": "Network.requestWillBeSent[1].initiator.url",
+          "cases": [
+            "simple"
+          ]
+        },
+        {
+          "case": "simple",
+          "severity": "P2",
+          "kind": "extra-field",
+          "detail": "Network.requestWillBeSent[1].networkIdShape",
+          "cases": [
+            "simple",
+            "subresources",
+            "redirect-chain",
+            "xhr",
+            "fetch",
+            "iframe",
+            "post-form"
+          ]
+        },
+        {
+          "case": "simple",
+          "severity": "P2",
+          "kind": "missing-field",
+          "detail": "Network.requestWillBeSentExtraInfo[1].clientSecurityState.initiatorIsSecureContext",
+          "cases": [
+            "simple",
+            "subresources",
+            "xhr",
+            "fetch",
+            "iframe",
+            "post-form"
+          ]
+        },
+        {
+          "case": "simple",
+          "severity": "P2",
+          "kind": "missing-field",
+          "detail": "Network.requestWillBeSentExtraInfo[1].clientSecurityState.initiatorIPAddressSpace",
+          "cases": [
+            "simple",
+            "subresources",
+            "xhr",
+            "fetch",
+            "iframe",
+            "post-form"
+          ]
+        },
+        {
+          "case": "simple",
+          "severity": "P2",
+          "kind": "missing-field",
+          "detail": "Network.requestWillBeSentExtraInfo[1].clientSecurityState.privateNetworkRequestPolicy",
+          "cases": [
+            "simple",
+            "subresources",
+            "xhr",
+            "fetch",
+            "iframe",
+            "post-form"
+          ]
+        },
+        {
+          "case": "simple",
+          "severity": "P2",
+          "kind": "id-shape",
+          "detail": "requestIdShape: chrome=[\"ECNBDNCNCCENFNCDNFFNCF\",\"N.N\"] ours=[\"deNfNeNbNbNfNdNaNb\",\"N.N\"]",
+          "cases": [
+            "simple"
+          ]
+        },
+        {
+          "case": "simple",
+          "severity": "P2",
+          "kind": "id-shape",
+          "detail": "loaderIdShape: chrome=[\"ECNBDNCNCCENFNCDNFFNCF\"] ours=[\"deNfNeNbNbNfNdNaNb\"]",
+          "cases": [
+            "simple"
+          ]
+        },
+        {
+          "case": "simple",
+          "severity": "P2",
+          "kind": "id-shape",
+          "detail": "frameIdShape: chrome=[\"AFBNCNFNBNCNCANCANEBANC\"] ours=[\"NmNbNvcNgwNazcbNkxNdsyf\"]",
+          "cases": [
+            "simple"
+          ]
+        },
+        {
+          "case": "subresources",
+          "severity": "P2",
+          "kind": "extra-field",
+          "detail": "Network.requestWillBeSent[2].networkIdShape",
+          "cases": [
+            "subresources",
+            "redirect-chain"
+          ]
+        },
+        {
+          "case": "subresources",
+          "severity": "P2",
+          "kind": "extra-field",
+          "detail": "Network.requestWillBeSent[3].networkIdShape",
+          "cases": [
+            "subresources"
+          ]
+        },
+        {
+          "case": "subresources",
+          "severity": "P2",
+          "kind": "missing-field",
+          "detail": "Network.requestWillBeSentExtraInfo[2].clientSecurityState.initiatorIsSecureContext",
+          "cases": [
+            "subresources"
+          ]
+        },
+        {
+          "case": "subresources",
+          "severity": "P2",
+          "kind": "missing-field",
+          "detail": "Network.requestWillBeSentExtraInfo[2].clientSecurityState.initiatorIPAddressSpace",
+          "cases": [
+            "subresources"
+          ]
+        },
+        {
+          "case": "subresources",
+          "severity": "P2",
+          "kind": "missing-field",
+          "detail": "Network.requestWillBeSentExtraInfo[2].clientSecurityState.privateNetworkRequestPolicy",
+          "cases": [
+            "subresources"
+          ]
+        },
+        {
+          "case": "subresources",
+          "severity": "P2",
+          "kind": "missing-field",
+          "detail": "Network.requestWillBeSentExtraInfo[3].clientSecurityState.initiatorIsSecureContext",
+          "cases": [
+            "subresources"
+          ]
+        },
+        {
+          "case": "subresources",
+          "severity": "P2",
+          "kind": "missing-field",
+          "detail": "Network.requestWillBeSentExtraInfo[3].clientSecurityState.initiatorIPAddressSpace",
+          "cases": [
+            "subresources"
+          ]
+        },
+        {
+          "case": "subresources",
+          "severity": "P2",
+          "kind": "missing-field",
+          "detail": "Network.requestWillBeSentExtraInfo[3].clientSecurityState.privateNetworkRequestPolicy",
+          "cases": [
+            "subresources"
+          ]
+        },
+        {
+          "case": "subresources",
+          "severity": "P2",
+          "kind": "id-shape",
+          "detail": "requestIdShape: chrome=[\"NDNANECENDNBAFNDABNFFBNDNEN\",\"N.N\"] ours=[\"NeNcaeeNeNfcNcfaNcNab\",\"N.N\"]",
+          "cases": [
+            "subresources"
+          ]
+        },
+        {
+          "case": "subresources",
+          "severity": "P2",
+          "kind": "id-shape",
+          "detail": "loaderIdShape: chrome=[\"NDNANECENDNBAFNDABNFFBNDNEN\"] ours=[\"NeNcaeeNeNfcNcfaNcNab\"]",
+          "cases": [
+            "subresources"
+          ]
+        },
+        {
+          "case": "subresources",
+          "severity": "P2",
+          "kind": "id-shape",
+          "detail": "frameIdShape: chrome=[\"ACDANCCCNENANFFNBANF\"] ours=[\"NmNbNvenyrNsNqjnkqrdteyz\"]",
+          "cases": [
+            "subresources"
+          ]
+        },
+        {
+          "case": "redirect-chain",
+          "severity": "P2",
+          "kind": "id-shape",
+          "detail": "requestIdShape: chrome=[\"NBENAABFDNFNADBNCNBDFN\"] ours=[\"NdNeNbNaNeNaeNdNcNd\"]",
+          "cases": [
+            "redirect-chain"
+          ]
+        },
+        {
+          "case": "redirect-chain",
+          "severity": "P2",
+          "kind": "id-shape",
+          "detail": "loaderIdShape: chrome=[\"NBENAABFDNFNADBNCNBDFN\"] ours=[\"NdNeNbNaNeNaeNdNcNd\"]",
+          "cases": [
+            "redirect-chain"
+          ]
+        },
+        {
+          "case": "redirect-chain",
+          "severity": "P2",
+          "kind": "id-shape",
+          "detail": "frameIdShape: chrome=[\"CBNFNCEANENFNFNDFNB\"] ours=[\"NmNbNvhNfevNhNetfrkNpx\"]",
+          "cases": [
+            "redirect-chain"
+          ]
+        },
+        {
+          "case": "xhr",
+          "severity": "P2",
+          "kind": "id-shape",
+          "detail": "requestIdShape: chrome=[\"NANANFDDNFEANFNDFNDCA\",\"N.N\"] ours=[\"fdcNcNdNfbNbNeeNaNaN\",\"N.N\"]",
+          "cases": [
+            "xhr"
+          ]
+        },
+        {
+          "case": "xhr",
+          "severity": "P2",
+          "kind": "id-shape",
+          "detail": "loaderIdShape: chrome=[\"NANANFDDNFEANFNDFNDCA\"] ours=[\"fdcNcNdNfbNbNeeNaNaN\"]",
+          "cases": [
+            "xhr"
+          ]
+        },
+        {
+          "case": "xhr",
+          "severity": "P2",
+          "kind": "id-shape",
+          "detail": "frameIdShape: chrome=[\"NENENCNANENDNCCN\"] ours=[\"NmNbNvkpcvNhpNrNqznkNyghy\"]",
+          "cases": [
+            "xhr"
+          ]
+        },
+        {
+          "case": "fetch",
+          "severity": "P2",
+          "kind": "id-shape",
+          "detail": "requestIdShape: chrome=[\"DAENCNANBCNBNBD\",\"N.N\"] ours=[\"bNdNfNbNbeNcNfbNdaNbN\",\"N.N\"]",
+          "cases": [
+            "fetch"
+          ]
+        },
+        {
+          "case": "fetch",
+          "severity": "P2",
+          "kind": "id-shape",
+          "detail": "loaderIdShape: chrome=[\"DAENCNANBCNBNBD\"] ours=[\"bNdNfNbNbeNcNfbNdaNbN\"]",
+          "cases": [
+            "fetch"
+          ]
+        },
+        {
+          "case": "fetch",
+          "severity": "P2",
+          "kind": "id-shape",
+          "detail": "frameIdShape: chrome=[\"FNBNDNCNFBNEANANEAC\"] ours=[\"NmNbNvpNdzaNsnnwztkNbNgm\"]",
+          "cases": [
+            "fetch"
+          ]
+        },
+        {
+          "case": "iframe",
+          "severity": "P2",
+          "kind": "id-shape",
+          "detail": "requestIdShape: chrome=[\"ANEENANCANANBENANENA\",\"NANDCCNCNENCNANDNAND\"] ours=[\"NdcfebcNceNcdfNcNffNba\",\"N.N\"]",
+          "cases": [
+            "iframe"
+          ]
+        },
+        {
+          "case": "iframe",
+          "severity": "P2",
+          "kind": "id-shape",
+          "detail": "loaderIdShape: chrome=[\"ANEENANCANANBENANENA\",\"NANDCCNCNENCNANDNAND\"] ours=[\"NdcfebcNceNcdfNcNffNba\"]",
+          "cases": [
+            "iframe"
+          ]
+        },
+        {
+          "case": "iframe",
+          "severity": "P2",
+          "kind": "id-shape",
+          "detail": "frameIdShape: chrome=[\"ENEFNBNDNENBNFFNBEN\",\"NANCFNBNBNFNANDNFNADDNABN\"] ours=[\"NmNbNvrpgwsNyNcjvgkykNss\"]",
+          "cases": [
+            "iframe"
+          ]
+        },
+        {
+          "case": "data-url",
+          "severity": "P2",
+          "kind": "extra-field",
+          "detail": "Network.responseReceived[0].response.responseTime",
+          "cases": [
+            "data-url"
+          ]
+        },
+        {
+          "case": "data-url",
+          "severity": "P2",
+          "kind": "extra-field",
+          "detail": "Network.responseReceived[0].response.timing",
+          "cases": [
+            "data-url"
+          ]
+        },
+        {
+          "case": "data-url",
+          "severity": "P2",
+          "kind": "id-shape",
+          "detail": "requestIdShape: chrome=[\"CANFNFBNANBNCNDNENACNA\"] ours=[\"NeNbddNeeNeNaNfdNc\"]",
+          "cases": [
+            "data-url"
+          ]
+        },
+        {
+          "case": "data-url",
+          "severity": "P2",
+          "kind": "id-shape",
+          "detail": "loaderIdShape: chrome=[\"CANFNFBNANBNCNDNENACNA\"] ours=[\"NeNbddNeeNeNaNfdNc\"]",
+          "cases": [
+            "data-url"
+          ]
+        },
+        {
+          "case": "data-url",
+          "severity": "P2",
+          "kind": "id-shape",
+          "detail": "frameIdShape: chrome=[\"BNEDNFNFNFNCAANBNCNFN\"] ours=[\"NmNbNvvNwNrmbNxnNpqN\"]",
+          "cases": [
+            "data-url"
+          ]
+        },
+        {
+          "case": "post-form",
+          "severity": "P2",
+          "kind": "id-shape",
+          "detail": "requestIdShape: chrome=[\"NENAFNCNBNBNANEN\",\"NCCENDNDBNENEAFN\"] ours=[\"NcNeNaNeNcdfNdNcN\",\"N.N\"]",
+          "cases": [
+            "post-form"
+          ]
+        },
+        {
+          "case": "post-form",
+          "severity": "P2",
+          "kind": "id-shape",
+          "detail": "loaderIdShape: chrome=[\"NENAFNCNBNBNANEN\",\"NCCENDNDBNENEAFN\"] ours=[\"NcNeNaNeNcdfNdNcN\"]",
+          "cases": [
+            "post-form"
+          ]
+        },
+        {
+          "case": "post-form",
+          "severity": "P2",
+          "kind": "id-shape",
+          "detail": "frameIdShape: chrome=[\"NCBNDNANANDNABNENCNCN\"] ours=[\"NmNbNvxptpjNeNpjdapnNbN\"]",
+          "cases": [
+            "post-form"
+          ]
+        },
+        {
+          "case": "missing-404",
+          "severity": "P2",
+          "kind": "id-shape",
+          "detail": "requestIdShape: chrome=[\"BCNDFNBNCNDENDCNBNEEENBN\"] ours=[\"NfNafebcaaNcNddN\"]",
+          "cases": [
+            "missing-404"
+          ]
+        },
+        {
+          "case": "missing-404",
+          "severity": "P2",
+          "kind": "id-shape",
+          "detail": "loaderIdShape: chrome=[\"BCNDFNBNCNDENDCNBNEEENBN\"] ours=[\"NfNafebcaaNcNddN\"]",
+          "cases": [
+            "missing-404"
+          ]
+        },
+        {
+          "case": "missing-404",
+          "severity": "P2",
+          "kind": "id-shape",
+          "detail": "frameIdShape: chrome=[\"FCNENCDBENFANDNFNDN\"] ours=[\"NmNbNwNyemNwNvxNrcmerwtk\"]",
+          "cases": [
+            "missing-404"
+          ]
+        }
+      ],
+      "P3": []
+    }
+  }
+}

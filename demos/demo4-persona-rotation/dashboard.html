@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>KYVELIX persona rotation report</title>
+<style>
+ body{font-family:system-ui;margin:2rem} table{border-collapse:collapse;width:100%}
+ td,th{border:1px solid #ccc;padding:6px 10px;text-align:left;font-size:14px}
+ .ok{background:#e6f7e6}.fail{background:#fde8e8} code{font-size:12px}
+ .gap{color:#a60;font-size:12px}
+</style></head><body>
+<h1>KYVELIX — persona rotation report</h1>
+<p>Generated 2026-10-13T19:14:43.896Z · 5/5 personas rotated successfully</p>
+<p class="gap">Note: persona store/rotator (stor crate) remains Rust-internal; rotation here is driven
+via per-session Emulation overrides (reflected into JS since G5). Global persona switching is
+available via Kyvelix.listPersonas / Kyvelix.setPersona (G6).</p>
+<table>
+<tr><th>Persona</th><th>User-Agent (observed)</th><th>Timezone (target → observed)</th><th>Locale (target → observed)</th><th>Rotation time</th><th>Result</th></tr>
+<tr class="ok">
+ <td>chrome131-win11-us</td>
+ <td><code>Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.6778.33 Safari/537.36</code></td>
+ <td>America/New_York → America/New_York</td>
+ <td>en-US → en-US</td>
+ <td>92 ms</td>
+ <td>PASS</td>
+</tr>
+<tr class="ok">
+ <td>chrome131-mac-de</td>
+ <td><code>Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.6778.33 Safari/537.36</code></td>
+ <td>Europe/Berlin → Europe/Berlin</td>
+ <td>de-DE → de-DE</td>
+ <td>89 ms</td>
+ <td>PASS</td>
+</tr>
+<tr class="ok">
+ <td>chrome131-linux-jp</td>
+ <td><code>Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.6778.33 Safari/537.36</code></td>
+ <td>Asia/Tokyo → Asia/Tokyo</td>
+ <td>ja-JP → ja-JP</td>
+ <td>88 ms</td>
+ <td>PASS</td>
+</tr>
+<tr class="ok">
+ <td>chrome131-android-br</td>
+ <td><code>Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.6778.33 Mobile Safari/537.36</code></td>
+ <td>America/Sao_Paulo → America/Sao_Paulo</td>
+ <td>pt-BR → pt-BR</td>
+ <td>89 ms</td>
+ <td>PASS</td>
+</tr>
+<tr class="ok">
+ <td>firefox132-linux-fr</td>
+ <td><code>Mozilla/5.0 (X11; Linux x86_64; rv:132.0) Gecko/20100101 Firefox/132.0</code></td>
+ <td>Europe/Paris → Europe/Paris</td>
+ <td>fr-FR → fr-FR</td>
+ <td>90 ms</td>
+ <td>PASS</td>
+</tr>
+</table>
+</body></html>

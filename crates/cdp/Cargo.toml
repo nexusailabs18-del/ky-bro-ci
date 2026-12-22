@@ -1,0 +1,66 @@
+[package]
+name = "cdp"
+version = "0.1.0"
+edition = "2021"
+description = "Chrome DevTools Protocol implementation"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/kyvelix/kyvelix"
+
+[features]
+default = ["stor"]
+stor = ["dep:stor"]
+# KYVELIX-W87B: real WebAssembly execution (wasmtime) inside QuickJS realms.
+# Off by default — the default binary must stay within the §12 size budget;
+# WASM-heavy sites route to backend-v8 via the selector instead.
+wasm-wasmtime = ["jsrt/wasm-wasmtime"]
+# KYVELIX-W145A: opt-in AOT JS backend. Off by default (the shipped binary
+# does not build it — §11.3 lists it as optional/feature-gated). Exists so
+# the JS-lane serialization in dispatch.rs can be tested against the REAL
+# shared-world runtime (one process-wide QuickJS runtime, W136A N1) instead
+# of only being audited on paper. Run:
+#   cargo test -p cdp --features backend-aot -- --test-threads=1
+backend-aot = ["jsrt/backend-aot"]
+# KYVELIX-W334A: wire lazy DOM globals into the JSC production world path.
+# On a `backend-jsc` build the dom prelude installs as lazy getters instead
+# of being eagerly evaluated, cutting per-world RSS (~60 MB → ~30 MB).
+backend-jsc = ["jsrt/backend-jsc"]
+
+[dependencies]
+kyvelix-core = { package = "core", path = "../core" }
+kyvelix-fp = { package = "fp", path = "../fp" }
+kyvelix-net = { package = "net", path = "../net" }
+dom = { path = "../dom" }
+css = { path = "../css" }
+layout = { path = "../layout" }
+jsrt = { path = "../jsrt" }
+stor = { path = "../stor", optional = true }
+media = { path = "../media" }
+thiserror = { workspace = true }
+libc = { version = "0.2" }
+smallvec = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+simd-json = { workspace = true }
+tokio = { workspace = true }
+tokio-tungstenite = { version = "0.21", default-features = false, features = ["rustls-tls-webpki-roots", "connect"] }
+tungstenite = { version = "0.21", default-features = false, features = ["rustls-tls-webpki-roots", "handshake"] }
+bytes = { workspace = true }
+anyhow = { workspace = true }
+futures = { workspace = true }
+tracing = { workspace = true }
+ulid = { workspace = true }
+httpdate = "1.0"
+sha2 = { workspace = true }
+url = { workspace = true }
+uuid = { workspace = true }
+http = { workspace = true }
+crossbeam = { workspace = true }
+# KYVELIX-W265A: one-shot zstd decode of the embedded dom-prelude bytecode
+# (build.rs compresses the checked-in prelude_bc.rs blob ~7.4x). Already a
+# workspace dependency (net/core content coding) — the lock is unchanged.
+zstd = { workspace = true }
+
+[build-dependencies]
+# KYVELIX-W265A: build.rs compresses src/prelude_bc.rs into $OUT_DIR so the
+# release binary carries ~1.3 MB instead of ~9.8 MB of bytecode.
+zstd = { workspace = true }

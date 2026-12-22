@@ -1,0 +1,12 @@
+[package]
+name = "quickjs-ng"
+version = "0.1.0"
+edition = "2021"
+description = "QuickJS-NG JavaScript engine (vendored, v0.10.1) — raw FFI bindings"
+license = "MIT"
+repository = "https://github.com/quickjs-ng/quickjs"
+links = "qjs-ng-vendored"
+build = "build.rs"
+
+[build-dependencies]
+cc = { workspace = true }

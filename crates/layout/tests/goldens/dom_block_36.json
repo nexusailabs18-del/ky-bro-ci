@@ -1,0 +1,15 @@
+{
+  "kind": "dom",
+  "name": "dom_block_36",
+  "viewport": 800.0,
+  "html": "<div id='a' style='display:none'></div><div id='b' style='height:5px'></div>",
+  "css": "",
+  "expected": {
+    "b": {
+      "x": 0.0,
+      "y": 0.0,
+      "w": 800.0,
+      "h": 5.0
+    }
+  }
+}

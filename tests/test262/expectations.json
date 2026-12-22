@@ -1,0 +1,3258 @@
+[
+  {
+    "test": "test/annexB/language/expressions/assignmenttargettype/callexpression-as-for-in-lhs.js",
+    "expected": "KnownFail",
+    "reason": "AnnexB legacy call-expression assignment targets (B.3.1) not accepted by QuickJS-NG 0.10.1 parser (C-level)",
+    "features": []
+  },
+  {
+    "test": "test/annexB/language/expressions/assignmenttargettype/callexpression-as-for-of-lhs.js",
+    "expected": "KnownFail",
+    "reason": "AnnexB legacy call-expression assignment targets (B.3.1) not accepted by QuickJS-NG 0.10.1 parser (C-level)",
+    "features": []
+  },
+  {
+    "test": "test/annexB/language/expressions/assignmenttargettype/callexpression-in-compound-assignment.js",
+    "expected": "KnownFail",
+    "reason": "AnnexB legacy call-expression assignment targets (B.3.1) not accepted by QuickJS-NG 0.10.1 parser (C-level)",
+    "features": []
+  },
+  {
+    "test": "test/annexB/language/expressions/assignmenttargettype/callexpression-in-postfix-update.js",
+    "expected": "KnownFail",
+    "reason": "AnnexB legacy call-expression assignment targets (B.3.1) not accepted by QuickJS-NG 0.10.1 parser (C-level)",
+    "features": []
+  },
+  {
+    "test": "test/annexB/language/expressions/assignmenttargettype/callexpression-in-prefix-update.js",
+    "expected": "KnownFail",
+    "reason": "AnnexB legacy call-expression assignment targets (B.3.1) not accepted by QuickJS-NG 0.10.1 parser (C-level)",
+    "features": []
+  },
+  {
+    "test": "test/annexB/language/expressions/assignmenttargettype/callexpression.js",
+    "expected": "KnownFail",
+    "reason": "AnnexB legacy call-expression assignment targets (B.3.1) not accepted by QuickJS-NG 0.10.1 parser (C-level)",
+    "features": []
+  },
+  {
+    "test": "test/annexB/language/expressions/assignmenttargettype/cover-callexpression-and-asyncarrowhead.js",
+    "expected": "KnownFail",
+    "reason": "AnnexB legacy call-expression assignment targets (B.3.1) not accepted by QuickJS-NG 0.10.1 parser (C-level)",
+    "features": []
+  },
+  {
+    "test": "test/built-ins/Array/fromAsync/builtin.js",
+    "expected": "KnownFail",
+    "reason": "Array.fromAsync builtin identity/semantics gap in QuickJS-NG 0.10.1 (C-level)",
+    "features": [
+      "Array.fromAsync"
+    ]
+  },
+  {
+    "test": "test/built-ins/AsyncFromSyncIteratorPrototype/next/iterator-result-poisoned-wrapper.js",
+    "expected": "KnownFail",
+    "reason": "%AsyncFromSyncIteratorPrototype% close-on-error/close-on-return semantics gap in QuickJS-NG 0.10.1 (C-level async-from-sync machinery)",
+    "features": [
+      "async-iteration"
+    ]
+  },
+  {
+    "test": "test/built-ins/AsyncFromSyncIteratorPrototype/next/next-result-poisoned-wrapper.js",
+    "expected": "KnownFail",
+    "reason": "%AsyncFromSyncIteratorPrototype% close-on-error/close-on-return semantics gap in QuickJS-NG 0.10.1 (C-level async-from-sync machinery)",
+    "features": [
+      "async-iteration"
+    ]
+  },
+  {
+    "test": "test/built-ins/AsyncFromSyncIteratorPrototype/next/yield-iterator-next-rejected-promise-close.js",
+    "expected": "KnownFail",
+    "reason": "%AsyncFromSyncIteratorPrototype% close-on-error/close-on-return semantics gap in QuickJS-NG 0.10.1 (C-level async-from-sync machinery)",
+    "features": [
+      "async-iteration"
+    ]
+  },
+  {
+    "test": "test/built-ins/AsyncFromSyncIteratorPrototype/next/yield-next-rejected-promise-close.js",
+    "expected": "KnownFail",
+    "reason": "%AsyncFromSyncIteratorPrototype% close-on-error/close-on-return semantics gap in QuickJS-NG 0.10.1 (C-level async-from-sync machinery)",
+    "features": [
+      "async-iteration"
+    ]
+  },
+  {
+    "test": "test/built-ins/AsyncFromSyncIteratorPrototype/throw/iterator-result-rejected-promise-close.js",
+    "expected": "KnownFail",
+    "reason": "%AsyncFromSyncIteratorPrototype% close-on-error/close-on-return semantics gap in QuickJS-NG 0.10.1 (C-level async-from-sync machinery)",
+    "features": [
+      "async-iteration"
+    ]
+  },
+  {
+    "test": "test/built-ins/AsyncFromSyncIteratorPrototype/throw/throw-result-poisoned-wrapper.js",
+    "expected": "KnownFail",
+    "reason": "%AsyncFromSyncIteratorPrototype% close-on-error/close-on-return semantics gap in QuickJS-NG 0.10.1 (C-level async-from-sync machinery)",
+    "features": [
+      "async-iteration"
+    ]
+  },
+  {
+    "test": "test/built-ins/AsyncFromSyncIteratorPrototype/throw/throw-undefined-get-return-undefined.js",
+    "expected": "KnownFail",
+    "reason": "%AsyncFromSyncIteratorPrototype% close-on-error/close-on-return semantics gap in QuickJS-NG 0.10.1 (C-level async-from-sync machinery)",
+    "features": [
+      "async-iteration"
+    ]
+  },
+  {
+    "test": "test/built-ins/AsyncFromSyncIteratorPrototype/throw/throw-undefined-poisoned-return.js",
+    "expected": "KnownFail",
+    "reason": "%AsyncFromSyncIteratorPrototype% close-on-error/close-on-return semantics gap in QuickJS-NG 0.10.1 (C-level async-from-sync machinery)",
+    "features": [
+      "async-iteration"
+    ]
+  },
+  {
+    "test": "test/built-ins/AsyncFromSyncIteratorPrototype/throw/throw-undefined-return-not-object.js",
+    "expected": "KnownFail",
+    "reason": "%AsyncFromSyncIteratorPrototype% close-on-error/close-on-return semantics gap in QuickJS-NG 0.10.1 (C-level async-from-sync machinery)",
+    "features": [
+      "async-iteration"
+    ]
+  },
+  {
+    "test": "test/built-ins/AsyncFromSyncIteratorPrototype/throw/throw-undefined-return-object.js",
+    "expected": "KnownFail",
+    "reason": "%AsyncFromSyncIteratorPrototype% close-on-error/close-on-return semantics gap in QuickJS-NG 0.10.1 (C-level async-from-sync machinery)",
+    "features": [
+      "async-iteration"
+    ]
+  },
+  {
+    "test": "test/built-ins/Atomics/notify/retrieve-length-before-index-coercion-non-shared-detached.js",
+    "expected": "KnownFail",
+    "reason": "Atomics.wait/notify argument evaluation order (length retrieved before index coercion; RangeError vs TypeError ordering) differs from spec in QuickJS-NG 0.10.1 C implementation",
+    "features": [
+      "Atomics",
+      "TypedArray"
+    ]
+  },
+  {
+    "test": "test/built-ins/Atomics/notify/retrieve-length-before-index-coercion-non-shared-resize-to-zero.js",
+    "expected": "KnownFail",
+    "reason": "Atomics.wait/notify argument evaluation order (length retrieved before index coercion; RangeError vs TypeError ordering) differs from spec in QuickJS-NG 0.10.1 C implementation",
+    "features": [
+      "Atomics",
+      "TypedArray",
+      "resizable-arraybuffer"
+    ]
+  },
+  {
+    "test": "test/built-ins/Atomics/notify/retrieve-length-before-index-coercion-non-shared.js",
+    "expected": "KnownFail",
+    "reason": "Atomics.wait/notify argument evaluation order (length retrieved before index coercion; RangeError vs TypeError ordering) differs from spec in QuickJS-NG 0.10.1 C implementation",
+    "features": [
+      "Atomics",
+      "TypedArray",
+      "resizable-arraybuffer"
+    ]
+  },
+  {
+    "test": "test/built-ins/Atomics/notify/retrieve-length-before-index-coercion.js",
+    "expected": "KnownFail",
+    "reason": "Atomics.wait/notify argument evaluation order (length retrieved before index coercion; RangeError vs TypeError ordering) differs from spec in QuickJS-NG 0.10.1 C implementation",
+    "features": [
+      "Atomics",
+      "TypedArray",
+      "resizable-arraybuffer"
+    ]
+  },
+  {
+    "test": "test/built-ins/Atomics/wait/retrieve-length-before-index-coercion.js",
+    "expected": "KnownFail",
+    "reason": "Atomics.wait/notify argument evaluation order (length retrieved before index coercion; RangeError vs TypeError ordering) differs from spec in QuickJS-NG 0.10.1 C implementation",
+    "features": [
+      "Atomics",
+      "TypedArray",
+      "resizable-arraybuffer"
+    ]
+  },
+  {
+    "test": "test/built-ins/Function/prototype/arguments/prop-desc.js",
+    "expected": "KnownFail",
+    "reason": "Function.prototype.{arguments,caller} poison-pill getter and setter must be the same realm-unique %ThrowTypeError% instance; QuickJS-NG 0.10.1 installs distinct C accessors (C-level)",
+    "features": []
+  },
+  {
+    "test": "test/built-ins/Function/prototype/caller/prop-desc.js",
+    "expected": "KnownFail",
+    "reason": "Function.prototype.{arguments,caller} poison-pill getter and setter must be the same realm-unique %ThrowTypeError% instance; QuickJS-NG 0.10.1 installs distinct C accessors (C-level)",
+    "features": []
+  },
+  {
+    "test": "test/built-ins/Iterator/prototype/constructor/prop-desc.js",
+    "expected": "KnownFail",
+    "reason": "Iterator helpers / Iterator.from predate the 2024 spec updates in QuickJS-NG 0.10.1: limit validation order (ToNumber before Get 'next'), RangeError on NaN/unsafe-integer limits, close-underlying-on-validation-failure, wrapper identity — C-level (js_create_iterator_helper)",
+    "features": [
+      "iterator-helpers"
+    ]
+  },
+  {
+    "test": "test/built-ins/Iterator/prototype/constructor/weird-setter.js",
+    "expected": "KnownFail",
+    "reason": "Iterator helpers / Iterator.from predate the 2024 spec updates in QuickJS-NG 0.10.1: limit validation order (ToNumber before Get 'next'), RangeError on NaN/unsafe-integer limits, close-underlying-on-validation-failure, wrapper identity — C-level (js_create_iterator_helper)",
+    "features": [
+      "iterator-helpers"
+    ]
+  },
+  {
+    "test": "test/built-ins/Iterator/prototype/drop/argument-effect-order.js",
+    "expected": "KnownFail",
+    "reason": "Iterator helpers / Iterator.from predate the 2024 spec updates in QuickJS-NG 0.10.1: limit validation order (ToNumber before Get 'next'), RangeError on NaN/unsafe-integer limits, close-underlying-on-validation-failure, wrapper identity — C-level (js_create_iterator_helper)",
+    "features": [
+      "iterator-helpers"
+    ]
+  },
+  {
+    "test": "test/built-ins/Iterator/prototype/drop/argument-validation-failure-closes-underlying.js",
+    "expected": "KnownFail",
+    "reason": "Iterator helpers / Iterator.from predate the 2024 spec updates in QuickJS-NG 0.10.1: limit validation order (ToNumber before Get 'next'), RangeError on NaN/unsafe-integer limits, close-underlying-on-validation-failure, wrapper identity — C-level (js_create_iterator_helper)",
+    "features": [
+      "iterator-helpers"
+    ]
+  },
+  {
+    "test": "test/built-ins/Iterator/prototype/drop/limit-rangeerror.js",
+    "expected": "KnownFail",
+    "reason": "Iterator helpers / Iterator.from predate the 2024 spec updates in QuickJS-NG 0.10.1: limit validation order (ToNumber before Get 'next'), RangeError on NaN/unsafe-integer limits, close-underlying-on-validation-failure, wrapper identity — C-level (js_create_iterator_helper)",
+    "features": [
+      "iterator-helpers"
+    ]
+  },
+  {
+    "test": "test/built-ins/Iterator/prototype/every/argument-validation-failure-closes-underlying.js",
+    "expected": "KnownFail",
+    "reason": "Iterator helpers / Iterator.from predate the 2024 spec updates in QuickJS-NG 0.10.1: limit validation order (ToNumber before Get 'next'), RangeError on NaN/unsafe-integer limits, close-underlying-on-validation-failure, wrapper identity — C-level (js_create_iterator_helper)",
+    "features": [
+      "iterator-helpers"
+    ]
+  },
+  {
+    "test": "test/built-ins/Iterator/prototype/filter/argument-validation-failure-closes-underlying.js",
+    "expected": "KnownFail",
+    "reason": "Iterator helpers / Iterator.from predate the 2024 spec updates in QuickJS-NG 0.10.1: limit validation order (ToNumber before Get 'next'), RangeError on NaN/unsafe-integer limits, close-underlying-on-validation-failure, wrapper identity — C-level (js_create_iterator_helper)",
+    "features": [
+      "iterator-helpers"
+    ]
+  },
+  {
+    "test": "test/built-ins/Iterator/prototype/find/argument-validation-failure-closes-underlying.js",
+    "expected": "KnownFail",
+    "reason": "Iterator helpers / Iterator.from predate the 2024 spec updates in QuickJS-NG 0.10.1: limit validation order (ToNumber before Get 'next'), RangeError on NaN/unsafe-integer limits, close-underlying-on-validation-failure, wrapper identity — C-level (js_create_iterator_helper)",
+    "features": [
+      "iterator-helpers"
+    ]
+  },
+  {
+    "test": "test/built-ins/Iterator/prototype/flatMap/argument-validation-failure-closes-underlying.js",
+    "expected": "KnownFail",
+    "reason": "Iterator helpers / Iterator.from predate the 2024 spec updates in QuickJS-NG 0.10.1: limit validation order (ToNumber before Get 'next'), RangeError on NaN/unsafe-integer limits, close-underlying-on-validation-failure, wrapper identity — C-level (js_create_iterator_helper)",
+    "features": [
+      "iterator-helpers"
+    ]
+  },
+  {
+    "test": "test/built-ins/Iterator/prototype/forEach/argument-validation-failure-closes-underlying.js",
+    "expected": "KnownFail",
+    "reason": "Iterator helpers / Iterator.from predate the 2024 spec updates in QuickJS-NG 0.10.1: limit validation order (ToNumber before Get 'next'), RangeError on NaN/unsafe-integer limits, close-underlying-on-validation-failure, wrapper identity — C-level (js_create_iterator_helper)",
+    "features": [
+      "iterator-helpers"
+    ]
+  },
+  {
+    "test": "test/built-ins/Iterator/prototype/map/argument-validation-failure-closes-underlying.js",
+    "expected": "KnownFail",
+    "reason": "Iterator helpers / Iterator.from predate the 2024 spec updates in QuickJS-NG 0.10.1: limit validation order (ToNumber before Get 'next'), RangeError on NaN/unsafe-integer limits, close-underlying-on-validation-failure, wrapper identity — C-level (js_create_iterator_helper)",
+    "features": [
+      "iterator-helpers"
+    ]
+  },
+  {
+    "test": "test/built-ins/Iterator/prototype/reduce/argument-validation-failure-closes-underlying.js",
+    "expected": "KnownFail",
+    "reason": "Iterator helpers / Iterator.from predate the 2024 spec updates in QuickJS-NG 0.10.1: limit validation order (ToNumber before Get 'next'), RangeError on NaN/unsafe-integer limits, close-underlying-on-validation-failure, wrapper identity — C-level (js_create_iterator_helper)",
+    "features": [
+      "iterator-helpers"
+    ]
+  },
+  {
+    "test": "test/built-ins/Iterator/prototype/some/argument-validation-failure-closes-underlying.js",
+    "expected": "KnownFail",
+    "reason": "Iterator helpers / Iterator.from predate the 2024 spec updates in QuickJS-NG 0.10.1: limit validation order (ToNumber before Get 'next'), RangeError on NaN/unsafe-integer limits, close-underlying-on-validation-failure, wrapper identity — C-level (js_create_iterator_helper)",
+    "features": [
+      "iterator-helpers"
+    ]
+  },
+  {
+    "test": "test/built-ins/Iterator/prototype/take/argument-effect-order.js",
+    "expected": "KnownFail",
+    "reason": "Iterator helpers / Iterator.from predate the 2024 spec updates in QuickJS-NG 0.10.1: limit validation order (ToNumber before Get 'next'), RangeError on NaN/unsafe-integer limits, close-underlying-on-validation-failure, wrapper identity — C-level (js_create_iterator_helper)",
+    "features": [
+      "iterator-helpers"
+    ]
+  },
+  {
+    "test": "test/built-ins/Iterator/prototype/take/argument-validation-failure-closes-underlying.js",
+    "expected": "KnownFail",
+    "reason": "Iterator helpers / Iterator.from predate the 2024 spec updates in QuickJS-NG 0.10.1: limit validation order (ToNumber before Get 'next'), RangeError on NaN/unsafe-integer limits, close-underlying-on-validation-failure, wrapper identity — C-level (js_create_iterator_helper)",
+    "features": [
+      "iterator-helpers"
+    ]
+  },
+  {
+    "test": "test/built-ins/Iterator/prototype/take/limit-rangeerror.js",
+    "expected": "KnownFail",
+    "reason": "Iterator helpers / Iterator.from predate the 2024 spec updates in QuickJS-NG 0.10.1: limit validation order (ToNumber before Get 'next'), RangeError on NaN/unsafe-integer limits, close-underlying-on-validation-failure, wrapper identity — C-level (js_create_iterator_helper)",
+    "features": [
+      "iterator-helpers"
+    ]
+  },
+  {
+    "test": "test/built-ins/Object/defineProperties/typedarray-backed-by-resizable-buffer.js",
+    "expected": "KnownFail",
+    "reason": "Object.defineProperty on typed arrays backed by resizable ArrayBuffers — QuickJS-NG 0.10.1 C-level RAB gap",
+    "features": [
+      "resizable-arraybuffer"
+    ]
+  },
+  {
+    "test": "test/built-ins/Object/defineProperty/coerced-P-grow.js",
+    "expected": "KnownFail",
+    "reason": "Object.defineProperty on typed arrays backed by resizable ArrayBuffers — QuickJS-NG 0.10.1 C-level RAB gap",
+    "features": [
+      "resizable-arraybuffer"
+    ]
+  },
+  {
+    "test": "test/built-ins/Object/defineProperty/coerced-P-shrink.js",
+    "expected": "KnownFail",
+    "reason": "Object.defineProperty on typed arrays backed by resizable ArrayBuffers — QuickJS-NG 0.10.1 C-level RAB gap",
+    "features": [
+      "resizable-arraybuffer"
+    ]
+  },
+  {
+    "test": "test/built-ins/Object/defineProperty/typedarray-backed-by-resizable-buffer.js",
+    "expected": "KnownFail",
+    "reason": "Object.defineProperty on typed arrays backed by resizable ArrayBuffers — QuickJS-NG 0.10.1 C-level RAB gap",
+    "features": [
+      "resizable-arraybuffer"
+    ]
+  },
+  {
+    "test": "test/built-ins/Promise/try/avoids-wrap-for-subclass.js",
+    "expected": "KnownFail",
+    "reason": "Promise.try must avoid wrapping values that are already promises of the subclass — QuickJS-NG 0.10.1 C implementation gap",
+    "features": [
+      "promise-try",
+      "class"
+    ]
+  },
+  {
+    "test": "test/built-ins/Promise/try/avoids-wrap.js",
+    "expected": "KnownFail",
+    "reason": "Promise.try must avoid wrapping values that are already promises of the subclass — QuickJS-NG 0.10.1 C implementation gap",
+    "features": [
+      "promise-try"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/property-escapes/generated/Alphabetic.js",
+    "expected": "KnownFail",
+    "reason": "QuickJS-NG 0.10.1 Unicode property-escape data predates the corpus (unknown scripts/properties, missing recent code points); requires C-side libunicode table refresh, not wrapper-fixable",
+    "features": [
+      "regexp-unicode-property-escapes"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/property-escapes/generated/Assigned.js",
+    "expected": "KnownFail",
+    "reason": "QuickJS-NG 0.10.1 Unicode property-escape data predates the corpus (unknown scripts/properties, missing recent code points); requires C-side libunicode table refresh, not wrapper-fixable",
+    "features": [
+      "regexp-unicode-property-escapes"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/property-escapes/generated/Case_Ignorable.js",
+    "expected": "KnownFail",
+    "reason": "QuickJS-NG 0.10.1 Unicode property-escape data predates the corpus (unknown scripts/properties, missing recent code points); requires C-side libunicode table refresh, not wrapper-fixable",
+    "features": [
+      "regexp-unicode-property-escapes"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/property-escapes/generated/Cased.js",
+    "expected": "KnownFail",
+    "reason": "QuickJS-NG 0.10.1 Unicode property-escape data predates the corpus (unknown scripts/properties, missing recent code points); requires C-side libunicode table refresh, not wrapper-fixable",
+    "features": [
+      "regexp-unicode-property-escapes"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/property-escapes/generated/Changes_When_Casefolded.js",
+    "expected": "KnownFail",
+    "reason": "QuickJS-NG 0.10.1 Unicode property-escape data predates the corpus (unknown scripts/properties, missing recent code points); requires C-side libunicode table refresh, not wrapper-fixable",
+    "features": [
+      "regexp-unicode-property-escapes"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/property-escapes/generated/Changes_When_Casemapped.js",
+    "expected": "KnownFail",
+    "reason": "QuickJS-NG 0.10.1 Unicode property-escape data predates the corpus (unknown scripts/properties, missing recent code points); requires C-side libunicode table refresh, not wrapper-fixable",
+    "features": [
+      "regexp-unicode-property-escapes"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/property-escapes/generated/Changes_When_Lowercased.js",
+    "expected": "KnownFail",
+    "reason": "QuickJS-NG 0.10.1 Unicode property-escape data predates the corpus (unknown scripts/properties, missing recent code points); requires C-side libunicode table refresh, not wrapper-fixable",
+    "features": [
+      "regexp-unicode-property-escapes"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/property-escapes/generated/Changes_When_NFKC_Casefolded.js",
+    "expected": "KnownFail",
+    "reason": "QuickJS-NG 0.10.1 Unicode property-escape data predates the corpus (unknown scripts/properties, missing recent code points); requires C-side libunicode table refresh, not wrapper-fixable",
+    "features": [
+      "regexp-unicode-property-escapes"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/property-escapes/generated/Changes_When_Titlecased.js",
+    "expected": "KnownFail",
+    "reason": "QuickJS-NG 0.10.1 Unicode property-escape data predates the corpus (unknown scripts/properties, missing recent code points); requires C-side libunicode table refresh, not wrapper-fixable",
+    "features": [
+      "regexp-unicode-property-escapes"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/property-escapes/generated/Changes_When_Uppercased.js",
+    "expected": "KnownFail",
+    "reason": "QuickJS-NG 0.10.1 Unicode property-escape data predates the corpus (unknown scripts/properties, missing recent code points); requires C-side libunicode table refresh, not wrapper-fixable",
+    "features": [
+      "regexp-unicode-property-escapes"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/property-escapes/generated/Diacritic.js",
+    "expected": "KnownFail",
+    "reason": "QuickJS-NG 0.10.1 Unicode property-escape data predates the corpus (unknown scripts/properties, missing recent code points); requires C-side libunicode table refresh, not wrapper-fixable",
+    "features": [
+      "regexp-unicode-property-escapes"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/property-escapes/generated/Emoji.js",
+    "expected": "KnownFail",
+    "reason": "QuickJS-NG 0.10.1 Unicode property-escape data predates the corpus (unknown scripts/properties, missing recent code points); requires C-side libunicode table refresh, not wrapper-fixable",
+    "features": [
+      "regexp-unicode-property-escapes"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/property-escapes/generated/Emoji_Presentation.js",
+    "expected": "KnownFail",
+    "reason": "QuickJS-NG 0.10.1 Unicode property-escape data predates the corpus (unknown scripts/properties, missing recent code points); requires C-side libunicode table refresh, not wrapper-fixable",
+    "features": [
+      "regexp-unicode-property-escapes"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/property-escapes/generated/Extended_Pictographic.js",
+    "expected": "KnownFail",
+    "reason": "QuickJS-NG 0.10.1 Unicode property-escape data predates the corpus (unknown scripts/properties, missing recent code points); requires C-side libunicode table refresh, not wrapper-fixable",
+    "features": [
+      "regexp-unicode-property-escapes"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/property-escapes/generated/Extender.js",
+    "expected": "KnownFail",
+    "reason": "QuickJS-NG 0.10.1 Unicode property-escape data predates the corpus (unknown scripts/properties, missing recent code points); requires C-side libunicode table refresh, not wrapper-fixable",
+    "features": [
+      "regexp-unicode-property-escapes"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/property-escapes/generated/General_Category_-_Cased_Letter.js",
+    "expected": "KnownFail",
+    "reason": "QuickJS-NG 0.10.1 Unicode property-escape data predates the corpus (unknown scripts/properties, missing recent code points); requires C-side libunicode table refresh, not wrapper-fixable",
+    "features": [
+      "regexp-unicode-property-escapes"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/property-escapes/generated/General_Category_-_Currency_Symbol.js",
+    "expected": "KnownFail",
+    "reason": "QuickJS-NG 0.10.1 Unicode property-escape data predates the corpus (unknown scripts/properties, missing recent code points); requires C-side libunicode table refresh, not wrapper-fixable",
+    "features": [
+      "regexp-unicode-property-escapes"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/property-escapes/generated/General_Category_-_Decimal_Number.js",
+    "expected": "KnownFail",
+    "reason": "QuickJS-NG 0.10.1 Unicode property-escape data predates the corpus (unknown scripts/properties, missing recent code points); requires C-side libunicode table refresh, not wrapper-fixable",
+    "features": [
+      "regexp-unicode-property-escapes"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/property-escapes/generated/General_Category_-_Letter.js",
+    "expected": "KnownFail",
+    "reason": "QuickJS-NG 0.10.1 Unicode property-escape data predates the corpus (unknown scripts/properties, missing recent code points); requires C-side libunicode table refresh, not wrapper-fixable",
+    "features": [
+      "regexp-unicode-property-escapes"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/property-escapes/generated/General_Category_-_Letter_Number.js",
+    "expected": "KnownFail",
+    "reason": "QuickJS-NG 0.10.1 Unicode property-escape data predates the corpus (unknown scripts/properties, missing recent code points); requires C-side libunicode table refresh, not wrapper-fixable",
+    "features": [
+      "regexp-unicode-property-escapes"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/property-escapes/generated/General_Category_-_Lowercase_Letter.js",
+    "expected": "KnownFail",
+    "reason": "QuickJS-NG 0.10.1 Unicode property-escape data predates the corpus (unknown scripts/properties, missing recent code points); requires C-side libunicode table refresh, not wrapper-fixable",
+    "features": [
+      "regexp-unicode-property-escapes"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/property-escapes/generated/General_Category_-_Mark.js",
+    "expected": "KnownFail",
+    "reason": "QuickJS-NG 0.10.1 Unicode property-escape data predates the corpus (unknown scripts/properties, missing recent code points); requires C-side libunicode table refresh, not wrapper-fixable",
+    "features": [
+      "regexp-unicode-property-escapes"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/property-escapes/generated/General_Category_-_Math_Symbol.js",
+    "expected": "KnownFail",
+    "reason": "QuickJS-NG 0.10.1 Unicode property-escape data predates the corpus (unknown scripts/properties, missing recent code points); requires C-side libunicode table refresh, not wrapper-fixable",
+    "features": [
+      "regexp-unicode-property-escapes"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/property-escapes/generated/General_Category_-_Modifier_Letter.js",
+    "expected": "KnownFail",
+    "reason": "QuickJS-NG 0.10.1 Unicode property-escape data predates the corpus (unknown scripts/properties, missing recent code points); requires C-side libunicode table refresh, not wrapper-fixable",
+    "features": [
+      "regexp-unicode-property-escapes"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/property-escapes/generated/General_Category_-_Nonspacing_Mark.js",
+    "expected": "KnownFail",
+    "reason": "QuickJS-NG 0.10.1 Unicode property-escape data predates the corpus (unknown scripts/properties, missing recent code points); requires C-side libunicode table refresh, not wrapper-fixable",
+    "features": [
+      "regexp-unicode-property-escapes"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/property-escapes/generated/General_Category_-_Number.js",
+    "expected": "KnownFail",
+    "reason": "QuickJS-NG 0.10.1 Unicode property-escape data predates the corpus (unknown scripts/properties, missing recent code points); requires C-side libunicode table refresh, not wrapper-fixable",
+    "features": [
+      "regexp-unicode-property-escapes"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/property-escapes/generated/General_Category_-_Other.js",
+    "expected": "KnownFail",
+    "reason": "QuickJS-NG 0.10.1 Unicode property-escape data predates the corpus (unknown scripts/properties, missing recent code points); requires C-side libunicode table refresh, not wrapper-fixable",
+    "features": [
+      "regexp-unicode-property-escapes"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/property-escapes/generated/General_Category_-_Other_Letter.js",
+    "expected": "KnownFail",
+    "reason": "QuickJS-NG 0.10.1 Unicode property-escape data predates the corpus (unknown scripts/properties, missing recent code points); requires C-side libunicode table refresh, not wrapper-fixable",
+    "features": [
+      "regexp-unicode-property-escapes"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/property-escapes/generated/General_Category_-_Other_Punctuation.js",
+    "expected": "KnownFail",
+    "reason": "QuickJS-NG 0.10.1 Unicode property-escape data predates the corpus (unknown scripts/properties, missing recent code points); requires C-side libunicode table refresh, not wrapper-fixable",
+    "features": [
+      "regexp-unicode-property-escapes"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/property-escapes/generated/General_Category_-_Other_Symbol.js",
+    "expected": "KnownFail",
+    "reason": "QuickJS-NG 0.10.1 Unicode property-escape data predates the corpus (unknown scripts/properties, missing recent code points); requires C-side libunicode table refresh, not wrapper-fixable",
+    "features": [
+      "regexp-unicode-property-escapes"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/property-escapes/generated/General_Category_-_Punctuation.js",
+    "expected": "KnownFail",
+    "reason": "QuickJS-NG 0.10.1 Unicode property-escape data predates the corpus (unknown scripts/properties, missing recent code points); requires C-side libunicode table refresh, not wrapper-fixable",
+    "features": [
+      "regexp-unicode-property-escapes"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/property-escapes/generated/General_Category_-_Spacing_Mark.js",
+    "expected": "KnownFail",
+    "reason": "QuickJS-NG 0.10.1 Unicode property-escape data predates the corpus (unknown scripts/properties, missing recent code points); requires C-side libunicode table refresh, not wrapper-fixable",
+    "features": [
+      "regexp-unicode-property-escapes"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/property-escapes/generated/General_Category_-_Symbol.js",
+    "expected": "KnownFail",
+    "reason": "QuickJS-NG 0.10.1 Unicode property-escape data predates the corpus (unknown scripts/properties, missing recent code points); requires C-side libunicode table refresh, not wrapper-fixable",
+    "features": [
+      "regexp-unicode-property-escapes"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/property-escapes/generated/General_Category_-_Unassigned.js",
+    "expected": "KnownFail",
+    "reason": "QuickJS-NG 0.10.1 Unicode property-escape data predates the corpus (unknown scripts/properties, missing recent code points); requires C-side libunicode table refresh, not wrapper-fixable",
+    "features": [
+      "regexp-unicode-property-escapes"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/property-escapes/generated/General_Category_-_Uppercase_Letter.js",
+    "expected": "KnownFail",
+    "reason": "QuickJS-NG 0.10.1 Unicode property-escape data predates the corpus (unknown scripts/properties, missing recent code points); requires C-side libunicode table refresh, not wrapper-fixable",
+    "features": [
+      "regexp-unicode-property-escapes"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/property-escapes/generated/Grapheme_Base.js",
+    "expected": "KnownFail",
+    "reason": "QuickJS-NG 0.10.1 Unicode property-escape data predates the corpus (unknown scripts/properties, missing recent code points); requires C-side libunicode table refresh, not wrapper-fixable",
+    "features": [
+      "regexp-unicode-property-escapes"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/property-escapes/generated/Grapheme_Extend.js",
+    "expected": "KnownFail",
+    "reason": "QuickJS-NG 0.10.1 Unicode property-escape data predates the corpus (unknown scripts/properties, missing recent code points); requires C-side libunicode table refresh, not wrapper-fixable",
+    "features": [
+      "regexp-unicode-property-escapes"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/property-escapes/generated/ID_Continue.js",
+    "expected": "KnownFail",
+    "reason": "QuickJS-NG 0.10.1 Unicode property-escape data predates the corpus (unknown scripts/properties, missing recent code points); requires C-side libunicode table refresh, not wrapper-fixable",
+    "features": [
+      "regexp-unicode-property-escapes"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/property-escapes/generated/ID_Start.js",
+    "expected": "KnownFail",
+    "reason": "QuickJS-NG 0.10.1 Unicode property-escape data predates the corpus (unknown scripts/properties, missing recent code points); requires C-side libunicode table refresh, not wrapper-fixable",
+    "features": [
+      "regexp-unicode-property-escapes"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/property-escapes/generated/Ideographic.js",
+    "expected": "KnownFail",
+    "reason": "QuickJS-NG 0.10.1 Unicode property-escape data predates the corpus (unknown scripts/properties, missing recent code points); requires C-side libunicode table refresh, not wrapper-fixable",
+    "features": [
+      "regexp-unicode-property-escapes"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/property-escapes/generated/Lowercase.js",
+    "expected": "KnownFail",
+    "reason": "QuickJS-NG 0.10.1 Unicode property-escape data predates the corpus (unknown scripts/properties, missing recent code points); requires C-side libunicode table refresh, not wrapper-fixable",
+    "features": [
+      "regexp-unicode-property-escapes"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/property-escapes/generated/Math.js",
+    "expected": "KnownFail",
+    "reason": "QuickJS-NG 0.10.1 Unicode property-escape data predates the corpus (unknown scripts/properties, missing recent code points); requires C-side libunicode table refresh, not wrapper-fixable",
+    "features": [
+      "regexp-unicode-property-escapes"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/property-escapes/generated/Script_-_Arabic.js",
+    "expected": "KnownFail",
+    "reason": "QuickJS-NG 0.10.1 Unicode property-escape data predates the corpus (unknown scripts/properties, missing recent code points); requires C-side libunicode table refresh, not wrapper-fixable",
+    "features": [
+      "regexp-unicode-property-escapes"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/property-escapes/generated/Script_-_Beria_Erfe.js",
+    "expected": "KnownFail",
+    "reason": "QuickJS-NG 0.10.1 Unicode property-escape data predates the corpus (unknown scripts/properties, missing recent code points); requires C-side libunicode table refresh, not wrapper-fixable",
+    "features": [
+      "regexp-unicode-property-escapes"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/property-escapes/generated/Script_-_Common.js",
+    "expected": "KnownFail",
+    "reason": "QuickJS-NG 0.10.1 Unicode property-escape data predates the corpus (unknown scripts/properties, missing recent code points); requires C-side libunicode table refresh, not wrapper-fixable",
+    "features": [
+      "regexp-unicode-property-escapes"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/property-escapes/generated/Script_-_Han.js",
+    "expected": "KnownFail",
+    "reason": "QuickJS-NG 0.10.1 Unicode property-escape data predates the corpus (unknown scripts/properties, missing recent code points); requires C-side libunicode table refresh, not wrapper-fixable",
+    "features": [
+      "regexp-unicode-property-escapes"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/property-escapes/generated/Script_-_Inherited.js",
+    "expected": "KnownFail",
+    "reason": "QuickJS-NG 0.10.1 Unicode property-escape data predates the corpus (unknown scripts/properties, missing recent code points); requires C-side libunicode table refresh, not wrapper-fixable",
+    "features": [
+      "regexp-unicode-property-escapes"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/property-escapes/generated/Script_-_Kannada.js",
+    "expected": "KnownFail",
+    "reason": "QuickJS-NG 0.10.1 Unicode property-escape data predates the corpus (unknown scripts/properties, missing recent code points); requires C-side libunicode table refresh, not wrapper-fixable",
+    "features": [
+      "regexp-unicode-property-escapes"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/property-escapes/generated/Script_-_Latin.js",
+    "expected": "KnownFail",
+    "reason": "QuickJS-NG 0.10.1 Unicode property-escape data predates the corpus (unknown scripts/properties, missing recent code points); requires C-side libunicode table refresh, not wrapper-fixable",
+    "features": [
+      "regexp-unicode-property-escapes"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/property-escapes/generated/Script_-_Sharada.js",
+    "expected": "KnownFail",
+    "reason": "QuickJS-NG 0.10.1 Unicode property-escape data predates the corpus (unknown scripts/properties, missing recent code points); requires C-side libunicode table refresh, not wrapper-fixable",
+    "features": [
+      "regexp-unicode-property-escapes"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/property-escapes/generated/Script_-_Sidetic.js",
+    "expected": "KnownFail",
+    "reason": "QuickJS-NG 0.10.1 Unicode property-escape data predates the corpus (unknown scripts/properties, missing recent code points); requires C-side libunicode table refresh, not wrapper-fixable",
+    "features": [
+      "regexp-unicode-property-escapes"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/property-escapes/generated/Script_-_Tai_Yo.js",
+    "expected": "KnownFail",
+    "reason": "QuickJS-NG 0.10.1 Unicode property-escape data predates the corpus (unknown scripts/properties, missing recent code points); requires C-side libunicode table refresh, not wrapper-fixable",
+    "features": [
+      "regexp-unicode-property-escapes"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/property-escapes/generated/Script_-_Tangut.js",
+    "expected": "KnownFail",
+    "reason": "QuickJS-NG 0.10.1 Unicode property-escape data predates the corpus (unknown scripts/properties, missing recent code points); requires C-side libunicode table refresh, not wrapper-fixable",
+    "features": [
+      "regexp-unicode-property-escapes"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/property-escapes/generated/Script_-_Telugu.js",
+    "expected": "KnownFail",
+    "reason": "QuickJS-NG 0.10.1 Unicode property-escape data predates the corpus (unknown scripts/properties, missing recent code points); requires C-side libunicode table refresh, not wrapper-fixable",
+    "features": [
+      "regexp-unicode-property-escapes"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/property-escapes/generated/Script_-_Tolong_Siki.js",
+    "expected": "KnownFail",
+    "reason": "QuickJS-NG 0.10.1 Unicode property-escape data predates the corpus (unknown scripts/properties, missing recent code points); requires C-side libunicode table refresh, not wrapper-fixable",
+    "features": [
+      "regexp-unicode-property-escapes"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/property-escapes/generated/Script_-_Unknown.js",
+    "expected": "KnownFail",
+    "reason": "QuickJS-NG 0.10.1 Unicode property-escape data predates the corpus (unknown scripts/properties, missing recent code points); requires C-side libunicode table refresh, not wrapper-fixable",
+    "features": [
+      "regexp-unicode-property-escapes"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/property-escapes/generated/Script_Extensions_-_Arabic.js",
+    "expected": "KnownFail",
+    "reason": "QuickJS-NG 0.10.1 Unicode property-escape data predates the corpus (unknown scripts/properties, missing recent code points); requires C-side libunicode table refresh, not wrapper-fixable",
+    "features": [
+      "regexp-unicode-property-escapes"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/property-escapes/generated/Script_Extensions_-_Beria_Erfe.js",
+    "expected": "KnownFail",
+    "reason": "QuickJS-NG 0.10.1 Unicode property-escape data predates the corpus (unknown scripts/properties, missing recent code points); requires C-side libunicode table refresh, not wrapper-fixable",
+    "features": [
+      "regexp-unicode-property-escapes"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/property-escapes/generated/Script_Extensions_-_Common.js",
+    "expected": "KnownFail",
+    "reason": "QuickJS-NG 0.10.1 Unicode property-escape data predates the corpus (unknown scripts/properties, missing recent code points); requires C-side libunicode table refresh, not wrapper-fixable",
+    "features": [
+      "regexp-unicode-property-escapes"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/property-escapes/generated/Script_Extensions_-_Han.js",
+    "expected": "KnownFail",
+    "reason": "QuickJS-NG 0.10.1 Unicode property-escape data predates the corpus (unknown scripts/properties, missing recent code points); requires C-side libunicode table refresh, not wrapper-fixable",
+    "features": [
+      "regexp-unicode-property-escapes"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/property-escapes/generated/Script_Extensions_-_Inherited.js",
+    "expected": "KnownFail",
+    "reason": "QuickJS-NG 0.10.1 Unicode property-escape data predates the corpus (unknown scripts/properties, missing recent code points); requires C-side libunicode table refresh, not wrapper-fixable",
+    "features": [
+      "regexp-unicode-property-escapes"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/property-escapes/generated/Script_Extensions_-_Kannada.js",
+    "expected": "KnownFail",
+    "reason": "QuickJS-NG 0.10.1 Unicode property-escape data predates the corpus (unknown scripts/properties, missing recent code points); requires C-side libunicode table refresh, not wrapper-fixable",
+    "features": [
+      "regexp-unicode-property-escapes"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/property-escapes/generated/Script_Extensions_-_Latin.js",
+    "expected": "KnownFail",
+    "reason": "QuickJS-NG 0.10.1 Unicode property-escape data predates the corpus (unknown scripts/properties, missing recent code points); requires C-side libunicode table refresh, not wrapper-fixable",
+    "features": [
+      "regexp-unicode-property-escapes"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/property-escapes/generated/Script_Extensions_-_Nandinagari.js",
+    "expected": "KnownFail",
+    "reason": "QuickJS-NG 0.10.1 Unicode property-escape data predates the corpus (unknown scripts/properties, missing recent code points); requires C-side libunicode table refresh, not wrapper-fixable",
+    "features": [
+      "regexp-unicode-property-escapes"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/property-escapes/generated/Script_Extensions_-_Newa.js",
+    "expected": "KnownFail",
+    "reason": "QuickJS-NG 0.10.1 Unicode property-escape data predates the corpus (unknown scripts/properties, missing recent code points); requires C-side libunicode table refresh, not wrapper-fixable",
+    "features": [
+      "regexp-unicode-property-escapes"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/property-escapes/generated/Script_Extensions_-_Sharada.js",
+    "expected": "KnownFail",
+    "reason": "QuickJS-NG 0.10.1 Unicode property-escape data predates the corpus (unknown scripts/properties, missing recent code points); requires C-side libunicode table refresh, not wrapper-fixable",
+    "features": [
+      "regexp-unicode-property-escapes"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/property-escapes/generated/Script_Extensions_-_Sidetic.js",
+    "expected": "KnownFail",
+    "reason": "QuickJS-NG 0.10.1 Unicode property-escape data predates the corpus (unknown scripts/properties, missing recent code points); requires C-side libunicode table refresh, not wrapper-fixable",
+    "features": [
+      "regexp-unicode-property-escapes"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/property-escapes/generated/Script_Extensions_-_Syriac.js",
+    "expected": "KnownFail",
+    "reason": "QuickJS-NG 0.10.1 Unicode property-escape data predates the corpus (unknown scripts/properties, missing recent code points); requires C-side libunicode table refresh, not wrapper-fixable",
+    "features": [
+      "regexp-unicode-property-escapes"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/property-escapes/generated/Script_Extensions_-_Tai_Yo.js",
+    "expected": "KnownFail",
+    "reason": "QuickJS-NG 0.10.1 Unicode property-escape data predates the corpus (unknown scripts/properties, missing recent code points); requires C-side libunicode table refresh, not wrapper-fixable",
+    "features": [
+      "regexp-unicode-property-escapes"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/property-escapes/generated/Script_Extensions_-_Tangut.js",
+    "expected": "KnownFail",
+    "reason": "QuickJS-NG 0.10.1 Unicode property-escape data predates the corpus (unknown scripts/properties, missing recent code points); requires C-side libunicode table refresh, not wrapper-fixable",
+    "features": [
+      "regexp-unicode-property-escapes"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/property-escapes/generated/Script_Extensions_-_Telugu.js",
+    "expected": "KnownFail",
+    "reason": "QuickJS-NG 0.10.1 Unicode property-escape data predates the corpus (unknown scripts/properties, missing recent code points); requires C-side libunicode table refresh, not wrapper-fixable",
+    "features": [
+      "regexp-unicode-property-escapes"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/property-escapes/generated/Script_Extensions_-_Tifinagh.js",
+    "expected": "KnownFail",
+    "reason": "QuickJS-NG 0.10.1 Unicode property-escape data predates the corpus (unknown scripts/properties, missing recent code points); requires C-side libunicode table refresh, not wrapper-fixable",
+    "features": [
+      "regexp-unicode-property-escapes"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/property-escapes/generated/Script_Extensions_-_Tirhuta.js",
+    "expected": "KnownFail",
+    "reason": "QuickJS-NG 0.10.1 Unicode property-escape data predates the corpus (unknown scripts/properties, missing recent code points); requires C-side libunicode table refresh, not wrapper-fixable",
+    "features": [
+      "regexp-unicode-property-escapes"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/property-escapes/generated/Script_Extensions_-_Tolong_Siki.js",
+    "expected": "KnownFail",
+    "reason": "QuickJS-NG 0.10.1 Unicode property-escape data predates the corpus (unknown scripts/properties, missing recent code points); requires C-side libunicode table refresh, not wrapper-fixable",
+    "features": [
+      "regexp-unicode-property-escapes"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/property-escapes/generated/Script_Extensions_-_Unknown.js",
+    "expected": "KnownFail",
+    "reason": "QuickJS-NG 0.10.1 Unicode property-escape data predates the corpus (unknown scripts/properties, missing recent code points); requires C-side libunicode table refresh, not wrapper-fixable",
+    "features": [
+      "regexp-unicode-property-escapes"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/property-escapes/generated/Unified_Ideograph.js",
+    "expected": "KnownFail",
+    "reason": "QuickJS-NG 0.10.1 Unicode property-escape data predates the corpus (unknown scripts/properties, missing recent code points); requires C-side libunicode table refresh, not wrapper-fixable",
+    "features": [
+      "regexp-unicode-property-escapes"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/property-escapes/generated/Uppercase.js",
+    "expected": "KnownFail",
+    "reason": "QuickJS-NG 0.10.1 Unicode property-escape data predates the corpus (unknown scripts/properties, missing recent code points); requires C-side libunicode table refresh, not wrapper-fixable",
+    "features": [
+      "regexp-unicode-property-escapes"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/property-escapes/generated/XID_Continue.js",
+    "expected": "KnownFail",
+    "reason": "QuickJS-NG 0.10.1 Unicode property-escape data predates the corpus (unknown scripts/properties, missing recent code points); requires C-side libunicode table refresh, not wrapper-fixable",
+    "features": [
+      "regexp-unicode-property-escapes"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/property-escapes/generated/XID_Start.js",
+    "expected": "KnownFail",
+    "reason": "QuickJS-NG 0.10.1 Unicode property-escape data predates the corpus (unknown scripts/properties, missing recent code points); requires C-side libunicode table refresh, not wrapper-fixable",
+    "features": [
+      "regexp-unicode-property-escapes"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/property-escapes/generated/strings/Basic_Emoji-negative-CharacterClass.js",
+    "expected": "KnownFail",
+    "reason": "QuickJS-NG 0.10.1 Unicode property-escape data predates the corpus (unknown scripts/properties, missing recent code points); requires C-side libunicode table refresh, not wrapper-fixable",
+    "features": [
+      "regexp-unicode-property-escapes",
+      "regexp-v-flag"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/property-escapes/generated/strings/Basic_Emoji-negative-P.js",
+    "expected": "KnownFail",
+    "reason": "QuickJS-NG 0.10.1 Unicode property-escape data predates the corpus (unknown scripts/properties, missing recent code points); requires C-side libunicode table refresh, not wrapper-fixable",
+    "features": [
+      "regexp-unicode-property-escapes",
+      "regexp-v-flag"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/property-escapes/generated/strings/Basic_Emoji.js",
+    "expected": "KnownFail",
+    "reason": "QuickJS-NG 0.10.1 Unicode property-escape data predates the corpus (unknown scripts/properties, missing recent code points); requires C-side libunicode table refresh, not wrapper-fixable",
+    "features": [
+      "regexp-unicode-property-escapes",
+      "regexp-v-flag"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/property-escapes/generated/strings/Emoji_Keycap_Sequence-negative-CharacterClass.js",
+    "expected": "KnownFail",
+    "reason": "QuickJS-NG 0.10.1 Unicode property-escape data predates the corpus (unknown scripts/properties, missing recent code points); requires C-side libunicode table refresh, not wrapper-fixable",
+    "features": [
+      "regexp-unicode-property-escapes",
+      "regexp-v-flag"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/property-escapes/generated/strings/Emoji_Keycap_Sequence-negative-P.js",
+    "expected": "KnownFail",
+    "reason": "QuickJS-NG 0.10.1 Unicode property-escape data predates the corpus (unknown scripts/properties, missing recent code points); requires C-side libunicode table refresh, not wrapper-fixable",
+    "features": [
+      "regexp-unicode-property-escapes",
+      "regexp-v-flag"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/property-escapes/generated/strings/Emoji_Keycap_Sequence.js",
+    "expected": "KnownFail",
+    "reason": "QuickJS-NG 0.10.1 Unicode property-escape data predates the corpus (unknown scripts/properties, missing recent code points); requires C-side libunicode table refresh, not wrapper-fixable",
+    "features": [
+      "regexp-unicode-property-escapes",
+      "regexp-v-flag"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/property-escapes/generated/strings/RGI_Emoji-negative-CharacterClass.js",
+    "expected": "KnownFail",
+    "reason": "QuickJS-NG 0.10.1 Unicode property-escape data predates the corpus (unknown scripts/properties, missing recent code points); requires C-side libunicode table refresh, not wrapper-fixable",
+    "features": [
+      "regexp-unicode-property-escapes",
+      "regexp-v-flag"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/property-escapes/generated/strings/RGI_Emoji-negative-P.js",
+    "expected": "KnownFail",
+    "reason": "QuickJS-NG 0.10.1 Unicode property-escape data predates the corpus (unknown scripts/properties, missing recent code points); requires C-side libunicode table refresh, not wrapper-fixable",
+    "features": [
+      "regexp-unicode-property-escapes",
+      "regexp-v-flag"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/property-escapes/generated/strings/RGI_Emoji.js",
+    "expected": "KnownFail",
+    "reason": "QuickJS-NG 0.10.1 Unicode property-escape data predates the corpus (unknown scripts/properties, missing recent code points); requires C-side libunicode table refresh, not wrapper-fixable",
+    "features": [
+      "regexp-unicode-property-escapes",
+      "regexp-v-flag"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/property-escapes/generated/strings/RGI_Emoji_Flag_Sequence-negative-CharacterClass.js",
+    "expected": "KnownFail",
+    "reason": "QuickJS-NG 0.10.1 Unicode property-escape data predates the corpus (unknown scripts/properties, missing recent code points); requires C-side libunicode table refresh, not wrapper-fixable",
+    "features": [
+      "regexp-unicode-property-escapes",
+      "regexp-v-flag"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/property-escapes/generated/strings/RGI_Emoji_Flag_Sequence-negative-P.js",
+    "expected": "KnownFail",
+    "reason": "QuickJS-NG 0.10.1 Unicode property-escape data predates the corpus (unknown scripts/properties, missing recent code points); requires C-side libunicode table refresh, not wrapper-fixable",
+    "features": [
+      "regexp-unicode-property-escapes",
+      "regexp-v-flag"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/property-escapes/generated/strings/RGI_Emoji_Flag_Sequence.js",
+    "expected": "KnownFail",
+    "reason": "QuickJS-NG 0.10.1 Unicode property-escape data predates the corpus (unknown scripts/properties, missing recent code points); requires C-side libunicode table refresh, not wrapper-fixable",
+    "features": [
+      "regexp-unicode-property-escapes",
+      "regexp-v-flag"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/property-escapes/generated/strings/RGI_Emoji_Modifier_Sequence-negative-CharacterClass.js",
+    "expected": "KnownFail",
+    "reason": "QuickJS-NG 0.10.1 Unicode property-escape data predates the corpus (unknown scripts/properties, missing recent code points); requires C-side libunicode table refresh, not wrapper-fixable",
+    "features": [
+      "regexp-unicode-property-escapes",
+      "regexp-v-flag"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/property-escapes/generated/strings/RGI_Emoji_Modifier_Sequence-negative-P.js",
+    "expected": "KnownFail",
+    "reason": "QuickJS-NG 0.10.1 Unicode property-escape data predates the corpus (unknown scripts/properties, missing recent code points); requires C-side libunicode table refresh, not wrapper-fixable",
+    "features": [
+      "regexp-unicode-property-escapes",
+      "regexp-v-flag"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/property-escapes/generated/strings/RGI_Emoji_Modifier_Sequence.js",
+    "expected": "KnownFail",
+    "reason": "QuickJS-NG 0.10.1 Unicode property-escape data predates the corpus (unknown scripts/properties, missing recent code points); requires C-side libunicode table refresh, not wrapper-fixable",
+    "features": [
+      "regexp-unicode-property-escapes",
+      "regexp-v-flag"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/property-escapes/generated/strings/RGI_Emoji_Tag_Sequence-negative-CharacterClass.js",
+    "expected": "KnownFail",
+    "reason": "QuickJS-NG 0.10.1 Unicode property-escape data predates the corpus (unknown scripts/properties, missing recent code points); requires C-side libunicode table refresh, not wrapper-fixable",
+    "features": [
+      "regexp-unicode-property-escapes",
+      "regexp-v-flag"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/property-escapes/generated/strings/RGI_Emoji_Tag_Sequence-negative-P.js",
+    "expected": "KnownFail",
+    "reason": "QuickJS-NG 0.10.1 Unicode property-escape data predates the corpus (unknown scripts/properties, missing recent code points); requires C-side libunicode table refresh, not wrapper-fixable",
+    "features": [
+      "regexp-unicode-property-escapes",
+      "regexp-v-flag"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/property-escapes/generated/strings/RGI_Emoji_Tag_Sequence.js",
+    "expected": "KnownFail",
+    "reason": "QuickJS-NG 0.10.1 Unicode property-escape data predates the corpus (unknown scripts/properties, missing recent code points); requires C-side libunicode table refresh, not wrapper-fixable",
+    "features": [
+      "regexp-unicode-property-escapes",
+      "regexp-v-flag"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/property-escapes/generated/strings/RGI_Emoji_ZWJ_Sequence-negative-CharacterClass.js",
+    "expected": "KnownFail",
+    "reason": "QuickJS-NG 0.10.1 Unicode property-escape data predates the corpus (unknown scripts/properties, missing recent code points); requires C-side libunicode table refresh, not wrapper-fixable",
+    "features": [
+      "regexp-unicode-property-escapes",
+      "regexp-v-flag"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/property-escapes/generated/strings/RGI_Emoji_ZWJ_Sequence-negative-P.js",
+    "expected": "KnownFail",
+    "reason": "QuickJS-NG 0.10.1 Unicode property-escape data predates the corpus (unknown scripts/properties, missing recent code points); requires C-side libunicode table refresh, not wrapper-fixable",
+    "features": [
+      "regexp-unicode-property-escapes",
+      "regexp-v-flag"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/property-escapes/generated/strings/RGI_Emoji_ZWJ_Sequence.js",
+    "expected": "KnownFail",
+    "reason": "QuickJS-NG 0.10.1 Unicode property-escape data predates the corpus (unknown scripts/properties, missing recent code points); requires C-side libunicode table refresh, not wrapper-fixable",
+    "features": [
+      "regexp-unicode-property-escapes",
+      "regexp-v-flag"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/property-escapes/special-property-value-Script_Extensions-Unknown.js",
+    "expected": "KnownFail",
+    "reason": "QuickJS-NG 0.10.1 Unicode property-escape data predates the corpus (unknown scripts/properties, missing recent code points); requires C-side libunicode table refresh, not wrapper-fixable",
+    "features": [
+      "regexp-unicode-property-escapes"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/prototype/exec/regexp-builtin-exec-v-u-flag.js",
+    "expected": "KnownFail",
+    "reason": "RegExp v flag (unicodeSets: class set operations &&/--/~~, nested classes) not implemented by QuickJS-NG 0.10.1 C regexp parser/compiler",
+    "features": [
+      "regexp-v-flag",
+      "regexp-unicode-property-escapes"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/unicodeSets/generated/character-class-difference-character.js",
+    "expected": "KnownFail",
+    "reason": "RegExp v flag (unicodeSets: class set operations &&/--/~~, nested classes) not implemented by QuickJS-NG 0.10.1 C regexp parser/compiler",
+    "features": [
+      "regexp-v-flag"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/unicodeSets/generated/character-class-difference-property-of-strings-escape.js",
+    "expected": "KnownFail",
+    "reason": "RegExp v flag (unicodeSets: class set operations &&/--/~~, nested classes) not implemented by QuickJS-NG 0.10.1 C regexp parser/compiler",
+    "features": [
+      "regexp-unicode-property-escapes",
+      "regexp-v-flag"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/unicodeSets/generated/character-class-difference-string-literal.js",
+    "expected": "KnownFail",
+    "reason": "RegExp v flag (unicodeSets: class set operations &&/--/~~, nested classes) not implemented by QuickJS-NG 0.10.1 C regexp parser/compiler",
+    "features": [
+      "regexp-v-flag"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/unicodeSets/generated/character-class-escape-intersection-character-class.js",
+    "expected": "KnownFail",
+    "reason": "RegExp v flag (unicodeSets: class set operations &&/--/~~, nested classes) not implemented by QuickJS-NG 0.10.1 C regexp parser/compiler",
+    "features": [
+      "regexp-v-flag"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/unicodeSets/generated/character-class-escape-union-character-class.js",
+    "expected": "KnownFail",
+    "reason": "RegExp v flag (unicodeSets: class set operations &&/--/~~, nested classes) not implemented by QuickJS-NG 0.10.1 C regexp parser/compiler",
+    "features": [
+      "regexp-v-flag"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/unicodeSets/generated/character-class-escape-union-character-property-escape.js",
+    "expected": "KnownFail",
+    "reason": "RegExp v flag (unicodeSets: class set operations &&/--/~~, nested classes) not implemented by QuickJS-NG 0.10.1 C regexp parser/compiler",
+    "features": [
+      "regexp-unicode-property-escapes",
+      "regexp-v-flag"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/unicodeSets/generated/character-class-escape-union-property-of-strings-escape.js",
+    "expected": "KnownFail",
+    "reason": "RegExp v flag (unicodeSets: class set operations &&/--/~~, nested classes) not implemented by QuickJS-NG 0.10.1 C regexp parser/compiler",
+    "features": [
+      "regexp-unicode-property-escapes",
+      "regexp-v-flag"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/unicodeSets/generated/character-class-intersection-character-class-escape.js",
+    "expected": "KnownFail",
+    "reason": "RegExp v flag (unicodeSets: class set operations &&/--/~~, nested classes) not implemented by QuickJS-NG 0.10.1 C regexp parser/compiler",
+    "features": [
+      "regexp-v-flag"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/unicodeSets/generated/character-class-intersection-character-class.js",
+    "expected": "KnownFail",
+    "reason": "RegExp v flag (unicodeSets: class set operations &&/--/~~, nested classes) not implemented by QuickJS-NG 0.10.1 C regexp parser/compiler",
+    "features": [
+      "regexp-v-flag"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/unicodeSets/generated/character-class-intersection-character-property-escape.js",
+    "expected": "KnownFail",
+    "reason": "RegExp v flag (unicodeSets: class set operations &&/--/~~, nested classes) not implemented by QuickJS-NG 0.10.1 C regexp parser/compiler",
+    "features": [
+      "regexp-unicode-property-escapes",
+      "regexp-v-flag"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/unicodeSets/generated/character-class-union-character-class-escape.js",
+    "expected": "KnownFail",
+    "reason": "RegExp v flag (unicodeSets: class set operations &&/--/~~, nested classes) not implemented by QuickJS-NG 0.10.1 C regexp parser/compiler",
+    "features": [
+      "regexp-v-flag"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/unicodeSets/generated/character-class-union-character-class.js",
+    "expected": "KnownFail",
+    "reason": "RegExp v flag (unicodeSets: class set operations &&/--/~~, nested classes) not implemented by QuickJS-NG 0.10.1 C regexp parser/compiler",
+    "features": [
+      "regexp-v-flag"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/unicodeSets/generated/character-class-union-character-property-escape.js",
+    "expected": "KnownFail",
+    "reason": "RegExp v flag (unicodeSets: class set operations &&/--/~~, nested classes) not implemented by QuickJS-NG 0.10.1 C regexp parser/compiler",
+    "features": [
+      "regexp-unicode-property-escapes",
+      "regexp-v-flag"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/unicodeSets/generated/character-class-union-character.js",
+    "expected": "KnownFail",
+    "reason": "RegExp v flag (unicodeSets: class set operations &&/--/~~, nested classes) not implemented by QuickJS-NG 0.10.1 C regexp parser/compiler",
+    "features": [
+      "regexp-v-flag"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/unicodeSets/generated/character-class-union-property-of-strings-escape.js",
+    "expected": "KnownFail",
+    "reason": "RegExp v flag (unicodeSets: class set operations &&/--/~~, nested classes) not implemented by QuickJS-NG 0.10.1 C regexp parser/compiler",
+    "features": [
+      "regexp-unicode-property-escapes",
+      "regexp-v-flag"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/unicodeSets/generated/character-difference-character-class-escape.js",
+    "expected": "KnownFail",
+    "reason": "RegExp v flag (unicodeSets: class set operations &&/--/~~, nested classes) not implemented by QuickJS-NG 0.10.1 C regexp parser/compiler",
+    "features": [
+      "regexp-v-flag"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/unicodeSets/generated/character-difference-character-class.js",
+    "expected": "KnownFail",
+    "reason": "RegExp v flag (unicodeSets: class set operations &&/--/~~, nested classes) not implemented by QuickJS-NG 0.10.1 C regexp parser/compiler",
+    "features": [
+      "regexp-v-flag"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/unicodeSets/generated/character-difference-character-property-escape.js",
+    "expected": "KnownFail",
+    "reason": "RegExp v flag (unicodeSets: class set operations &&/--/~~, nested classes) not implemented by QuickJS-NG 0.10.1 C regexp parser/compiler",
+    "features": [
+      "regexp-unicode-property-escapes",
+      "regexp-v-flag"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/unicodeSets/generated/character-difference-character.js",
+    "expected": "KnownFail",
+    "reason": "RegExp v flag (unicodeSets: class set operations &&/--/~~, nested classes) not implemented by QuickJS-NG 0.10.1 C regexp parser/compiler",
+    "features": [
+      "regexp-v-flag"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/unicodeSets/generated/character-difference-property-of-strings-escape.js",
+    "expected": "KnownFail",
+    "reason": "RegExp v flag (unicodeSets: class set operations &&/--/~~, nested classes) not implemented by QuickJS-NG 0.10.1 C regexp parser/compiler",
+    "features": [
+      "regexp-unicode-property-escapes",
+      "regexp-v-flag"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/unicodeSets/generated/character-difference-string-literal.js",
+    "expected": "KnownFail",
+    "reason": "RegExp v flag (unicodeSets: class set operations &&/--/~~, nested classes) not implemented by QuickJS-NG 0.10.1 C regexp parser/compiler",
+    "features": [
+      "regexp-v-flag"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/unicodeSets/generated/character-property-escape-difference-character-class-escape.js",
+    "expected": "KnownFail",
+    "reason": "RegExp v flag (unicodeSets: class set operations &&/--/~~, nested classes) not implemented by QuickJS-NG 0.10.1 C regexp parser/compiler",
+    "features": [
+      "regexp-unicode-property-escapes",
+      "regexp-v-flag"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/unicodeSets/generated/character-property-escape-difference-character-class.js",
+    "expected": "KnownFail",
+    "reason": "RegExp v flag (unicodeSets: class set operations &&/--/~~, nested classes) not implemented by QuickJS-NG 0.10.1 C regexp parser/compiler",
+    "features": [
+      "regexp-unicode-property-escapes",
+      "regexp-v-flag"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/unicodeSets/generated/character-property-escape-difference-character-property-escape.js",
+    "expected": "KnownFail",
+    "reason": "RegExp v flag (unicodeSets: class set operations &&/--/~~, nested classes) not implemented by QuickJS-NG 0.10.1 C regexp parser/compiler",
+    "features": [
+      "regexp-unicode-property-escapes",
+      "regexp-v-flag"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/unicodeSets/generated/character-property-escape-difference-character.js",
+    "expected": "KnownFail",
+    "reason": "RegExp v flag (unicodeSets: class set operations &&/--/~~, nested classes) not implemented by QuickJS-NG 0.10.1 C regexp parser/compiler",
+    "features": [
+      "regexp-unicode-property-escapes",
+      "regexp-v-flag"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/unicodeSets/generated/character-property-escape-difference-property-of-strings-escape.js",
+    "expected": "KnownFail",
+    "reason": "RegExp v flag (unicodeSets: class set operations &&/--/~~, nested classes) not implemented by QuickJS-NG 0.10.1 C regexp parser/compiler",
+    "features": [
+      "regexp-unicode-property-escapes",
+      "regexp-v-flag"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/unicodeSets/generated/character-property-escape-difference-string-literal.js",
+    "expected": "KnownFail",
+    "reason": "RegExp v flag (unicodeSets: class set operations &&/--/~~, nested classes) not implemented by QuickJS-NG 0.10.1 C regexp parser/compiler",
+    "features": [
+      "regexp-unicode-property-escapes",
+      "regexp-v-flag"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/unicodeSets/generated/character-property-escape-intersection-character-class.js",
+    "expected": "KnownFail",
+    "reason": "RegExp v flag (unicodeSets: class set operations &&/--/~~, nested classes) not implemented by QuickJS-NG 0.10.1 C regexp parser/compiler",
+    "features": [
+      "regexp-unicode-property-escapes",
+      "regexp-v-flag"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/unicodeSets/generated/character-property-escape-intersection-character-property-escape.js",
+    "expected": "KnownFail",
+    "reason": "RegExp v flag (unicodeSets: class set operations &&/--/~~, nested classes) not implemented by QuickJS-NG 0.10.1 C regexp parser/compiler",
+    "features": [
+      "regexp-unicode-property-escapes",
+      "regexp-v-flag"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/unicodeSets/generated/character-property-escape-union-character-class-escape.js",
+    "expected": "KnownFail",
+    "reason": "RegExp v flag (unicodeSets: class set operations &&/--/~~, nested classes) not implemented by QuickJS-NG 0.10.1 C regexp parser/compiler",
+    "features": [
+      "regexp-unicode-property-escapes",
+      "regexp-v-flag"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/unicodeSets/generated/character-property-escape-union-character-class.js",
+    "expected": "KnownFail",
+    "reason": "RegExp v flag (unicodeSets: class set operations &&/--/~~, nested classes) not implemented by QuickJS-NG 0.10.1 C regexp parser/compiler",
+    "features": [
+      "regexp-unicode-property-escapes",
+      "regexp-v-flag"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/unicodeSets/generated/character-property-escape-union-character-property-escape.js",
+    "expected": "KnownFail",
+    "reason": "RegExp v flag (unicodeSets: class set operations &&/--/~~, nested classes) not implemented by QuickJS-NG 0.10.1 C regexp parser/compiler",
+    "features": [
+      "regexp-unicode-property-escapes",
+      "regexp-v-flag"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/unicodeSets/generated/character-property-escape-union-character.js",
+    "expected": "KnownFail",
+    "reason": "RegExp v flag (unicodeSets: class set operations &&/--/~~, nested classes) not implemented by QuickJS-NG 0.10.1 C regexp parser/compiler",
+    "features": [
+      "regexp-unicode-property-escapes",
+      "regexp-v-flag"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/unicodeSets/generated/character-property-escape-union-property-of-strings-escape.js",
+    "expected": "KnownFail",
+    "reason": "RegExp v flag (unicodeSets: class set operations &&/--/~~, nested classes) not implemented by QuickJS-NG 0.10.1 C regexp parser/compiler",
+    "features": [
+      "regexp-unicode-property-escapes",
+      "regexp-v-flag"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/unicodeSets/generated/character-property-escape-union-string-literal.js",
+    "expected": "KnownFail",
+    "reason": "RegExp v flag (unicodeSets: class set operations &&/--/~~, nested classes) not implemented by QuickJS-NG 0.10.1 C regexp parser/compiler",
+    "features": [
+      "regexp-unicode-property-escapes",
+      "regexp-v-flag"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/unicodeSets/generated/character-union-character-class.js",
+    "expected": "KnownFail",
+    "reason": "RegExp v flag (unicodeSets: class set operations &&/--/~~, nested classes) not implemented by QuickJS-NG 0.10.1 C regexp parser/compiler",
+    "features": [
+      "regexp-v-flag"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/unicodeSets/generated/character-union-character-property-escape.js",
+    "expected": "KnownFail",
+    "reason": "RegExp v flag (unicodeSets: class set operations &&/--/~~, nested classes) not implemented by QuickJS-NG 0.10.1 C regexp parser/compiler",
+    "features": [
+      "regexp-unicode-property-escapes",
+      "regexp-v-flag"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/unicodeSets/generated/character-union-property-of-strings-escape.js",
+    "expected": "KnownFail",
+    "reason": "RegExp v flag (unicodeSets: class set operations &&/--/~~, nested classes) not implemented by QuickJS-NG 0.10.1 C regexp parser/compiler",
+    "features": [
+      "regexp-unicode-property-escapes",
+      "regexp-v-flag"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/unicodeSets/generated/property-of-strings-escape-difference-character-class-escape.js",
+    "expected": "KnownFail",
+    "reason": "RegExp v flag (unicodeSets: class set operations &&/--/~~, nested classes) not implemented by QuickJS-NG 0.10.1 C regexp parser/compiler",
+    "features": [
+      "regexp-unicode-property-escapes",
+      "regexp-v-flag"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/unicodeSets/generated/property-of-strings-escape-difference-character-class.js",
+    "expected": "KnownFail",
+    "reason": "RegExp v flag (unicodeSets: class set operations &&/--/~~, nested classes) not implemented by QuickJS-NG 0.10.1 C regexp parser/compiler",
+    "features": [
+      "regexp-unicode-property-escapes",
+      "regexp-v-flag"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/unicodeSets/generated/property-of-strings-escape-difference-character-property-escape.js",
+    "expected": "KnownFail",
+    "reason": "RegExp v flag (unicodeSets: class set operations &&/--/~~, nested classes) not implemented by QuickJS-NG 0.10.1 C regexp parser/compiler",
+    "features": [
+      "regexp-unicode-property-escapes",
+      "regexp-v-flag"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/unicodeSets/generated/property-of-strings-escape-difference-character.js",
+    "expected": "KnownFail",
+    "reason": "RegExp v flag (unicodeSets: class set operations &&/--/~~, nested classes) not implemented by QuickJS-NG 0.10.1 C regexp parser/compiler",
+    "features": [
+      "regexp-unicode-property-escapes",
+      "regexp-v-flag"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/unicodeSets/generated/property-of-strings-escape-difference-property-of-strings-escape.js",
+    "expected": "KnownFail",
+    "reason": "RegExp v flag (unicodeSets: class set operations &&/--/~~, nested classes) not implemented by QuickJS-NG 0.10.1 C regexp parser/compiler",
+    "features": [
+      "regexp-unicode-property-escapes",
+      "regexp-v-flag"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/unicodeSets/generated/property-of-strings-escape-difference-string-literal.js",
+    "expected": "KnownFail",
+    "reason": "RegExp v flag (unicodeSets: class set operations &&/--/~~, nested classes) not implemented by QuickJS-NG 0.10.1 C regexp parser/compiler",
+    "features": [
+      "regexp-unicode-property-escapes",
+      "regexp-v-flag"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/unicodeSets/generated/property-of-strings-escape-intersection-property-of-strings-escape.js",
+    "expected": "KnownFail",
+    "reason": "RegExp v flag (unicodeSets: class set operations &&/--/~~, nested classes) not implemented by QuickJS-NG 0.10.1 C regexp parser/compiler",
+    "features": [
+      "regexp-unicode-property-escapes",
+      "regexp-v-flag"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/unicodeSets/generated/property-of-strings-escape-union-character-class-escape.js",
+    "expected": "KnownFail",
+    "reason": "RegExp v flag (unicodeSets: class set operations &&/--/~~, nested classes) not implemented by QuickJS-NG 0.10.1 C regexp parser/compiler",
+    "features": [
+      "regexp-unicode-property-escapes",
+      "regexp-v-flag"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/unicodeSets/generated/property-of-strings-escape-union-character-class.js",
+    "expected": "KnownFail",
+    "reason": "RegExp v flag (unicodeSets: class set operations &&/--/~~, nested classes) not implemented by QuickJS-NG 0.10.1 C regexp parser/compiler",
+    "features": [
+      "regexp-unicode-property-escapes",
+      "regexp-v-flag"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/unicodeSets/generated/property-of-strings-escape-union-character-property-escape.js",
+    "expected": "KnownFail",
+    "reason": "RegExp v flag (unicodeSets: class set operations &&/--/~~, nested classes) not implemented by QuickJS-NG 0.10.1 C regexp parser/compiler",
+    "features": [
+      "regexp-unicode-property-escapes",
+      "regexp-v-flag"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/unicodeSets/generated/property-of-strings-escape-union-character.js",
+    "expected": "KnownFail",
+    "reason": "RegExp v flag (unicodeSets: class set operations &&/--/~~, nested classes) not implemented by QuickJS-NG 0.10.1 C regexp parser/compiler",
+    "features": [
+      "regexp-unicode-property-escapes",
+      "regexp-v-flag"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/unicodeSets/generated/property-of-strings-escape-union-property-of-strings-escape.js",
+    "expected": "KnownFail",
+    "reason": "RegExp v flag (unicodeSets: class set operations &&/--/~~, nested classes) not implemented by QuickJS-NG 0.10.1 C regexp parser/compiler",
+    "features": [
+      "regexp-unicode-property-escapes",
+      "regexp-v-flag"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/unicodeSets/generated/property-of-strings-escape-union-string-literal.js",
+    "expected": "KnownFail",
+    "reason": "RegExp v flag (unicodeSets: class set operations &&/--/~~, nested classes) not implemented by QuickJS-NG 0.10.1 C regexp parser/compiler",
+    "features": [
+      "regexp-unicode-property-escapes",
+      "regexp-v-flag"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/unicodeSets/generated/rgi-emoji-13.1.js",
+    "expected": "KnownFail",
+    "reason": "RegExp v flag (unicodeSets: class set operations &&/--/~~, nested classes) not implemented by QuickJS-NG 0.10.1 C regexp parser/compiler",
+    "features": [
+      "regexp-unicode-property-escapes",
+      "regexp-v-flag"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/unicodeSets/generated/rgi-emoji-14.0.js",
+    "expected": "KnownFail",
+    "reason": "RegExp v flag (unicodeSets: class set operations &&/--/~~, nested classes) not implemented by QuickJS-NG 0.10.1 C regexp parser/compiler",
+    "features": [
+      "regexp-unicode-property-escapes",
+      "regexp-v-flag"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/unicodeSets/generated/rgi-emoji-15.0.js",
+    "expected": "KnownFail",
+    "reason": "RegExp v flag (unicodeSets: class set operations &&/--/~~, nested classes) not implemented by QuickJS-NG 0.10.1 C regexp parser/compiler",
+    "features": [
+      "regexp-unicode-property-escapes",
+      "regexp-v-flag"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/unicodeSets/generated/rgi-emoji-15.1.js",
+    "expected": "KnownFail",
+    "reason": "RegExp v flag (unicodeSets: class set operations &&/--/~~, nested classes) not implemented by QuickJS-NG 0.10.1 C regexp parser/compiler",
+    "features": [
+      "regexp-unicode-property-escapes",
+      "regexp-v-flag"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/unicodeSets/generated/rgi-emoji-16.0.js",
+    "expected": "KnownFail",
+    "reason": "RegExp v flag (unicodeSets: class set operations &&/--/~~, nested classes) not implemented by QuickJS-NG 0.10.1 C regexp parser/compiler",
+    "features": [
+      "regexp-unicode-property-escapes",
+      "regexp-v-flag"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/unicodeSets/generated/rgi-emoji-17.0.js",
+    "expected": "KnownFail",
+    "reason": "RegExp v flag (unicodeSets: class set operations &&/--/~~, nested classes) not implemented by QuickJS-NG 0.10.1 C regexp parser/compiler",
+    "features": [
+      "regexp-unicode-property-escapes",
+      "regexp-v-flag"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/unicodeSets/generated/string-literal-difference-character-class-escape.js",
+    "expected": "KnownFail",
+    "reason": "RegExp v flag (unicodeSets: class set operations &&/--/~~, nested classes) not implemented by QuickJS-NG 0.10.1 C regexp parser/compiler",
+    "features": [
+      "regexp-v-flag"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/unicodeSets/generated/string-literal-difference-character-class.js",
+    "expected": "KnownFail",
+    "reason": "RegExp v flag (unicodeSets: class set operations &&/--/~~, nested classes) not implemented by QuickJS-NG 0.10.1 C regexp parser/compiler",
+    "features": [
+      "regexp-v-flag"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/unicodeSets/generated/string-literal-difference-character-property-escape.js",
+    "expected": "KnownFail",
+    "reason": "RegExp v flag (unicodeSets: class set operations &&/--/~~, nested classes) not implemented by QuickJS-NG 0.10.1 C regexp parser/compiler",
+    "features": [
+      "regexp-unicode-property-escapes",
+      "regexp-v-flag"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/unicodeSets/generated/string-literal-difference-character.js",
+    "expected": "KnownFail",
+    "reason": "RegExp v flag (unicodeSets: class set operations &&/--/~~, nested classes) not implemented by QuickJS-NG 0.10.1 C regexp parser/compiler",
+    "features": [
+      "regexp-v-flag"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/unicodeSets/generated/string-literal-difference-property-of-strings-escape.js",
+    "expected": "KnownFail",
+    "reason": "RegExp v flag (unicodeSets: class set operations &&/--/~~, nested classes) not implemented by QuickJS-NG 0.10.1 C regexp parser/compiler",
+    "features": [
+      "regexp-unicode-property-escapes",
+      "regexp-v-flag"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/unicodeSets/generated/string-literal-difference-string-literal.js",
+    "expected": "KnownFail",
+    "reason": "RegExp v flag (unicodeSets: class set operations &&/--/~~, nested classes) not implemented by QuickJS-NG 0.10.1 C regexp parser/compiler",
+    "features": [
+      "regexp-v-flag"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/unicodeSets/generated/string-literal-intersection-character-class.js",
+    "expected": "KnownFail",
+    "reason": "RegExp v flag (unicodeSets: class set operations &&/--/~~, nested classes) not implemented by QuickJS-NG 0.10.1 C regexp parser/compiler",
+    "features": [
+      "regexp-v-flag"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/unicodeSets/generated/string-literal-union-character-class.js",
+    "expected": "KnownFail",
+    "reason": "RegExp v flag (unicodeSets: class set operations &&/--/~~, nested classes) not implemented by QuickJS-NG 0.10.1 C regexp parser/compiler",
+    "features": [
+      "regexp-v-flag"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/unicodeSets/generated/string-literal-union-character-property-escape.js",
+    "expected": "KnownFail",
+    "reason": "RegExp v flag (unicodeSets: class set operations &&/--/~~, nested classes) not implemented by QuickJS-NG 0.10.1 C regexp parser/compiler",
+    "features": [
+      "regexp-unicode-property-escapes",
+      "regexp-v-flag"
+    ]
+  },
+  {
+    "test": "test/built-ins/RegExp/unicodeSets/generated/string-literal-union-property-of-strings-escape.js",
+    "expected": "KnownFail",
+    "reason": "RegExp v flag (unicodeSets: class set operations &&/--/~~, nested classes) not implemented by QuickJS-NG 0.10.1 C regexp parser/compiler",
+    "features": [
+      "regexp-unicode-property-escapes",
+      "regexp-v-flag"
+    ]
+  },
+  {
+    "test": "test/built-ins/Set/prototype/isDisjointFrom/set-like-iter-return.js",
+    "expected": "KnownFail",
+    "reason": "Set methods (union/difference/intersection/isDisjointFrom/isSupersetOf) iterator-close and has()/size call-order semantics — QuickJS-NG 0.10.1 C-level gaps",
+    "features": [
+      "set-methods",
+      "Array.prototype.includes"
+    ]
+  },
+  {
+    "test": "test/built-ins/Set/prototype/isSupersetOf/set-like-iter-return.js",
+    "expected": "KnownFail",
+    "reason": "Set methods (union/difference/intersection/isDisjointFrom/isSupersetOf) iterator-close and has()/size call-order semantics — QuickJS-NG 0.10.1 C-level gaps",
+    "features": [
+      "set-methods",
+      "Array.prototype.includes"
+    ]
+  },
+  {
+    "test": "test/built-ins/String/prototype/match/regexp-prototype-match-v-u-flag.js",
+    "expected": "KnownFail",
+    "reason": "RegExp v flag (unicodeSets: class set operations &&/--/~~, nested classes) not implemented by QuickJS-NG 0.10.1 C regexp parser/compiler",
+    "features": [
+      "Symbol.match",
+      "regexp-v-flag"
+    ]
+  },
+  {
+    "test": "test/built-ins/String/prototype/matchAll/regexp-prototype-matchAll-v-u-flag.js",
+    "expected": "KnownFail",
+    "reason": "RegExp v flag (unicodeSets: class set operations &&/--/~~, nested classes) not implemented by QuickJS-NG 0.10.1 C regexp parser/compiler",
+    "features": [
+      "Symbol.matchAll",
+      "regexp-v-flag",
+      "regexp-unicode-property-escapes"
+    ]
+  },
+  {
+    "test": "test/built-ins/String/prototype/replace/regexp-prototype-replace-v-u-flag.js",
+    "expected": "KnownFail",
+    "reason": "RegExp v flag (unicodeSets: class set operations &&/--/~~, nested classes) not implemented by QuickJS-NG 0.10.1 C regexp parser/compiler",
+    "features": [
+      "Symbol.replace",
+      "regexp-v-flag"
+    ]
+  },
+  {
+    "test": "test/built-ins/String/prototype/search/regexp-prototype-search-v-flag.js",
+    "expected": "KnownFail",
+    "reason": "RegExp v flag (unicodeSets: class set operations &&/--/~~, nested classes) not implemented by QuickJS-NG 0.10.1 C regexp parser/compiler",
+    "features": [
+      "Symbol.search",
+      "regexp-v-flag"
+    ]
+  },
+  {
+    "test": "test/built-ins/String/prototype/search/regexp-prototype-search-v-u-flag.js",
+    "expected": "KnownFail",
+    "reason": "RegExp v flag (unicodeSets: class set operations &&/--/~~, nested classes) not implemented by QuickJS-NG 0.10.1 C regexp parser/compiler",
+    "features": [
+      "Symbol.search",
+      "regexp-v-flag"
+    ]
+  },
+  {
+    "test": "test/built-ins/ThrowTypeError/unique-per-realm-function-proto.js",
+    "expected": "KnownFail",
+    "reason": "%ThrowTypeError% must be identical across accessor pairs in a realm — QuickJS-NG 0.10.1 C-level gap",
+    "features": []
+  },
+  {
+    "test": "test/built-ins/TypedArray/prototype/includes/search-undefined-after-shrinking-buffer-index-is-oob.js",
+    "expected": "KnownFail",
+    "reason": "TypedArray detach / resizable-ArrayBuffer (length-tracking) edge semantics gap in QuickJS-NG 0.10.1 builtins (C-level)",
+    "features": [
+      "TypedArray",
+      "resizable-arraybuffer"
+    ]
+  },
+  {
+    "test": "test/built-ins/TypedArray/prototype/lastIndexOf/negative-index-and-resize-to-smaller.js",
+    "expected": "KnownFail",
+    "reason": "TypedArray detach / resizable-ArrayBuffer (length-tracking) edge semantics gap in QuickJS-NG 0.10.1 builtins (C-level)",
+    "features": [
+      "TypedArray",
+      "resizable-arraybuffer"
+    ]
+  },
+  {
+    "test": "test/built-ins/TypedArray/prototype/slice/speciesctor-return-same-buffer-with-offset.js",
+    "expected": "KnownFail",
+    "reason": "TypedArray detach / resizable-ArrayBuffer (length-tracking) edge semantics gap in QuickJS-NG 0.10.1 builtins (C-level)",
+    "features": [
+      "Symbol.species",
+      "TypedArray"
+    ]
+  },
+  {
+    "test": "test/built-ins/TypedArray/prototype/subarray/BigInt/speciesctor-get-species-custom-ctor-invocation.js",
+    "expected": "KnownFail",
+    "reason": "TypedArray detach / resizable-ArrayBuffer (length-tracking) edge semantics gap in QuickJS-NG 0.10.1 builtins (C-level)",
+    "features": [
+      "BigInt",
+      "Symbol.species",
+      "TypedArray"
+    ]
+  },
+  {
+    "test": "test/built-ins/TypedArray/prototype/subarray/byteoffset-with-detached-buffer.js",
+    "expected": "KnownFail",
+    "reason": "TypedArray detach / resizable-ArrayBuffer (length-tracking) edge semantics gap in QuickJS-NG 0.10.1 builtins (C-level)",
+    "features": [
+      "Symbol.species",
+      "TypedArray"
+    ]
+  },
+  {
+    "test": "test/built-ins/TypedArray/prototype/subarray/speciesctor-get-species-custom-ctor-invocation.js",
+    "expected": "KnownFail",
+    "reason": "TypedArray detach / resizable-ArrayBuffer (length-tracking) edge semantics gap in QuickJS-NG 0.10.1 builtins (C-level)",
+    "features": [
+      "Symbol.species",
+      "TypedArray"
+    ]
+  },
+  {
+    "test": "test/built-ins/TypedArray/prototype/with/BigInt/index-coercion-shrinks.js",
+    "expected": "KnownFail",
+    "reason": "TypedArray detach / resizable-ArrayBuffer (length-tracking) edge semantics gap in QuickJS-NG 0.10.1 builtins (C-level)",
+    "features": [
+      "BigInt",
+      "TypedArray",
+      "change-array-by-copy",
+      "resizable-arraybuffer"
+    ]
+  },
+  {
+    "test": "test/built-ins/TypedArray/prototype/with/BigInt/negative-index-resize-to-out-of-bounds.js",
+    "expected": "KnownFail",
+    "reason": "TypedArray detach / resizable-ArrayBuffer (length-tracking) edge semantics gap in QuickJS-NG 0.10.1 builtins (C-level)",
+    "features": [
+      "BigInt",
+      "TypedArray",
+      "change-array-by-copy",
+      "resizable-arraybuffer"
+    ]
+  },
+  {
+    "test": "test/built-ins/TypedArray/prototype/with/BigInt/value-coercion-shrinks.js",
+    "expected": "KnownFail",
+    "reason": "TypedArray detach / resizable-ArrayBuffer (length-tracking) edge semantics gap in QuickJS-NG 0.10.1 builtins (C-level)",
+    "features": [
+      "BigInt",
+      "TypedArray",
+      "change-array-by-copy",
+      "resizable-arraybuffer"
+    ]
+  },
+  {
+    "test": "test/built-ins/TypedArray/prototype/with/index-coercion-shrinks.js",
+    "expected": "KnownFail",
+    "reason": "TypedArray detach / resizable-ArrayBuffer (length-tracking) edge semantics gap in QuickJS-NG 0.10.1 builtins (C-level)",
+    "features": [
+      "TypedArray",
+      "change-array-by-copy",
+      "resizable-arraybuffer"
+    ]
+  },
+  {
+    "test": "test/built-ins/TypedArray/prototype/with/negative-index-resize-to-in-bounds.js",
+    "expected": "KnownFail",
+    "reason": "TypedArray detach / resizable-ArrayBuffer (length-tracking) edge semantics gap in QuickJS-NG 0.10.1 builtins (C-level)",
+    "features": [
+      "TypedArray",
+      "change-array-by-copy",
+      "resizable-arraybuffer"
+    ]
+  },
+  {
+    "test": "test/built-ins/TypedArray/prototype/with/negative-index-resize-to-out-of-bounds.js",
+    "expected": "KnownFail",
+    "reason": "TypedArray detach / resizable-ArrayBuffer (length-tracking) edge semantics gap in QuickJS-NG 0.10.1 builtins (C-level)",
+    "features": [
+      "TypedArray",
+      "change-array-by-copy",
+      "resizable-arraybuffer"
+    ]
+  },
+  {
+    "test": "test/built-ins/TypedArray/prototype/with/value-coercion-shrinks.js",
+    "expected": "KnownFail",
+    "reason": "TypedArray detach / resizable-ArrayBuffer (length-tracking) edge semantics gap in QuickJS-NG 0.10.1 builtins (C-level)",
+    "features": [
+      "TypedArray",
+      "change-array-by-copy",
+      "resizable-arraybuffer"
+    ]
+  },
+  {
+    "test": "test/built-ins/TypedArrayConstructors/internals/Set/BigInt/key-is-canonical-invalid-index-prototype-chain-set.js",
+    "expected": "KnownFail",
+    "reason": "TypedArray detach / resizable-ArrayBuffer (length-tracking) edge semantics gap in QuickJS-NG 0.10.1 builtins (C-level)",
+    "features": [
+      "BigInt",
+      "TypedArray",
+      "Proxy"
+    ]
+  },
+  {
+    "test": "test/built-ins/TypedArrayConstructors/internals/Set/BigInt/key-is-canonical-invalid-index-reflect-set.js",
+    "expected": "KnownFail",
+    "reason": "TypedArray detach / resizable-ArrayBuffer (length-tracking) edge semantics gap in QuickJS-NG 0.10.1 builtins (C-level)",
+    "features": [
+      "BigInt",
+      "TypedArray",
+      "Reflect"
+    ]
+  },
+  {
+    "test": "test/built-ins/TypedArrayConstructors/internals/Set/key-is-canonical-invalid-index-prototype-chain-set.js",
+    "expected": "KnownFail",
+    "reason": "TypedArray detach / resizable-ArrayBuffer (length-tracking) edge semantics gap in QuickJS-NG 0.10.1 builtins (C-level)",
+    "features": [
+      "TypedArray",
+      "Proxy"
+    ]
+  },
+  {
+    "test": "test/built-ins/TypedArrayConstructors/internals/Set/key-is-canonical-invalid-index-reflect-set.js",
+    "expected": "KnownFail",
+    "reason": "TypedArray detach / resizable-ArrayBuffer (length-tracking) edge semantics gap in QuickJS-NG 0.10.1 builtins (C-level)",
+    "features": [
+      "TypedArray",
+      "Reflect"
+    ]
+  },
+  {
+    "test": "test/built-ins/TypedArrayConstructors/internals/Set/key-is-out-of-bounds-receiver-is-not-object.js",
+    "expected": "KnownFail",
+    "reason": "TypedArray detach / resizable-ArrayBuffer (length-tracking) edge semantics gap in QuickJS-NG 0.10.1 builtins (C-level)",
+    "features": [
+      "TypedArray",
+      "Reflect.set"
+    ]
+  },
+  {
+    "test": "test/built-ins/TypedArrayConstructors/internals/Set/key-is-out-of-bounds-receiver-is-not-typed-array.js",
+    "expected": "KnownFail",
+    "reason": "TypedArray detach / resizable-ArrayBuffer (length-tracking) edge semantics gap in QuickJS-NG 0.10.1 builtins (C-level)",
+    "features": [
+      "TypedArray",
+      "Reflect.set"
+    ]
+  },
+  {
+    "test": "test/language/destructuring/binding/keyed-destructuring-property-reference-target-evaluation-order-with-bindings.js",
+    "expected": "KnownFail",
+    "reason": "destructuring assignment evaluation order (target reference/key before source value) — QuickJS-NG 0.10.1 C bytecode order gap",
+    "features": [
+      "Proxy"
+    ]
+  },
+  {
+    "test": "test/language/expressions/assignment/destructuring/iterator-destructuring-property-reference-target-evaluation-order.js",
+    "expected": "KnownFail",
+    "reason": "destructuring assignment evaluation order (target reference/key before source value) — QuickJS-NG 0.10.1 C bytecode order gap",
+    "features": [
+      "Symbol.iterator"
+    ]
+  },
+  {
+    "test": "test/language/expressions/assignment/destructuring/keyed-destructuring-property-reference-target-evaluation-order-with-bindings.js",
+    "expected": "KnownFail",
+    "reason": "destructuring assignment evaluation order (target reference/key before source value) — QuickJS-NG 0.10.1 C bytecode order gap",
+    "features": [
+      "Proxy"
+    ]
+  },
+  {
+    "test": "test/language/expressions/assignment/destructuring/keyed-destructuring-property-reference-target-evaluation-order.js",
+    "expected": "KnownFail",
+    "reason": "destructuring assignment evaluation order (target reference/key before source value) — QuickJS-NG 0.10.1 C bytecode order gap",
+    "features": []
+  },
+  {
+    "test": "test/language/expressions/assignment/target-member-computed-reference.js",
+    "expected": "KnownFail",
+    "reason": "assignment target reference evaluation order (member/super computed key before value) — QuickJS-NG 0.10.1 C-level gap",
+    "features": []
+  },
+  {
+    "test": "test/language/expressions/assignment/target-super-computed-reference.js",
+    "expected": "KnownFail",
+    "reason": "assignment target reference evaluation order (member/super computed key before value) — QuickJS-NG 0.10.1 C-level gap",
+    "features": []
+  },
+  {
+    "test": "test/language/expressions/in/private-field-invalid-assignment-target.js",
+    "expected": "KnownFail",
+    "reason": "`#x in obj` as invalid assignment target must be an early SyntaxError — QuickJS-NG 0.10.1 parser gap (C-level)",
+    "features": [
+      "class-fields-private",
+      "class-fields-private-in"
+    ]
+  },
+  {
+    "test": "test/language/expressions/object/computed-property-name-topropertykey-before-value-evaluation.js",
+    "expected": "KnownFail",
+    "reason": "computed property name ToPropertyKey must run before value evaluation — QuickJS-NG 0.10.1 C bytecode order gap",
+    "features": []
+  },
+  {
+    "test": "test/language/identifiers/part-unicode-17.0.0-class-escaped.js",
+    "expected": "KnownFail",
+    "reason": "Unicode 17 identifier tables not present in QuickJS-NG 0.10.1 (C-level libunicode update needed)",
+    "features": [
+      "class",
+      "class-fields-private"
+    ]
+  },
+  {
+    "test": "test/language/identifiers/part-unicode-17.0.0-class.js",
+    "expected": "KnownFail",
+    "reason": "Unicode 17 identifier tables not present in QuickJS-NG 0.10.1 (C-level libunicode update needed)",
+    "features": [
+      "class",
+      "class-fields-private"
+    ]
+  },
+  {
+    "test": "test/language/identifiers/part-unicode-17.0.0-escaped.js",
+    "expected": "KnownFail",
+    "reason": "Unicode 17 identifier tables not present in QuickJS-NG 0.10.1 (C-level libunicode update needed)",
+    "features": []
+  },
+  {
+    "test": "test/language/identifiers/part-unicode-17.0.0.js",
+    "expected": "KnownFail",
+    "reason": "Unicode 17 identifier tables not present in QuickJS-NG 0.10.1 (C-level libunicode update needed)",
+    "features": []
+  },
+  {
+    "test": "test/language/identifiers/start-unicode-17.0.0-class-escaped.js",
+    "expected": "KnownFail",
+    "reason": "Unicode 17 identifier tables not present in QuickJS-NG 0.10.1 (C-level libunicode update needed)",
+    "features": [
+      "class",
+      "class-fields-private"
+    ]
+  },
+  {
+    "test": "test/language/identifiers/start-unicode-17.0.0-class.js",
+    "expected": "KnownFail",
+    "reason": "Unicode 17 identifier tables not present in QuickJS-NG 0.10.1 (C-level libunicode update needed)",
+    "features": [
+      "class",
+      "class-fields-private"
+    ]
+  },
+  {
+    "test": "test/language/identifiers/start-unicode-17.0.0-escaped.js",
+    "expected": "KnownFail",
+    "reason": "Unicode 17 identifier tables not present in QuickJS-NG 0.10.1 (C-level libunicode update needed)",
+    "features": []
+  },
+  {
+    "test": "test/language/identifiers/start-unicode-17.0.0.js",
+    "expected": "KnownFail",
+    "reason": "Unicode 17 identifier tables not present in QuickJS-NG 0.10.1 (C-level libunicode update needed)",
+    "features": []
+  },
+  {
+    "test": "test/language/statements/class/elements/private-class-field-on-nonextensible-objects.js",
+    "expected": "KnownFail",
+    "reason": "private class fields on non-extensible objects must throw TypeError — QuickJS-NG 0.10.1 C semantics gap",
+    "features": [
+      "class",
+      "class-fields-private",
+      "class-fields-public",
+      "nonextensible-applies-to-private"
+    ]
+  },
+  {
+    "test": "test/language/statements/class/elements/syntax/valid/grammar-field-named-get-followed-by-generator-asi.js",
+    "expected": "KnownFail",
+    "reason": "class field named get/set followed by generator (ASI grammar) not accepted by QuickJS-NG 0.10.1 parser (C-level)",
+    "features": [
+      "class-fields-public",
+      "class-static-fields-public",
+      "class",
+      "generators"
+    ]
+  },
+  {
+    "test": "test/language/statements/class/elements/syntax/valid/grammar-field-named-set-followed-by-generator-asi.js",
+    "expected": "KnownFail",
+    "reason": "class field named get/set followed by generator (ASI grammar) not accepted by QuickJS-NG 0.10.1 parser (C-level)",
+    "features": [
+      "class-fields-public",
+      "class"
+    ]
+  },
+  {
+    "test": "test/language/statements/class/subclass/private-class-field-on-nonextensible-return-override.js",
+    "expected": "KnownFail",
+    "reason": "private class fields on non-extensible objects must throw TypeError — QuickJS-NG 0.10.1 C semantics gap",
+    "features": [
+      "class",
+      "class-fields-private",
+      "class-fields-public",
+      "nonextensible-applies-to-private"
+    ]
+  },
+  {
+    "test": "test/language/statements/with/get-binding-value-call-with-proxy-env.js",
+    "expected": "KnownFail",
+    "reason": "with-statement binding resolution against Proxy object environments (unscopables / deleted binding edge cases) — QuickJS-NG 0.10.1 C-level gap",
+    "features": [
+      "Proxy",
+      "Reflect"
+    ]
+  },
+  {
+    "test": "test/language/statements/with/get-binding-value-idref-with-proxy-env.js",
+    "expected": "KnownFail",
+    "reason": "with-statement binding resolution against Proxy object environments (unscopables / deleted binding edge cases) — QuickJS-NG 0.10.1 C-level gap",
+    "features": [
+      "Proxy",
+      "Reflect"
+    ]
+  },
+  {
+    "test": "test/language/statements/with/get-mutable-binding-binding-deleted-in-get-unscopables-strict-mode.js",
+    "expected": "KnownFail",
+    "reason": "with-statement binding resolution against Proxy object environments (unscopables / deleted binding edge cases) — QuickJS-NG 0.10.1 C-level gap",
+    "features": [
+      "Symbol.unscopables"
+    ]
+  },
+  {
+    "test": "test/language/statements/with/set-mutable-binding-binding-deleted-with-typed-array-in-proto-chain.js",
+    "expected": "KnownFail",
+    "reason": "with-statement binding resolution against Proxy object environments (unscopables / deleted binding edge cases) — QuickJS-NG 0.10.1 C-level gap",
+    "features": [
+      "TypedArray"
+    ]
+  },
+  {
+    "test": "test/language/statements/with/set-mutable-binding-idref-compound-assign-with-proxy-env.js",
+    "expected": "KnownFail",
+    "reason": "with-statement binding resolution against Proxy object environments (unscopables / deleted binding edge cases) — QuickJS-NG 0.10.1 C-level gap",
+    "features": [
+      "Proxy",
+      "Reflect"
+    ]
+  },
+  {
+    "test": "test/language/statements/with/set-mutable-binding-idref-with-proxy-env.js",
+    "expected": "KnownFail",
+    "reason": "with-statement binding resolution against Proxy object environments (unscopables / deleted binding edge cases) — QuickJS-NG 0.10.1 C-level gap",
+    "features": [
+      "Proxy",
+      "Reflect"
+    ]
+  },
+  {
+    "test": "test/staging/built-ins/Object/preventExtensions/preventExtensions-variable-length-typed-arrays.js",
+    "expected": "KnownFail",
+    "reason": "Object/Reflect.preventExtensions on variable-length (resizable) typed arrays — QuickJS-NG 0.10.1 C-level RAB gap",
+    "features": [
+      "SharedArrayBuffer",
+      "ArrayBuffer",
+      "resizable-arraybuffer"
+    ]
+  },
+  {
+    "test": "test/staging/built-ins/Object/seal/seal-variable-length-typed-arrays.js",
+    "expected": "KnownFail",
+    "reason": "Object/Reflect.preventExtensions on variable-length (resizable) typed arrays — QuickJS-NG 0.10.1 C-level RAB gap",
+    "features": [
+      "SharedArrayBuffer",
+      "ArrayBuffer",
+      "resizable-arraybuffer"
+    ]
+  },
+  {
+    "test": "test/staging/built-ins/Reflect/preventExtensions/preventExtensions-variable-length-typed-arrays.js",
+    "expected": "KnownFail",
+    "reason": "Object/Reflect.preventExtensions on variable-length (resizable) typed arrays — QuickJS-NG 0.10.1 C-level RAB gap",
+    "features": [
+      "SharedArrayBuffer",
+      "ArrayBuffer",
+      "resizable-arraybuffer"
+    ]
+  },
+  {
+    "test": "test/staging/built-ins/RegExp/escape/surrogate-pair.js",
+    "expected": "KnownFail",
+    "reason": "RegExp.escape proposal (staging): surrogate-pair escaping not implemented in QuickJS-NG 0.10.1 (C-level)",
+    "features": [
+      "RegExp.escape"
+    ]
+  },
+  {
+    "test": "test/staging/sm/Array/concat-proxy.js",
+    "expected": "KnownFail",
+    "reason": "SpiderMonkey Array suite: Proxy defineProperty consistency on array builtins, Array.from iterator close, frozen-array writes — QuickJS-NG 0.10.1 C-level gaps",
+    "features": []
+  },
+  {
+    "test": "test/staging/sm/Array/from-iterator-close.js",
+    "expected": "KnownFail",
+    "reason": "SpiderMonkey Array suite: Proxy defineProperty consistency on array builtins, Array.from iterator close, frozen-array writes — QuickJS-NG 0.10.1 C-level gaps",
+    "features": []
+  },
+  {
+    "test": "test/staging/sm/Array/from_errors.js",
+    "expected": "KnownFail",
+    "reason": "SpiderMonkey Array suite: Proxy defineProperty consistency on array builtins, Array.from iterator close, frozen-array writes — QuickJS-NG 0.10.1 C-level gaps",
+    "features": []
+  },
+  {
+    "test": "test/staging/sm/Array/from_proxy.js",
+    "expected": "KnownFail",
+    "reason": "SpiderMonkey Array suite: Proxy defineProperty consistency on array builtins, Array.from iterator close, frozen-array writes — QuickJS-NG 0.10.1 C-level gaps",
+    "features": []
+  },
+  {
+    "test": "test/staging/sm/Array/frozen-dense-array.js",
+    "expected": "KnownFail",
+    "reason": "SpiderMonkey Array suite: Proxy defineProperty consistency on array builtins, Array.from iterator close, frozen-array writes — QuickJS-NG 0.10.1 C-level gaps",
+    "features": []
+  },
+  {
+    "test": "test/staging/sm/Array/group.js",
+    "expected": "KnownFail",
+    "reason": "SpiderMonkey Array suite: Proxy defineProperty consistency on array builtins, Array.from iterator close, frozen-array writes — QuickJS-NG 0.10.1 C-level gaps",
+    "features": []
+  },
+  {
+    "test": "test/staging/sm/Array/pop-no-has-trap.js",
+    "expected": "KnownFail",
+    "reason": "SpiderMonkey Array suite: Proxy defineProperty consistency on array builtins, Array.from iterator close, frozen-array writes — QuickJS-NG 0.10.1 C-level gaps",
+    "features": []
+  },
+  {
+    "test": "test/staging/sm/Array/shift-no-has-trap.js",
+    "expected": "KnownFail",
+    "reason": "SpiderMonkey Array suite: Proxy defineProperty consistency on array builtins, Array.from iterator close, frozen-array writes — QuickJS-NG 0.10.1 C-level gaps",
+    "features": []
+  },
+  {
+    "test": "test/staging/sm/Atomics/detached-buffers.js",
+    "expected": "KnownFail",
+    "reason": "SpiderMonkey staging regression — QuickJS-NG 0.10.1 C-level gap",
+    "features": [
+      "Atomics"
+    ]
+  },
+  {
+    "test": "test/staging/sm/Date/UTC-convert-all-arguments.js",
+    "expected": "KnownFail",
+    "reason": "Date constructor/UTC argument conversion order and non-ISO parsing — QuickJS-NG 0.10.1 C-level gaps",
+    "features": []
+  },
+  {
+    "test": "test/staging/sm/Date/constructor-convert-all-arguments.js",
+    "expected": "KnownFail",
+    "reason": "Date constructor/UTC argument conversion order and non-ISO parsing — QuickJS-NG 0.10.1 C-level gaps",
+    "features": []
+  },
+  {
+    "test": "test/staging/sm/Date/non-iso.js",
+    "expected": "KnownFail",
+    "reason": "Date constructor/UTC argument conversion order and non-ISO parsing — QuickJS-NG 0.10.1 C-level gaps",
+    "features": []
+  },
+  {
+    "test": "test/staging/sm/Date/two-digit-years.js",
+    "expected": "KnownFail",
+    "reason": "Date constructor/UTC argument conversion order and non-ISO parsing — QuickJS-NG 0.10.1 C-level gaps",
+    "features": []
+  },
+  {
+    "test": "test/staging/sm/Function/arguments-parameter-shadowing.js",
+    "expected": "KnownFail",
+    "reason": "SpiderMonkey-specific function.caller/arguments/Function.prototype.toString native formatting semantics — QuickJS-NG 0.10.1 C-level gaps",
+    "features": []
+  },
+  {
+    "test": "test/staging/sm/Function/constructor-binding.js",
+    "expected": "KnownFail",
+    "reason": "SpiderMonkey-specific function.caller/arguments/Function.prototype.toString native formatting semantics — QuickJS-NG 0.10.1 C-level gaps",
+    "features": []
+  },
+  {
+    "test": "test/staging/sm/Function/function-bind.js",
+    "expected": "KnownFail",
+    "reason": "SpiderMonkey-specific function.caller/arguments/Function.prototype.toString native formatting semantics — QuickJS-NG 0.10.1 C-level gaps",
+    "features": []
+  },
+  {
+    "test": "test/staging/sm/Function/function-caller-restrictions.js",
+    "expected": "KnownFail",
+    "reason": "SpiderMonkey-specific function.caller/arguments/Function.prototype.toString native formatting semantics — QuickJS-NG 0.10.1 C-level gaps",
+    "features": []
+  },
+  {
+    "test": "test/staging/sm/Function/function-name-for.js",
+    "expected": "KnownFail",
+    "reason": "SpiderMonkey-specific function.caller/arguments/Function.prototype.toString native formatting semantics — QuickJS-NG 0.10.1 C-level gaps",
+    "features": []
+  },
+  {
+    "test": "test/staging/sm/Function/function-toString-builtin-name.js",
+    "expected": "KnownFail",
+    "reason": "SpiderMonkey-specific function.caller/arguments/Function.prototype.toString native formatting semantics — QuickJS-NG 0.10.1 C-level gaps",
+    "features": []
+  },
+  {
+    "test": "test/staging/sm/Function/function-toString-builtin.js",
+    "expected": "KnownFail",
+    "reason": "SpiderMonkey-specific function.caller/arguments/Function.prototype.toString native formatting semantics — QuickJS-NG 0.10.1 C-level gaps",
+    "features": []
+  },
+  {
+    "test": "test/staging/sm/Function/implicit-this-in-parameter-expression.js",
+    "expected": "KnownFail",
+    "reason": "SpiderMonkey-specific function.caller/arguments/Function.prototype.toString native formatting semantics — QuickJS-NG 0.10.1 C-level gaps",
+    "features": []
+  },
+  {
+    "test": "test/staging/sm/Function/invalid-parameter-list.js",
+    "expected": "KnownFail",
+    "reason": "SpiderMonkey-specific function.caller/arguments/Function.prototype.toString native formatting semantics — QuickJS-NG 0.10.1 C-level gaps",
+    "features": []
+  },
+  {
+    "test": "test/staging/sm/Iterator/from/call-from-with-different-this.js",
+    "expected": "KnownFail",
+    "reason": "Iterator helpers / Iterator.from predate the 2024 spec updates in QuickJS-NG 0.10.1: limit validation order (ToNumber before Get 'next'), RangeError on NaN/unsafe-integer limits, close-underlying-on-validation-failure, wrapper identity — C-level (js_create_iterator_helper)",
+    "features": [
+      "iterator-helpers"
+    ]
+  },
+  {
+    "test": "test/staging/sm/Iterator/from/modify-return.js",
+    "expected": "KnownFail",
+    "reason": "Iterator helpers / Iterator.from predate the 2024 spec updates in QuickJS-NG 0.10.1: limit validation order (ToNumber before Get 'next'), RangeError on NaN/unsafe-integer limits, close-underlying-on-validation-failure, wrapper identity — C-level (js_create_iterator_helper)",
+    "features": [
+      "iterator-helpers"
+    ]
+  },
+  {
+    "test": "test/staging/sm/Iterator/from/proxy-not-wrapped.js",
+    "expected": "KnownFail",
+    "reason": "Iterator helpers / Iterator.from predate the 2024 spec updates in QuickJS-NG 0.10.1: limit validation order (ToNumber before Get 'next'), RangeError on NaN/unsafe-integer limits, close-underlying-on-validation-failure, wrapper identity — C-level (js_create_iterator_helper)",
+    "features": [
+      "iterator-helpers"
+    ]
+  },
+  {
+    "test": "test/staging/sm/Iterator/from/proxy-wrap-next.js",
+    "expected": "KnownFail",
+    "reason": "Iterator helpers / Iterator.from predate the 2024 spec updates in QuickJS-NG 0.10.1: limit validation order (ToNumber before Get 'next'), RangeError on NaN/unsafe-integer limits, close-underlying-on-validation-failure, wrapper identity — C-level (js_create_iterator_helper)",
+    "features": [
+      "iterator-helpers"
+    ]
+  },
+  {
+    "test": "test/staging/sm/Iterator/from/proxy-wrap-return.js",
+    "expected": "KnownFail",
+    "reason": "Iterator helpers / Iterator.from predate the 2024 spec updates in QuickJS-NG 0.10.1: limit validation order (ToNumber before Get 'next'), RangeError on NaN/unsafe-integer limits, close-underlying-on-validation-failure, wrapper identity — C-level (js_create_iterator_helper)",
+    "features": [
+      "iterator-helpers"
+    ]
+  },
+  {
+    "test": "test/staging/sm/Iterator/from/return-wrapper-if-not-iterator-instance.js",
+    "expected": "KnownFail",
+    "reason": "Iterator helpers / Iterator.from predate the 2024 spec updates in QuickJS-NG 0.10.1: limit validation order (ToNumber before Get 'next'), RangeError on NaN/unsafe-integer limits, close-underlying-on-validation-failure, wrapper identity — C-level (js_create_iterator_helper)",
+    "features": [
+      "iterator-helpers"
+    ]
+  },
+  {
+    "test": "test/staging/sm/Iterator/from/wrap-next-forwards-value.js",
+    "expected": "KnownFail",
+    "reason": "Iterator helpers / Iterator.from predate the 2024 spec updates in QuickJS-NG 0.10.1: limit validation order (ToNumber before Get 'next'), RangeError on NaN/unsafe-integer limits, close-underlying-on-validation-failure, wrapper identity — C-level (js_create_iterator_helper)",
+    "features": [
+      "iterator-helpers"
+    ]
+  },
+  {
+    "test": "test/staging/sm/Iterator/from/wrap-next-not-object-throws.js",
+    "expected": "KnownFail",
+    "reason": "Iterator helpers / Iterator.from predate the 2024 spec updates in QuickJS-NG 0.10.1: limit validation order (ToNumber before Get 'next'), RangeError on NaN/unsafe-integer limits, close-underlying-on-validation-failure, wrapper identity — C-level (js_create_iterator_helper)",
+    "features": [
+      "iterator-helpers"
+    ]
+  },
+  {
+    "test": "test/staging/sm/Iterator/from/wrap-return-closes-iterator.js",
+    "expected": "KnownFail",
+    "reason": "Iterator helpers / Iterator.from predate the 2024 spec updates in QuickJS-NG 0.10.1: limit validation order (ToNumber before Get 'next'), RangeError on NaN/unsafe-integer limits, close-underlying-on-validation-failure, wrapper identity — C-level (js_create_iterator_helper)",
+    "features": [
+      "iterator-helpers"
+    ]
+  },
+  {
+    "test": "test/staging/sm/Iterator/prototype/every/check-fn-after-getting-iterator.js",
+    "expected": "KnownFail",
+    "reason": "Iterator helpers / Iterator.from predate the 2024 spec updates in QuickJS-NG 0.10.1: limit validation order (ToNumber before Get 'next'), RangeError on NaN/unsafe-integer limits, close-underlying-on-validation-failure, wrapper identity — C-level (js_create_iterator_helper)",
+    "features": [
+      "iterator-helpers"
+    ]
+  },
+  {
+    "test": "test/staging/sm/Iterator/prototype/every/next-throws-iterator-not-closed.js",
+    "expected": "KnownFail",
+    "reason": "Iterator helpers / Iterator.from predate the 2024 spec updates in QuickJS-NG 0.10.1: limit validation order (ToNumber before Get 'next'), RangeError on NaN/unsafe-integer limits, close-underlying-on-validation-failure, wrapper identity — C-level (js_create_iterator_helper)",
+    "features": [
+      "iterator-helpers"
+    ]
+  },
+  {
+    "test": "test/staging/sm/Iterator/prototype/find/check-fn-after-getting-iterator.js",
+    "expected": "KnownFail",
+    "reason": "Iterator helpers / Iterator.from predate the 2024 spec updates in QuickJS-NG 0.10.1: limit validation order (ToNumber before Get 'next'), RangeError on NaN/unsafe-integer limits, close-underlying-on-validation-failure, wrapper identity — C-level (js_create_iterator_helper)",
+    "features": [
+      "iterator-helpers"
+    ]
+  },
+  {
+    "test": "test/staging/sm/Iterator/prototype/find/next-throws-iterator-not-closed.js",
+    "expected": "KnownFail",
+    "reason": "Iterator helpers / Iterator.from predate the 2024 spec updates in QuickJS-NG 0.10.1: limit validation order (ToNumber before Get 'next'), RangeError on NaN/unsafe-integer limits, close-underlying-on-validation-failure, wrapper identity — C-level (js_create_iterator_helper)",
+    "features": [
+      "iterator-helpers"
+    ]
+  },
+  {
+    "test": "test/staging/sm/Iterator/prototype/forEach/check-fn-after-getting-iterator.js",
+    "expected": "KnownFail",
+    "reason": "Iterator helpers / Iterator.from predate the 2024 spec updates in QuickJS-NG 0.10.1: limit validation order (ToNumber before Get 'next'), RangeError on NaN/unsafe-integer limits, close-underlying-on-validation-failure, wrapper identity — C-level (js_create_iterator_helper)",
+    "features": [
+      "iterator-helpers"
+    ]
+  },
+  {
+    "test": "test/staging/sm/Iterator/prototype/forEach/next-throws-iterator-not-closed.js",
+    "expected": "KnownFail",
+    "reason": "Iterator helpers / Iterator.from predate the 2024 spec updates in QuickJS-NG 0.10.1: limit validation order (ToNumber before Get 'next'), RangeError on NaN/unsafe-integer limits, close-underlying-on-validation-failure, wrapper identity — C-level (js_create_iterator_helper)",
+    "features": [
+      "iterator-helpers"
+    ]
+  },
+  {
+    "test": "test/staging/sm/Iterator/prototype/lazy-methods-iterator-not-closed-on-next-throws.js",
+    "expected": "KnownFail",
+    "reason": "Iterator helpers / Iterator.from predate the 2024 spec updates in QuickJS-NG 0.10.1: limit validation order (ToNumber before Get 'next'), RangeError on NaN/unsafe-integer limits, close-underlying-on-validation-failure, wrapper identity — C-level (js_create_iterator_helper)",
+    "features": [
+      "iterator-helpers"
+    ]
+  },
+  {
+    "test": "test/staging/sm/Iterator/prototype/lazy-methods-iterator-not-closed-on-value-throws.js",
+    "expected": "KnownFail",
+    "reason": "Iterator helpers / Iterator.from predate the 2024 spec updates in QuickJS-NG 0.10.1: limit validation order (ToNumber before Get 'next'), RangeError on NaN/unsafe-integer limits, close-underlying-on-validation-failure, wrapper identity — C-level (js_create_iterator_helper)",
+    "features": [
+      "iterator-helpers"
+    ]
+  },
+  {
+    "test": "test/staging/sm/Iterator/prototype/lazy-methods-throw-next-done-throws.js",
+    "expected": "KnownFail",
+    "reason": "Iterator helpers / Iterator.from predate the 2024 spec updates in QuickJS-NG 0.10.1: limit validation order (ToNumber before Get 'next'), RangeError on NaN/unsafe-integer limits, close-underlying-on-validation-failure, wrapper identity — C-level (js_create_iterator_helper)",
+    "features": [
+      "iterator-helpers"
+    ]
+  },
+  {
+    "test": "test/staging/sm/Iterator/prototype/lazy-methods-throw-next-not-object.js",
+    "expected": "KnownFail",
+    "reason": "Iterator helpers / Iterator.from predate the 2024 spec updates in QuickJS-NG 0.10.1: limit validation order (ToNumber before Get 'next'), RangeError on NaN/unsafe-integer limits, close-underlying-on-validation-failure, wrapper identity — C-level (js_create_iterator_helper)",
+    "features": [
+      "iterator-helpers"
+    ]
+  },
+  {
+    "test": "test/staging/sm/Iterator/prototype/map/proxy-abrupt-completion-in-iteratorValue.js",
+    "expected": "KnownFail",
+    "reason": "Iterator helpers / Iterator.from predate the 2024 spec updates in QuickJS-NG 0.10.1: limit validation order (ToNumber before Get 'next'), RangeError on NaN/unsafe-integer limits, close-underlying-on-validation-failure, wrapper identity — C-level (js_create_iterator_helper)",
+    "features": [
+      "iterator-helpers"
+    ]
+  },
+  {
+    "test": "test/staging/sm/Iterator/prototype/reduce/check-fn-after-getting-iterator.js",
+    "expected": "KnownFail",
+    "reason": "Iterator helpers / Iterator.from predate the 2024 spec updates in QuickJS-NG 0.10.1: limit validation order (ToNumber before Get 'next'), RangeError on NaN/unsafe-integer limits, close-underlying-on-validation-failure, wrapper identity — C-level (js_create_iterator_helper)",
+    "features": [
+      "iterator-helpers"
+    ]
+  },
+  {
+    "test": "test/staging/sm/Iterator/prototype/reduce/next-throws-iterator-not-closed.js",
+    "expected": "KnownFail",
+    "reason": "Iterator helpers / Iterator.from predate the 2024 spec updates in QuickJS-NG 0.10.1: limit validation order (ToNumber before Get 'next'), RangeError on NaN/unsafe-integer limits, close-underlying-on-validation-failure, wrapper identity — C-level (js_create_iterator_helper)",
+    "features": [
+      "iterator-helpers"
+    ]
+  },
+  {
+    "test": "test/staging/sm/Iterator/prototype/some/check-fn-after-getting-iterator.js",
+    "expected": "KnownFail",
+    "reason": "Iterator helpers / Iterator.from predate the 2024 spec updates in QuickJS-NG 0.10.1: limit validation order (ToNumber before Get 'next'), RangeError on NaN/unsafe-integer limits, close-underlying-on-validation-failure, wrapper identity — C-level (js_create_iterator_helper)",
+    "features": [
+      "iterator-helpers"
+    ]
+  },
+  {
+    "test": "test/staging/sm/Iterator/prototype/some/next-throws-iterator-not-closed.js",
+    "expected": "KnownFail",
+    "reason": "Iterator helpers / Iterator.from predate the 2024 spec updates in QuickJS-NG 0.10.1: limit validation order (ToNumber before Get 'next'), RangeError on NaN/unsafe-integer limits, close-underlying-on-validation-failure, wrapper identity — C-level (js_create_iterator_helper)",
+    "features": [
+      "iterator-helpers"
+    ]
+  },
+  {
+    "test": "test/staging/sm/Map/constructor-iterator-close.js",
+    "expected": "KnownFail",
+    "reason": "SpiderMonkey staging regression — QuickJS-NG 0.10.1 C-level gap",
+    "features": []
+  },
+  {
+    "test": "test/staging/sm/PrivateName/modify-non-extensible.js",
+    "expected": "KnownFail",
+    "reason": "SpiderMonkey staging regression — QuickJS-NG 0.10.1 C-level gap",
+    "features": [
+      "class",
+      "class-fields-private",
+      "class-fields-public",
+      "nonextensible-applies-to-private"
+    ]
+  },
+  {
+    "test": "test/staging/sm/Reflect/argumentsList.js",
+    "expected": "KnownFail",
+    "reason": "SpiderMonkey staging regression — QuickJS-NG 0.10.1 C-level gap",
+    "features": []
+  },
+  {
+    "test": "test/staging/sm/RegExp/constructor-ordering-2.js",
+    "expected": "KnownFail",
+    "reason": "SpiderMonkey RegExp suite: source/toString escaping of U+2028/2029, ignoreCase edge semantics, legacy lastIndex behavior — QuickJS-NG 0.10.1 C-level gaps",
+    "features": []
+  },
+  {
+    "test": "test/staging/sm/RegExp/escape.js",
+    "expected": "KnownFail",
+    "reason": "SpiderMonkey RegExp suite: source/toString escaping of U+2028/2029, ignoreCase edge semantics, legacy lastIndex behavior — QuickJS-NG 0.10.1 C-level gaps",
+    "features": []
+  },
+  {
+    "test": "test/staging/sm/RegExp/match-trace.js",
+    "expected": "KnownFail",
+    "reason": "SpiderMonkey RegExp suite: source/toString escaping of U+2028/2029, ignoreCase edge semantics, legacy lastIndex behavior — QuickJS-NG 0.10.1 C-level gaps",
+    "features": []
+  },
+  {
+    "test": "test/staging/sm/RegExp/regress-613820-1.js",
+    "expected": "KnownFail",
+    "reason": "SpiderMonkey RegExp suite: source/toString escaping of U+2028/2029, ignoreCase edge semantics, legacy lastIndex behavior — QuickJS-NG 0.10.1 C-level gaps",
+    "features": []
+  },
+  {
+    "test": "test/staging/sm/RegExp/regress-613820-2.js",
+    "expected": "KnownFail",
+    "reason": "SpiderMonkey RegExp suite: source/toString escaping of U+2028/2029, ignoreCase edge semantics, legacy lastIndex behavior — QuickJS-NG 0.10.1 C-level gaps",
+    "features": []
+  },
+  {
+    "test": "test/staging/sm/RegExp/regress-613820-3.js",
+    "expected": "KnownFail",
+    "reason": "SpiderMonkey RegExp suite: source/toString escaping of U+2028/2029, ignoreCase edge semantics, legacy lastIndex behavior — QuickJS-NG 0.10.1 C-level gaps",
+    "features": []
+  },
+  {
+    "test": "test/staging/sm/RegExp/replace-trace.js",
+    "expected": "KnownFail",
+    "reason": "SpiderMonkey RegExp suite: source/toString escaping of U+2028/2029, ignoreCase edge semantics, legacy lastIndex behavior — QuickJS-NG 0.10.1 C-level gaps",
+    "features": []
+  },
+  {
+    "test": "test/staging/sm/RegExp/source.js",
+    "expected": "KnownFail",
+    "reason": "SpiderMonkey RegExp suite: source/toString escaping of U+2028/2029, ignoreCase edge semantics, legacy lastIndex behavior — QuickJS-NG 0.10.1 C-level gaps",
+    "features": []
+  },
+  {
+    "test": "test/staging/sm/RegExp/toString.js",
+    "expected": "KnownFail",
+    "reason": "SpiderMonkey RegExp suite: source/toString escaping of U+2028/2029, ignoreCase edge semantics, legacy lastIndex behavior — QuickJS-NG 0.10.1 C-level gaps",
+    "features": []
+  },
+  {
+    "test": "test/staging/sm/RegExp/unicode-ignoreCase-escape.js",
+    "expected": "KnownFail",
+    "reason": "SpiderMonkey RegExp suite: source/toString escaping of U+2028/2029, ignoreCase edge semantics, legacy lastIndex behavior — QuickJS-NG 0.10.1 C-level gaps",
+    "features": []
+  },
+  {
+    "test": "test/staging/sm/RegExp/unicode-ignoreCase-word-boundary.js",
+    "expected": "KnownFail",
+    "reason": "SpiderMonkey RegExp suite: source/toString escaping of U+2028/2029, ignoreCase edge semantics, legacy lastIndex behavior — QuickJS-NG 0.10.1 C-level gaps",
+    "features": []
+  },
+  {
+    "test": "test/staging/sm/Set/difference.js",
+    "expected": "KnownFail",
+    "reason": "Set methods (union/difference/intersection/isDisjointFrom/isSupersetOf) iterator-close and has()/size call-order semantics — QuickJS-NG 0.10.1 C-level gaps",
+    "features": []
+  },
+  {
+    "test": "test/staging/sm/Set/intersection.js",
+    "expected": "KnownFail",
+    "reason": "Set methods (union/difference/intersection/isDisjointFrom/isSupersetOf) iterator-close and has()/size call-order semantics — QuickJS-NG 0.10.1 C-level gaps",
+    "features": []
+  },
+  {
+    "test": "test/staging/sm/Set/is-disjoint-from.js",
+    "expected": "KnownFail",
+    "reason": "Set methods (union/difference/intersection/isDisjointFrom/isSupersetOf) iterator-close and has()/size call-order semantics — QuickJS-NG 0.10.1 C-level gaps",
+    "features": []
+  },
+  {
+    "test": "test/staging/sm/Set/is-superset-of.js",
+    "expected": "KnownFail",
+    "reason": "Set methods (union/difference/intersection/isDisjointFrom/isSupersetOf) iterator-close and has()/size call-order semantics — QuickJS-NG 0.10.1 C-level gaps",
+    "features": []
+  },
+  {
+    "test": "test/staging/sm/Set/symmetric-difference.js",
+    "expected": "KnownFail",
+    "reason": "Set methods (union/difference/intersection/isDisjointFrom/isSupersetOf) iterator-close and has()/size call-order semantics — QuickJS-NG 0.10.1 C-level gaps",
+    "features": []
+  },
+  {
+    "test": "test/staging/sm/Set/union.js",
+    "expected": "KnownFail",
+    "reason": "Set methods (union/difference/intersection/isDisjointFrom/isSupersetOf) iterator-close and has()/size call-order semantics — QuickJS-NG 0.10.1 C-level gaps",
+    "features": []
+  },
+  {
+    "test": "test/staging/sm/String/match-defines-match-elements.js",
+    "expected": "KnownFail",
+    "reason": "String match element definitions / case-mapping tables — QuickJS-NG 0.10.1 C-level gaps",
+    "features": []
+  },
+  {
+    "test": "test/staging/sm/String/string-upper-lower-mapping.js",
+    "expected": "KnownFail",
+    "reason": "String match element definitions / case-mapping tables — QuickJS-NG 0.10.1 C-level gaps",
+    "features": []
+  },
+  {
+    "test": "test/staging/sm/TypedArray/bug1526838.js",
+    "expected": "KnownFail",
+    "reason": "harness sm/non262-TypedArray-shell.js extends Object.getPrototypeOf(Int8Array) (%TypedArray%); QuickJS-NG 0.10.1 creates the %TypedArray% intrinsic with JS_NewCFunction (non-constructor) so the class extends-check throws — C fix (constructor cproto) required",
+    "features": []
+  },
+  {
+    "test": "test/staging/sm/TypedArray/constructor-ArrayBuffer-species.js",
+    "expected": "KnownFail",
+    "reason": "harness sm/non262-TypedArray-shell.js extends Object.getPrototypeOf(Int8Array) (%TypedArray%); QuickJS-NG 0.10.1 creates the %TypedArray% intrinsic with JS_NewCFunction (non-constructor) so the class extends-check throws — C fix (constructor cproto) required",
+    "features": []
+  },
+  {
+    "test": "test/staging/sm/TypedArray/constructor-byteoffsets-bounds.js",
+    "expected": "KnownFail",
+    "reason": "harness sm/non262-TypedArray-shell.js extends Object.getPrototypeOf(Int8Array) (%TypedArray%); QuickJS-NG 0.10.1 creates the %TypedArray% intrinsic with JS_NewCFunction (non-constructor) so the class extends-check throws — C fix (constructor cproto) required",
+    "features": []
+  },
+  {
+    "test": "test/staging/sm/TypedArray/constructor-iterator-primitive.js",
+    "expected": "KnownFail",
+    "reason": "harness sm/non262-TypedArray-shell.js extends Object.getPrototypeOf(Int8Array) (%TypedArray%); QuickJS-NG 0.10.1 creates the %TypedArray% intrinsic with JS_NewCFunction (non-constructor) so the class extends-check throws — C fix (constructor cproto) required",
+    "features": []
+  },
+  {
+    "test": "test/staging/sm/TypedArray/constructor-non-detached.js",
+    "expected": "KnownFail",
+    "reason": "harness sm/non262-TypedArray-shell.js extends Object.getPrototypeOf(Int8Array) (%TypedArray%); QuickJS-NG 0.10.1 creates the %TypedArray% intrinsic with JS_NewCFunction (non-constructor) so the class extends-check throws — C fix (constructor cproto) required",
+    "features": []
+  },
+  {
+    "test": "test/staging/sm/TypedArray/constructor-not-callable.js",
+    "expected": "KnownFail",
+    "reason": "harness sm/non262-TypedArray-shell.js extends Object.getPrototypeOf(Int8Array) (%TypedArray%); QuickJS-NG 0.10.1 creates the %TypedArray% intrinsic with JS_NewCFunction (non-constructor) so the class extends-check throws — C fix (constructor cproto) required",
+    "features": []
+  },
+  {
+    "test": "test/staging/sm/TypedArray/element-setting-converts-using-ToNumber.js",
+    "expected": "KnownFail",
+    "reason": "harness sm/non262-TypedArray-shell.js extends Object.getPrototypeOf(Int8Array) (%TypedArray%); QuickJS-NG 0.10.1 creates the %TypedArray% intrinsic with JS_NewCFunction (non-constructor) so the class extends-check throws — C fix (constructor cproto) required",
+    "features": []
+  },
+  {
+    "test": "test/staging/sm/TypedArray/find-and-findIndex.js",
+    "expected": "KnownFail",
+    "reason": "harness sm/non262-TypedArray-shell.js extends Object.getPrototypeOf(Int8Array) (%TypedArray%); QuickJS-NG 0.10.1 creates the %TypedArray% intrinsic with JS_NewCFunction (non-constructor) so the class extends-check throws — C fix (constructor cproto) required",
+    "features": [
+      "Symbol"
+    ]
+  },
+  {
+    "test": "test/staging/sm/TypedArray/findLast-and-findLastIndex.js",
+    "expected": "KnownFail",
+    "reason": "harness sm/non262-TypedArray-shell.js extends Object.getPrototypeOf(Int8Array) (%TypedArray%); QuickJS-NG 0.10.1 creates the %TypedArray% intrinsic with JS_NewCFunction (non-constructor) so the class extends-check throws — C fix (constructor cproto) required",
+    "features": [
+      "Symbol"
+    ]
+  },
+  {
+    "test": "test/staging/sm/TypedArray/from_basics.js",
+    "expected": "KnownFail",
+    "reason": "harness sm/non262-TypedArray-shell.js extends Object.getPrototypeOf(Int8Array) (%TypedArray%); QuickJS-NG 0.10.1 creates the %TypedArray% intrinsic with JS_NewCFunction (non-constructor) so the class extends-check throws — C fix (constructor cproto) required",
+    "features": []
+  },
+  {
+    "test": "test/staging/sm/TypedArray/from_constructor.js",
+    "expected": "KnownFail",
+    "reason": "harness sm/non262-TypedArray-shell.js extends Object.getPrototypeOf(Int8Array) (%TypedArray%); QuickJS-NG 0.10.1 creates the %TypedArray% intrinsic with JS_NewCFunction (non-constructor) so the class extends-check throws — C fix (constructor cproto) required",
+    "features": []
+  },
+  {
+    "test": "test/staging/sm/TypedArray/from_errors.js",
+    "expected": "KnownFail",
+    "reason": "harness sm/non262-TypedArray-shell.js extends Object.getPrototypeOf(Int8Array) (%TypedArray%); QuickJS-NG 0.10.1 creates the %TypedArray% intrinsic with JS_NewCFunction (non-constructor) so the class extends-check throws — C fix (constructor cproto) required",
+    "features": []
+  },
+  {
+    "test": "test/staging/sm/TypedArray/from_iterable.js",
+    "expected": "KnownFail",
+    "reason": "harness sm/non262-TypedArray-shell.js extends Object.getPrototypeOf(Int8Array) (%TypedArray%); QuickJS-NG 0.10.1 creates the %TypedArray% intrinsic with JS_NewCFunction (non-constructor) so the class extends-check throws — C fix (constructor cproto) required",
+    "features": []
+  },
+  {
+    "test": "test/staging/sm/TypedArray/from_mapping.js",
+    "expected": "KnownFail",
+    "reason": "harness sm/non262-TypedArray-shell.js extends Object.getPrototypeOf(Int8Array) (%TypedArray%); QuickJS-NG 0.10.1 creates the %TypedArray% intrinsic with JS_NewCFunction (non-constructor) so the class extends-check throws — C fix (constructor cproto) required",
+    "features": []
+  },
+  {
+    "test": "test/staging/sm/TypedArray/from_surfaces.js",
+    "expected": "KnownFail",
+    "reason": "harness sm/non262-TypedArray-shell.js extends Object.getPrototypeOf(Int8Array) (%TypedArray%); QuickJS-NG 0.10.1 creates the %TypedArray% intrinsic with JS_NewCFunction (non-constructor) so the class extends-check throws — C fix (constructor cproto) required",
+    "features": []
+  },
+  {
+    "test": "test/staging/sm/TypedArray/from_this.js",
+    "expected": "KnownFail",
+    "reason": "harness sm/non262-TypedArray-shell.js extends Object.getPrototypeOf(Int8Array) (%TypedArray%); QuickJS-NG 0.10.1 creates the %TypedArray% intrinsic with JS_NewCFunction (non-constructor) so the class extends-check throws — C fix (constructor cproto) required",
+    "features": []
+  },
+  {
+    "test": "test/staging/sm/TypedArray/has-property-op.js",
+    "expected": "KnownFail",
+    "reason": "harness sm/non262-TypedArray-shell.js extends Object.getPrototypeOf(Int8Array) (%TypedArray%); QuickJS-NG 0.10.1 creates the %TypedArray% intrinsic with JS_NewCFunction (non-constructor) so the class extends-check throws — C fix (constructor cproto) required",
+    "features": []
+  },
+  {
+    "test": "test/staging/sm/TypedArray/indexOf-and-lastIndexOf.js",
+    "expected": "KnownFail",
+    "reason": "harness sm/non262-TypedArray-shell.js extends Object.getPrototypeOf(Int8Array) (%TypedArray%); QuickJS-NG 0.10.1 creates the %TypedArray% intrinsic with JS_NewCFunction (non-constructor) so the class extends-check throws — C fix (constructor cproto) required",
+    "features": []
+  },
+  {
+    "test": "test/staging/sm/TypedArray/object-defineproperty.js",
+    "expected": "KnownFail",
+    "reason": "harness sm/non262-TypedArray-shell.js extends Object.getPrototypeOf(Int8Array) (%TypedArray%); QuickJS-NG 0.10.1 creates the %TypedArray% intrinsic with JS_NewCFunction (non-constructor) so the class extends-check throws — C fix (constructor cproto) required",
+    "features": []
+  },
+  {
+    "test": "test/staging/sm/TypedArray/prototype-constructor-identity.js",
+    "expected": "KnownFail",
+    "reason": "harness sm/non262-TypedArray-shell.js extends Object.getPrototypeOf(Int8Array) (%TypedArray%); QuickJS-NG 0.10.1 creates the %TypedArray% intrinsic with JS_NewCFunction (non-constructor) so the class extends-check throws — C fix (constructor cproto) required",
+    "features": []
+  },
+  {
+    "test": "test/staging/sm/TypedArray/set-detached-bigint.js",
+    "expected": "KnownFail",
+    "reason": "TypedArray detach / resizable-ArrayBuffer (length-tracking) edge semantics gap in QuickJS-NG 0.10.1 builtins (C-level)",
+    "features": []
+  },
+  {
+    "test": "test/staging/sm/TypedArray/set-detached.js",
+    "expected": "KnownFail",
+    "reason": "TypedArray detach / resizable-ArrayBuffer (length-tracking) edge semantics gap in QuickJS-NG 0.10.1 builtins (C-level)",
+    "features": []
+  },
+  {
+    "test": "test/staging/sm/TypedArray/set-with-receiver.js",
+    "expected": "KnownFail",
+    "reason": "harness sm/non262-TypedArray-shell.js extends Object.getPrototypeOf(Int8Array) (%TypedArray%); QuickJS-NG 0.10.1 creates the %TypedArray% intrinsic with JS_NewCFunction (non-constructor) so the class extends-check throws — C fix (constructor cproto) required",
+    "features": []
+  },
+  {
+    "test": "test/staging/sm/TypedArray/set.js",
+    "expected": "KnownFail",
+    "reason": "harness sm/non262-TypedArray-shell.js extends Object.getPrototypeOf(Int8Array) (%TypedArray%); QuickJS-NG 0.10.1 creates the %TypedArray% intrinsic with JS_NewCFunction (non-constructor) so the class extends-check throws — C fix (constructor cproto) required",
+    "features": []
+  },
+  {
+    "test": "test/staging/sm/TypedArray/slice-species.js",
+    "expected": "KnownFail",
+    "reason": "harness sm/non262-TypedArray-shell.js extends Object.getPrototypeOf(Int8Array) (%TypedArray%); QuickJS-NG 0.10.1 creates the %TypedArray% intrinsic with JS_NewCFunction (non-constructor) so the class extends-check throws — C fix (constructor cproto) required",
+    "features": []
+  },
+  {
+    "test": "test/staging/sm/TypedArray/sort_large_countingsort.js",
+    "expected": "KnownFail",
+    "reason": "harness sm/non262-TypedArray-shell.js extends Object.getPrototypeOf(Int8Array) (%TypedArray%); QuickJS-NG 0.10.1 creates the %TypedArray% intrinsic with JS_NewCFunction (non-constructor) so the class extends-check throws — C fix (constructor cproto) required",
+    "features": []
+  },
+  {
+    "test": "test/staging/sm/TypedArray/sort_modifications.js",
+    "expected": "KnownFail",
+    "reason": "TypedArray detach / resizable-ArrayBuffer (length-tracking) edge semantics gap in QuickJS-NG 0.10.1 builtins (C-level)",
+    "features": []
+  },
+  {
+    "test": "test/staging/sm/TypedArray/sorting_buffer_access.js",
+    "expected": "KnownFail",
+    "reason": "harness sm/non262-TypedArray-shell.js extends Object.getPrototypeOf(Int8Array) (%TypedArray%); QuickJS-NG 0.10.1 creates the %TypedArray% intrinsic with JS_NewCFunction (non-constructor) so the class extends-check throws — C fix (constructor cproto) required",
+    "features": []
+  },
+  {
+    "test": "test/staging/sm/TypedArray/subarray.js",
+    "expected": "KnownFail",
+    "reason": "harness sm/non262-TypedArray-shell.js extends Object.getPrototypeOf(Int8Array) (%TypedArray%); QuickJS-NG 0.10.1 creates the %TypedArray% intrinsic with JS_NewCFunction (non-constructor) so the class extends-check throws — C fix (constructor cproto) required",
+    "features": []
+  },
+  {
+    "test": "test/staging/sm/TypedArray/test-integrity-level-detached.js",
+    "expected": "KnownFail",
+    "reason": "TypedArray detach / resizable-ArrayBuffer (length-tracking) edge semantics gap in QuickJS-NG 0.10.1 builtins (C-level)",
+    "features": []
+  },
+  {
+    "test": "test/staging/sm/TypedArray/toLocaleString-detached.js",
+    "expected": "KnownFail",
+    "reason": "harness sm/non262-TypedArray-shell.js extends Object.getPrototypeOf(Int8Array) (%TypedArray%); QuickJS-NG 0.10.1 creates the %TypedArray% intrinsic with JS_NewCFunction (non-constructor) so the class extends-check throws — C fix (constructor cproto) required",
+    "features": []
+  },
+  {
+    "test": "test/staging/sm/TypedArray/toLocaleString-nointl.js",
+    "expected": "KnownFail",
+    "reason": "harness sm/non262-TypedArray-shell.js extends Object.getPrototypeOf(Int8Array) (%TypedArray%); QuickJS-NG 0.10.1 creates the %TypedArray% intrinsic with JS_NewCFunction (non-constructor) so the class extends-check throws — C fix (constructor cproto) required",
+    "features": []
+  },
+  {
+    "test": "test/staging/sm/TypedArray/toString.js",
+    "expected": "KnownFail",
+    "reason": "harness sm/non262-TypedArray-shell.js extends Object.getPrototypeOf(Int8Array) (%TypedArray%); QuickJS-NG 0.10.1 creates the %TypedArray% intrinsic with JS_NewCFunction (non-constructor) so the class extends-check throws — C fix (constructor cproto) required",
+    "features": [
+      "Float16Array"
+    ]
+  },
+  {
+    "test": "test/staging/sm/TypedArray/with-detached.js",
+    "expected": "KnownFail",
+    "reason": "TypedArray detach / resizable-ArrayBuffer (length-tracking) edge semantics gap in QuickJS-NG 0.10.1 builtins (C-level)",
+    "features": []
+  },
+  {
+    "test": "test/staging/sm/async-functions/async-contains-unicode-escape.js",
+    "expected": "KnownFail",
+    "reason": "async-function grammar edges (await in arrow parameters, unicode escapes) — QuickJS-NG 0.10.1 parser gaps (C-level)",
+    "features": []
+  },
+  {
+    "test": "test/staging/sm/async-functions/await-in-arrow-parameters.js",
+    "expected": "KnownFail",
+    "reason": "async-function grammar edges (await in arrow parameters, unicode escapes) — QuickJS-NG 0.10.1 parser gaps (C-level)",
+    "features": []
+  },
+  {
+    "test": "test/staging/sm/class/boundFunctionSubclassing.js",
+    "expected": "KnownFail",
+    "reason": "SpiderMonkey class suite: bound-function subclassing, method/computed-property grammar, super ordering — QuickJS-NG 0.10.1 C-level gaps",
+    "features": []
+  },
+  {
+    "test": "test/staging/sm/class/compPropNames.js",
+    "expected": "KnownFail",
+    "reason": "SpiderMonkey class suite: bound-function subclassing, method/computed-property grammar, super ordering — QuickJS-NG 0.10.1 C-level gaps",
+    "features": []
+  },
+  {
+    "test": "test/staging/sm/class/methDefn.js",
+    "expected": "KnownFail",
+    "reason": "SpiderMonkey class suite: bound-function subclassing, method/computed-property grammar, super ordering — QuickJS-NG 0.10.1 C-level gaps",
+    "features": []
+  },
+  {
+    "test": "test/staging/sm/class/strictExecution.js",
+    "expected": "KnownFail",
+    "reason": "SpiderMonkey class suite: bound-function subclassing, method/computed-property grammar, super ordering — QuickJS-NG 0.10.1 C-level gaps",
+    "features": []
+  },
+  {
+    "test": "test/staging/sm/class/superPropOrdering.js",
+    "expected": "KnownFail",
+    "reason": "SpiderMonkey class suite: bound-function subclassing, method/computed-property grammar, super ordering — QuickJS-NG 0.10.1 C-level gaps",
+    "features": []
+  },
+  {
+    "test": "test/staging/sm/expressions/destructuring-array-lexical.js",
+    "expected": "KnownFail",
+    "reason": "SpiderMonkey expression suite: lexical destructuring TDZ, computed-property evaluation order, optional-chain grammar, short-circuit compound assignment — QuickJS-NG 0.10.1 C-level gaps",
+    "features": []
+  },
+  {
+    "test": "test/staging/sm/expressions/object-literal-computed-property-evaluation.js",
+    "expected": "KnownFail",
+    "reason": "SpiderMonkey expression suite: lexical destructuring TDZ, computed-property evaluation order, optional-chain grammar, short-circuit compound assignment — QuickJS-NG 0.10.1 C-level gaps",
+    "features": []
+  },
+  {
+    "test": "test/staging/sm/expressions/optional-chain.js",
+    "expected": "KnownFail",
+    "reason": "SpiderMonkey expression suite: lexical destructuring TDZ, computed-property evaluation order, optional-chain grammar, short-circuit compound assignment — QuickJS-NG 0.10.1 C-level gaps",
+    "features": []
+  },
+  {
+    "test": "test/staging/sm/expressions/short-circuit-compound-assignment-const.js",
+    "expected": "KnownFail",
+    "reason": "SpiderMonkey expression suite: lexical destructuring TDZ, computed-property evaluation order, optional-chain grammar, short-circuit compound assignment — QuickJS-NG 0.10.1 C-level gaps",
+    "features": []
+  },
+  {
+    "test": "test/staging/sm/expressions/short-circuit-compound-assignment-tdz.js",
+    "expected": "KnownFail",
+    "reason": "SpiderMonkey expression suite: lexical destructuring TDZ, computed-property evaluation order, optional-chain grammar, short-circuit compound assignment — QuickJS-NG 0.10.1 C-level gaps",
+    "features": []
+  },
+  {
+    "test": "test/staging/sm/extensions/TypedArray-subarray-arguments-detaching.js",
+    "expected": "KnownFail",
+    "reason": "SpiderMonkey extensions (non-standard): arguments/caller introspection, TypedArray subarray detaching — QuickJS-NG 0.10.1 C-level gaps",
+    "features": []
+  },
+  {
+    "test": "test/staging/sm/extensions/arguments-property-access-in-function.js",
+    "expected": "KnownFail",
+    "reason": "SpiderMonkey extensions (non-standard): arguments/caller introspection, TypedArray subarray detaching — QuickJS-NG 0.10.1 C-level gaps",
+    "features": []
+  },
+  {
+    "test": "test/staging/sm/extensions/censor-strict-caller.js",
+    "expected": "KnownFail",
+    "reason": "SpiderMonkey extensions (non-standard): arguments/caller introspection, TypedArray subarray detaching — QuickJS-NG 0.10.1 C-level gaps",
+    "features": []
+  },
+  {
+    "test": "test/staging/sm/extensions/function-caller-skips-eval-frames.js",
+    "expected": "KnownFail",
+    "reason": "SpiderMonkey extensions (non-standard): arguments/caller introspection, TypedArray subarray detaching — QuickJS-NG 0.10.1 C-level gaps",
+    "features": []
+  },
+  {
+    "test": "test/staging/sm/extensions/function-properties.js",
+    "expected": "KnownFail",
+    "reason": "SpiderMonkey extensions (non-standard): arguments/caller introspection, TypedArray subarray detaching — QuickJS-NG 0.10.1 C-level gaps",
+    "features": []
+  },
+  {
+    "test": "test/staging/sm/generators/runtime.js",
+    "expected": "KnownFail",
+    "reason": "generator runtime/grammar edges — QuickJS-NG 0.10.1 C-level gaps",
+    "features": []
+  },
+  {
+    "test": "test/staging/sm/generators/syntax.js",
+    "expected": "KnownFail",
+    "reason": "generator runtime/grammar edges — QuickJS-NG 0.10.1 C-level gaps",
+    "features": []
+  },
+  {
+    "test": "test/staging/sm/lexical-environment/block-scoped-functions-annex-b-arguments.js",
+    "expected": "KnownFail",
+    "reason": "AnnexB block-level function semantics inside eval (B.3.3.1) differ in QuickJS-NG 0.10.1 (C-level)",
+    "features": []
+  },
+  {
+    "test": "test/staging/sm/lexical-environment/block-scoped-functions-annex-b-eval.js",
+    "expected": "KnownFail",
+    "reason": "AnnexB block-level function semantics inside eval (B.3.3.1) differ in QuickJS-NG 0.10.1 (C-level)",
+    "features": []
+  },
+  {
+    "test": "test/staging/sm/lexical-environment/block-scoped-functions-annex-b-if.js",
+    "expected": "KnownFail",
+    "reason": "AnnexB block-level function semantics inside eval (B.3.3.1) differ in QuickJS-NG 0.10.1 (C-level)",
+    "features": []
+  },
+  {
+    "test": "test/staging/sm/lexical-environment/block-scoped-functions-annex-b-notapplicable.js",
+    "expected": "KnownFail",
+    "reason": "AnnexB block-level function semantics inside eval (B.3.3.1) differ in QuickJS-NG 0.10.1 (C-level)",
+    "features": []
+  },
+  {
+    "test": "test/staging/sm/lexical-environment/block-scoped-functions-deprecated-redecl.js",
+    "expected": "KnownFail",
+    "reason": "AnnexB block-level function semantics inside eval (B.3.3.1) differ in QuickJS-NG 0.10.1 (C-level)",
+    "features": []
+  },
+  {
+    "test": "test/staging/sm/lexical-environment/unscopables-proto.js",
+    "expected": "KnownFail",
+    "reason": "AnnexB block-level function semantics inside eval (B.3.3.1) differ in QuickJS-NG 0.10.1 (C-level)",
+    "features": []
+  },
+  {
+    "test": "test/staging/sm/lexical-environment/var-in-catch-body-annex-b-eval.js",
+    "expected": "KnownFail",
+    "reason": "AnnexB block-level function semantics inside eval (B.3.3.1) differ in QuickJS-NG 0.10.1 (C-level)",
+    "features": []
+  },
+  {
+    "test": "test/staging/sm/object/15.2.3.14-01.js",
+    "expected": "KnownFail",
+    "reason": "SpiderMonkey Object suite: property enumeration order, accessor-with-rest SyntaxError, propertyIsEnumerable reference semantics — QuickJS-NG 0.10.1 C-level gaps",
+    "features": []
+  },
+  {
+    "test": "test/staging/sm/object/accessor-arguments-rest.js",
+    "expected": "KnownFail",
+    "reason": "SpiderMonkey Object suite: property enumeration order, accessor-with-rest SyntaxError, propertyIsEnumerable reference semantics — QuickJS-NG 0.10.1 C-level gaps",
+    "features": []
+  },
+  {
+    "test": "test/staging/sm/object/defineProperties-order.js",
+    "expected": "KnownFail",
+    "reason": "SpiderMonkey Object suite: property enumeration order, accessor-with-rest SyntaxError, propertyIsEnumerable reference semantics — QuickJS-NG 0.10.1 C-level gaps",
+    "features": []
+  },
+  {
+    "test": "test/staging/sm/object/entries.js",
+    "expected": "KnownFail",
+    "reason": "SpiderMonkey Object suite: property enumeration order, accessor-with-rest SyntaxError, propertyIsEnumerable reference semantics — QuickJS-NG 0.10.1 C-level gaps",
+    "features": [
+      "Symbol"
+    ]
+  },
+  {
+    "test": "test/staging/sm/object/propertyIsEnumerable.js",
+    "expected": "KnownFail",
+    "reason": "SpiderMonkey Object suite: property enumeration order, accessor-with-rest SyntaxError, propertyIsEnumerable reference semantics — QuickJS-NG 0.10.1 C-level gaps",
+    "features": []
+  },
+  {
+    "test": "test/staging/sm/object/values.js",
+    "expected": "KnownFail",
+    "reason": "SpiderMonkey Object suite: property enumeration order, accessor-with-rest SyntaxError, propertyIsEnumerable reference semantics — QuickJS-NG 0.10.1 C-level gaps",
+    "features": [
+      "Symbol"
+    ]
+  },
+  {
+    "test": "test/staging/sm/regress/regress-1383630.js",
+    "expected": "KnownFail",
+    "reason": "SpiderMonkey regression suite: Proxy invariant reporting / function.caller semantics — QuickJS-NG 0.10.1 C-level gaps",
+    "features": []
+  },
+  {
+    "test": "test/staging/sm/regress/regress-577648-1.js",
+    "expected": "KnownFail",
+    "reason": "SpiderMonkey regression suite: Proxy invariant reporting / function.caller semantics — QuickJS-NG 0.10.1 C-level gaps",
+    "features": []
+  },
+  {
+    "test": "test/staging/sm/regress/regress-577648-2.js",
+    "expected": "KnownFail",
+    "reason": "SpiderMonkey regression suite: Proxy invariant reporting / function.caller semantics — QuickJS-NG 0.10.1 C-level gaps",
+    "features": []
+  },
+  {
+    "test": "test/staging/sm/regress/regress-584355.js",
+    "expected": "KnownFail",
+    "reason": "SpiderMonkey regression suite: Proxy invariant reporting / function.caller semantics — QuickJS-NG 0.10.1 C-level gaps",
+    "features": []
+  },
+  {
+    "test": "test/staging/sm/regress/regress-586482-1.js",
+    "expected": "KnownFail",
+    "reason": "SpiderMonkey regression suite: Proxy invariant reporting / function.caller semantics — QuickJS-NG 0.10.1 C-level gaps",
+    "features": []
+  },
+  {
+    "test": "test/staging/sm/regress/regress-586482-2.js",
+    "expected": "KnownFail",
+    "reason": "SpiderMonkey regression suite: Proxy invariant reporting / function.caller semantics — QuickJS-NG 0.10.1 C-level gaps",
+    "features": []
+  },
+  {
+    "test": "test/staging/sm/regress/regress-586482-3.js",
+    "expected": "KnownFail",
+    "reason": "SpiderMonkey regression suite: Proxy invariant reporting / function.caller semantics — QuickJS-NG 0.10.1 C-level gaps",
+    "features": []
+  },
+  {
+    "test": "test/staging/sm/regress/regress-586482-4.js",
+    "expected": "KnownFail",
+    "reason": "SpiderMonkey regression suite: Proxy invariant reporting / function.caller semantics — QuickJS-NG 0.10.1 C-level gaps",
+    "features": []
+  },
+  {
+    "test": "test/staging/sm/regress/regress-602621.js",
+    "expected": "KnownFail",
+    "reason": "SpiderMonkey regression suite: Proxy invariant reporting / function.caller semantics — QuickJS-NG 0.10.1 C-level gaps",
+    "features": []
+  },
+  {
+    "test": "test/staging/sm/regress/regress-699682.js",
+    "expected": "KnownFail",
+    "reason": "SpiderMonkey regression suite: Proxy invariant reporting / function.caller semantics — QuickJS-NG 0.10.1 C-level gaps",
+    "features": []
+  },
+  {
+    "test": "test/staging/sm/statements/arrow-function-in-for-statement-head.js",
+    "expected": "KnownFail",
+    "reason": "SpiderMonkey statements suite: for-head arrow grammar, try-completion TDZ — QuickJS-NG 0.10.1 C-level gaps",
+    "features": []
+  },
+  {
+    "test": "test/staging/sm/statements/regress-642975.js",
+    "expected": "KnownFail",
+    "reason": "SpiderMonkey statements suite: for-head arrow grammar, try-completion TDZ — QuickJS-NG 0.10.1 C-level gaps",
+    "features": []
+  },
+  {
+    "test": "test/staging/sm/statements/try-completion.js",
+    "expected": "KnownFail",
+    "reason": "SpiderMonkey statements suite: for-head arrow grammar, try-completion TDZ — QuickJS-NG 0.10.1 C-level gaps",
+    "features": []
+  },
+  {
+    "test": "test/staging/source-phase-imports/import-source-source-text-module.js",
+    "expected": "KnownFail",
+    "reason": "source-phase imports (`import source`) syntax not parsed by QuickJS-NG 0.10.1 (C-level); runner also lacks module-test support",
+    "features": [
+      "source-phase-imports"
+    ]
+  },
+  {
+    "test": "test/staging/source-phase-imports/module-source-prototype-chain.js",
+    "expected": "KnownFail",
+    "reason": "source-phase imports (`import source`) syntax not parsed by QuickJS-NG 0.10.1 (C-level); runner also lacks module-test support",
+    "features": [
+      "source-phase-imports",
+      "source-phase-imports-module-source"
+    ]
+  }
+]

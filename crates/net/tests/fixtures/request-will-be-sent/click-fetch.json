@@ -1,0 +1,88 @@
+{
+  "case": "click-fetch",
+  "url": "http://127.0.0.1:9519/w119a/click-fetch.html",
+  "chromeVersion": "Chrome/131.0.6778.33/@99e6d712212c16b4aaf9747203cd21f893692475",
+  "userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.6778.33 Safari/537.36",
+  "capturedAt": "2026-11-27T08:48:29.838Z",
+  "notes": "fetch() inside a real user-gesture click handler — hasUserGesture=true.",
+  "events": [
+    {
+      "requestId": "D8F6D6A7A51B8E0B97F5EB7039FBE2E4",
+      "loaderId": "D8F6D6A7A51B8E0B97F5EB7039FBE2E4",
+      "documentURL": "http://127.0.0.1:9519/w119a/click-fetch.html",
+      "request": {
+        "url": "http://127.0.0.1:9519/w119a/click-fetch.html",
+        "method": "GET",
+        "headers": {
+          "Accept-Language": "en-US,en;q=0.9",
+          "Upgrade-Insecure-Requests": "1",
+          "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.6778.33 Safari/537.36",
+          "sec-ch-ua": "\"Chromium\";v=\"131\", \"Not_A Brand\";v=\"24\"",
+          "sec-ch-ua-mobile": "?0",
+          "sec-ch-ua-platform": "\"Linux\""
+        },
+        "mixedContentType": "none",
+        "initialPriority": "VeryHigh",
+        "referrerPolicy": "strict-origin-when-cross-origin",
+        "isSameSite": true
+      },
+      "timestamp": 1021073.815126,
+      "wallTime": 1795769308.02001,
+      "initiator": {
+        "type": "other"
+      },
+      "redirectHasExtraInfo": false,
+      "type": "Document",
+      "frameId": "1A1D3D287D089CE07F6AED87BF41219E",
+      "hasUserGesture": false
+    },
+    {
+      "requestId": "3110085.2",
+      "loaderId": "D8F6D6A7A51B8E0B97F5EB7039FBE2E4",
+      "documentURL": "http://127.0.0.1:9519/w119a/click-fetch.html",
+      "request": {
+        "url": "http://127.0.0.1:9519/w119a/api/data.json",
+        "method": "GET",
+        "headers": {
+          "sec-ch-ua-platform": "\"Linux\"",
+          "Referer": "http://127.0.0.1:9519/w119a/click-fetch.html",
+          "Accept-Language": "en-US,en;q=0.9",
+          "sec-ch-ua": "\"Chromium\";v=\"131\", \"Not_A Brand\";v=\"24\"",
+          "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.6778.33 Safari/537.36",
+          "sec-ch-ua-mobile": "?0"
+        },
+        "mixedContentType": "none",
+        "initialPriority": "High",
+        "referrerPolicy": "strict-origin-when-cross-origin",
+        "isSameSite": true
+      },
+      "timestamp": 1021073.830968,
+      "wallTime": 1795769308.035956,
+      "initiator": {
+        "type": "script",
+        "stack": {
+          "callFrames": [
+            {
+              "functionName": "",
+              "scriptId": "5",
+              "url": "http://127.0.0.1:9519/w119a/click-fetch.html",
+              "lineNumber": 11,
+              "columnNumber": 2
+            },
+            {
+              "functionName": "",
+              "scriptId": "6",
+              "url": "",
+              "lineNumber": 0,
+              "columnNumber": 29
+            }
+          ]
+        }
+      },
+      "redirectHasExtraInfo": false,
+      "type": "Fetch",
+      "frameId": "1A1D3D287D089CE07F6AED87BF41219E",
+      "hasUserGesture": true
+    }
+  ]
+}

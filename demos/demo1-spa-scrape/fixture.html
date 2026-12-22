@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>DemoShop — JS-heavy SPA fixture</title>
+<style>
+  body { font-family: system-ui, sans-serif; margin: 2rem; }
+  #app::before { content: "Loading…"; color: #888; }
+  .product { border: 1px solid #ddd; border-radius: 8px; padding: 12px; margin: 8px 0; }
+  .product .price { font-weight: bold; color: #2a7; }
+  #load-more { padding: 8px 16px; }
+  #cart-count { position: fixed; top: 8px; right: 16px; }
+</style>
+</head>
+<body>
+<h1>DemoShop</h1>
+<div id="cart-count">Cart: <span id="cart-n">0</span></div>
+<div id="app"></div>
+<button id="load-more" style="display:none">Load more</button>
+
+<script>
+window.__ran_marker = true; // proves page scripts executed
+// ---- Client-side "API" (simulated latency, no network) ----
+const PAGE_SIZE = 5;
+const ALL_PRODUCTS = Array.from({ length: 12 }, (_, i) => ({
+  id: i + 1,
+  name: `Widget ${String.fromCharCode(65 + i)}`,
+  price: (9.99 + i * 3.5).toFixed(2),
+  sku: `SKU-${1000 + i}`,
+  inStock: i % 4 !== 3,
+}));
+
+function fetchProducts(page) {
+  return new Promise(resolve => {
+    setTimeout(() => {
+      resolve(ALL_PRODUCTS.slice(page * PAGE_SIZE, page * PAGE_SIZE + PAGE_SIZE));
+    }, 60 + page * 40);
+  });
+}
+
+// ---- SPA rendering (client-side only; view-source shows nothing) ----
+const state = { page: 0, cart: 0, rendered: 0 };
+
+function renderProduct(p) {
+  const el = document.createElement('div');
+  el.className = 'product';
+  el.dataset.sku = p.sku;
+  el.innerHTML = `
+    <div class="name">${p.name}</div>
+    <div class="price" data-currency="USD">$${p.price}</div>
+    <div class="stock">${p.inStock ? 'In stock' : 'Out of stock'}</div>
+    <button class="add" ${p.inStock ? '' : 'disabled'}>Add to cart</button>`;
+  el.querySelector('.add').addEventListener('click', () => {
+    state.cart++;
+    document.getElementById('cart-n').textContent = String(state.cart);
+  });
+  return el;
+}
+
+async function loadPage() {
+  const products = await fetchProducts(state.page);
+  const app = document.getElementById('app');
+  for (const p of products) app.appendChild(renderProduct(p));
+  state.rendered += products.length;
+  state.page++;
+  const more = document.getElementById('load-more');
+    more.style.display = state.rendered < ALL_PRODUCTS.length ? '' : 'none';
+  document.body.dataset.rendered = String(state.rendered);
+  document.body.dataset.ready = 'true';
+}
+
+document.getElementById('load-more').addEventListener('click', loadPage);
+window.addEventListener('DOMContentLoaded', loadPage);
+</script>
+</body>
+</html>

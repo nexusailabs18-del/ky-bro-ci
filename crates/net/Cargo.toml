@@ -1,0 +1,82 @@
+[package]
+name = "net"
+description = "M4/M5/M10 network core: HTTP/1.1, HTTP/2, HTTP/3, WebSocket, TLS, proxies, cookies, cache, redirects, CSP/CORS/CORB/SRI/COOP/COEP/sandbox"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[dependencies]
+kyvelix-core = { package = "core", path = "../core" }
+kyvelix-fp = { package = "fp", path = "../fp" }
+url = { workspace = true }
+rustls = { workspace = true }
+webpki-roots = "0.26"
+thiserror = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+quinn = { workspace = true }
+# KYVELIX-W497A: the BoringSSL QUIC glue (h3/bsl_session.rs) implements
+# quinn-proto's crypto traits directly and uses ring for packet keys + bytes
+# for the AEAD payload buffer. All three are already in the tree via quinn.
+quinn-proto = "0.11"
+bytes = { workspace = true }
+ring = { workspace = true }
+tokio = { workspace = true }
+base64 = "0.21"
+sha2 = { workspace = true }
+# TCP Fast Open (RFC 7413): `libc` provides `TCP_FASTOPEN` for the TFO socket
+# option. Pure Rust, already in the lock file transitively, no C toolchain
+# needed.
+libc = "0.2"
+# `socket2::Socket` lets us set TCP_FASTOPEN before connecting.
+socket2 = { workspace = true }
+# RFC 7692 permessage-deflate: raw DEFLATE codec for WebSocket message
+# compression. Already in the lock via `core` (MIT/Apache-2.0 — deny-clean);
+# the default `zlib-rs` backend is pure Rust, so no C toolchain is needed.
+flate2 = { workspace = true }
+# KYVELIX-W175A: Content-Encoding decoding (RFC 9110 §8.4). Both are already
+# workspace deps compiled into the tree via `core`/`boringssl`
+# (MIT/Apache-2.0/BSD — deny-clean), so advertising `br`/`zstd` in
+# Accept-Encoding costs no new crate and no new build step. `br` covers
+# RFC 7932, `zstd` RFC 8878 (its C sources ship inside zstd-sys).
+brotli = { workspace = true }
+zstd = { workspace = true }
+# M4 JA3/JA4 molding: the CLIENT TLS path (TlsConnector::wrap) is BoringSSL,
+# molded to the `fp` persona. rustls stays for the SERVER side (fixture
+# servers) and the H3/QUIC path (TlsConfig::build_client_config).
+#
+# Feature-gated (`m4-tls`, default ON): the vendored BoringSSL archives export
+# the plain OpenSSL API names, so binaries that ALSO link the system OpenSSL
+# (openssl-sys via tokio-tungstenite's native-tls — the CDP WebSocket
+# transport) hit duplicate-symbol link errors. Tool binaries that never make
+# outbound TLS client connections (testkit/bench-gate/test262 — they spawn the
+# engine) disable default features and keep the rustls client fallback.
+boringssl = { path = "../../third_party/boringssl", optional = true }
+
+[features]
+default = ["m4-tls", "quinn-glue"]
+# BoringSSL-molded client TLS (JA3/JA4). Off = the rustls client fallback.
+m4-tls = ["dep:boringssl"]
+# BoringSSL-backed QUIC crypto (`quinn::crypto::ClientConfig` on top of the
+# vendored BoringSSL QUIC API) so the H3 path emits the exact molded
+# ClientHello in its first CRYPTO frame. Implies `m4-tls`. Off by default:
+# tool binaries that only spawn the engine keep the rustls QUIC path.
+quinn-glue = ["m4-tls", "boringssl/quinn-glue"]
+
+[dev-dependencies]
+rustls-pemfile = "1.0"
+# KYVELIX-W175A: the content-encoding fixture server serves PRE-COMPRESSED
+# bodies, so the integration test needs the same encoders the module decodes.
+# All three are already ordinary dependencies above (and in the lock via
+# `core`), so this adds no crate to the tree.
+flate2 = { workspace = true }
+brotli = { workspace = true }
+zstd = { workspace = true }
+# Wave 92A: the live H3 example decrypts the captured first Initial packet with
+# RFC 9001 §5.2 keys (HKDF-SHA256 + AES-128-GCM + AES-ECB header protection) to
+# prove the CRYPTO frame byte-equals the molded ClientHello. `ring` is already
+# in the tree via rustls' `ring` feature, so this adds no new crate.
+ring = { workspace = true }
+tokio = { workspace = true, features = ["time", "macros", "rt-multi-thread"] }

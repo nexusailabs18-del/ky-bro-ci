@@ -1,0 +1,3040 @@
+//! Backend selector for per-context JS engine selection (§5.0.1).
+//!
+//! Selects the appropriate JS backend (QuickJS, V8, Node, Bun, AOT) based on:
+//! - Persona profile
+//! - URL hints (WASM-heavy sites, Node API usage)
+//! - User config (force_backend flag, `--backend-map` origin patterns)
+//! - Runtime fallback history (per-origin stickiness)
+//!
+//! KYVELIX-W72A: per-origin/per-URL selection is exposed through
+//! [`BackendSelector::for_url`] / [`BackendSelector::select_for_url`], which
+//! the CDP dispatch layer calls at target creation / navigation (the hook
+//! site lives in `crates/cdp/src/dispatch.rs`). The process-wide selector is
+//! also installed as a global ([`BackendSelector::install_global`] /
+//! [`BackendSelector::global`]) so the dispatch hook needs no signature
+//! changes to reach it.
+//!
+//! KYVELIX-W251A (finalize): the decision order is
+//! `force_backend` → `--backend-map` → sticky per-origin record → WASM-heavy
+//! origins → Node-API origins → Bun-API origins → code detectors
+//! (`*_with_code` entry points only) → the build default
+//! ([`BackendSelector::default_backend`]). The *automatic*
+//! overrides (origin hint lists, code detectors) are availability-gated
+//! (`hint_backend`): they only win when the target backend is compiled in
+//! AND initialized, so e.g. a WASM-heavy origin on a build without
+//! `backend-v8` stays on the default (one warning per kind) instead of producing
+//! a decision the process cannot honour. `force_backend` is deliberately NOT
+//! gated — it is explicit user intent, so the decision records it and
+//! `engine_for` hands out a safe engine.
+//!
+//! KYVELIX-W281A: the documented `speed` vs `memory` workload preset
+//! ([`WorkloadProfile`]) sits between the backend map and the sticky
+//! record: `force_backend` → `--backend-map` → **workload profile** →
+//! sticky per-origin record → origin hint lists → code detectors →
+//! the build default. `speed` routes to JSC (the speed backend),
+//! `memory`/`scale` routes to QuickJS (the memory/scale backend). Setting
+//! no profile — the default — changes nothing.
+//!
+//! KYVELIX-W295A (user directive 2026-12-11): **JavaScriptCore is the
+//! DEFAULT engine.** The build default is JSC whenever the `backend-jsc`
+//! feature is compiled in and the linked system library passed its smoke
+//! evaluation ([`BackendSelector::default_backend`]); QuickJS — always
+//! built — is the fallback, reachable explicitly with
+//! `--js-backend quickjs` (or a `quickjs` backend-map rule) and
+//! automatically whenever JSC is not compiled in / not working.
+//!
+//! KYVELIX-W408A (user directive): **extraction/scraping mode defaults to
+//! QuickJS eager bytecode.** When `KYVELIX_EXTRACTION_MODE` is truthy
+//! (same test as the CDP extraction lifecycle: non-empty, not `0`/`false`)
+//! the *plain default* decision (no `force_backend`, no `--backend-map`,
+//! no workload profile, no origin/code hint) lands on QuickJS instead of
+//! JSC. This follows the W394A measurement (QuickJS eager 14.3 MB/tab vs
+//! JSC 22.2 MB/tab). JSC remains opt-in inside extraction mode via
+//! `--js-backend jsc` (`force_backend`), a `jsc` backend-map rule, the
+//! `speed` workload profile, or `KYVELIX_EXTRACTION_JSC=1`. The build
+//! default ([`BackendSelector::default_backend`]) is unchanged, so
+//! measurement harnesses that pin `--js-backend jsc` and all non-extraction
+//! runs keep JSC.
+
+use std::collections::{HashMap, HashSet};
+use std::path::Path;
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::Instant;
+use tracing::{debug, info, warn};
+
+use crate::backends::quickjs::QuickJsEngine;
+use crate::engine::{JsEngine, JsError};
+
+#[cfg(feature = "backend-v8")]
+use crate::backends::v8::V8Engine;
+
+#[cfg(feature = "backend-node")]
+use crate::backends::node::NodeEngine;
+
+#[cfg(feature = "backend-bun")]
+use crate::backends::bun::BunEngine;
+
+#[cfg(feature = "backend-aot")]
+use crate::backends::aot::AotEngine;
+
+#[cfg(feature = "backend-jsc")]
+use crate::backends::jsc::JscEngine;
+
+/// Available JS backend kinds.
+///
+/// Serde representation is the lowercase name (`"quickjs"`, `"v8"`, …) so
+/// backend map files read naturally (`{"pattern": "*.x.test", "backend": "bun"}`).
+///
+/// KYVELIX-W88B: `Aot` is the AOT engine (V8 frontend, QuickJS-class low
+/// memory) — the future production engine. It is only selectable when the
+/// `backend-aot` feature is compiled in ([`BackendSelector::available`]
+/// gates it). QuickJS remains the soak/perf backend (KYVELIX-W295A: the
+/// plain process default is JSC on a `backend-jsc` build).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum BackendKind {
+    QuickJS,
+    V8,
+    Node,
+    Bun,
+    Aot,
+    /// KYVELIX-W279A-FU: real JavaScriptCore backend (feature
+    /// `backend-jsc`, links the system `libjavascriptcoregtk-4.1`).
+    /// Selectable per process / per origin like the others.
+    /// KYVELIX-W295A (user directive 2026-12-11): this is the **default**
+    /// engine of the shipped binary — the plain default decision lands
+    /// here whenever the feature is compiled in and the linked library
+    /// works ([`BackendSelector::default_backend`]).
+    Jsc,
+}
+
+impl BackendKind {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            BackendKind::QuickJS => "quickjs",
+            BackendKind::V8 => "v8",
+            BackendKind::Node => "node",
+            BackendKind::Bun => "bun",
+            BackendKind::Aot => "aot",
+            BackendKind::Jsc => "jsc",
+        }
+    }
+
+    pub fn from_str(s: &str) -> Option<Self> {
+        match s.to_lowercase().as_str() {
+            "quickjs" => Some(BackendKind::QuickJS),
+            "v8" => Some(BackendKind::V8),
+            "node" => Some(BackendKind::Node),
+            "bun" => Some(BackendKind::Bun),
+            "aot" => Some(BackendKind::Aot),
+            "jsc" => Some(BackendKind::Jsc),
+            _ => None,
+        }
+    }
+}
+
+/// Workload profile preset — the documented `speed` vs `memory` engine
+/// choice (KYVELIX-W281A).
+///
+/// The user directive keeps BOTH engines but splits their roles:
+///
+/// | profile | routes to | role |
+/// |---|---|---|
+/// | [`Memory`](WorkloadProfile::Memory) (alias `"scale"`) | QuickJS | the **fallback** engine *and* the memory/scale backend — 100-tab soak, perf gates, RSS budgets |
+/// | [`Speed`](WorkloadProfile::Speed) | JSC | the **speed** backend (and, since KYVELIX-W295A, the process default) — raw JS throughput where memory is not the constraint |
+///
+/// A preset is a *routing* choice only:
+///
+/// * it never changes the process-wide default — with no profile set
+///   (the default) every decision is exactly what it was before;
+/// * it never changes any engine's behaviour, only which engine a
+///   context gets;
+/// * it is availability-gated exactly like the origin hint lists —
+///   `Speed` on a build without `backend-jsc` (or with a broken linked
+///   library) warns once and the decision falls through to the build
+///   default instead of naming an engine the process cannot run.
+///
+/// Precedence (see [`BackendSelector::decide_for`]): `force_backend` and
+/// the per-origin `--backend-map` still win; the profile outranks the
+/// sticky per-origin record and the automatic origin/code hints. Under
+/// [`Memory`](WorkloadProfile::Memory) those automatic hints and code
+/// detectors deliberately do not fire — pinning QuickJS everywhere is
+/// the point of the preset.
+///
+/// ```ignore
+/// let config = SelectorConfigBuilder::new()
+///     .workload_profile(WorkloadProfile::Speed) // throughput workload
+///     .build();
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum WorkloadProfile {
+    /// Memory / scale workload (alias `"scale"`): QuickJS — the fallback
+    /// engine, the soak and perf-gate backend, the low-RSS choice.
+    #[default]
+    Memory,
+    /// Speed workload: JSC — the throughput backend, when the
+    /// `backend-jsc` feature is compiled in and the linked system
+    /// JavaScriptCore passed its smoke evaluation.
+    Speed,
+}
+
+impl WorkloadProfile {
+    /// Every profile, for help text and documentation.
+    pub const ALL: [WorkloadProfile; 2] = [WorkloadProfile::Memory, WorkloadProfile::Speed];
+
+    /// Stable lowercase name (`"memory"` / `"speed"`).
+    pub fn as_str(self) -> &'static str {
+        match self {
+            WorkloadProfile::Memory => "memory",
+            WorkloadProfile::Speed => "speed",
+        }
+    }
+
+    /// Parse a profile name (case-insensitive, trimmed).
+    ///
+    /// Accepts the documented alias `"scale"` for
+    /// [`Memory`](WorkloadProfile::Memory) (the "memory/scale" role in
+    /// the user directive); `None` for anything else.
+    pub fn from_str(s: &str) -> Option<Self> {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "memory" | "scale" => Some(WorkloadProfile::Memory),
+            "speed" => Some(WorkloadProfile::Speed),
+            _ => None,
+        }
+    }
+
+    /// The backend this profile routes to (before the availability gate).
+    pub fn preferred_backend(self) -> BackendKind {
+        match self {
+            WorkloadProfile::Memory => BackendKind::QuickJS,
+            WorkloadProfile::Speed => BackendKind::Jsc,
+        }
+    }
+
+    /// One-line human-readable summary for boot logs.
+    pub fn description(self) -> &'static str {
+        match self {
+            WorkloadProfile::Memory => {
+                "memory/scale workload: QuickJS (fallback engine, soak + perf gates)"
+            }
+            WorkloadProfile::Speed => "speed workload: JSC (throughput backend)",
+        }
+    }
+}
+
+/// Hard-failure classification for runtime fallback (KYVELIX-W127A).
+///
+/// The selector only ever falls back on a *hard* engine failure — one the
+/// page could not have caught and recovered from inside its own script.
+/// Ordinary JS exceptions (a `TypeError` from page code, an uncaught
+/// `throw`) are NOT hard failures: they are normal page behaviour and must
+/// never move a tab onto another engine.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ErrorKind {
+    /// Eval deadline / interrupt budget exceeded
+    /// (`InternalError: interrupted`, `JsError::Timeout`/`Interrupted`).
+    Deadline,
+    /// Stack exhaustion that is not catchable in-page — the guard trips
+    /// outside JS execution (parse/compile), or the overflow escapes the
+    /// eval uncaught.
+    StackOverflow,
+    /// Engine heap cap exceeded (`out of memory`).
+    Oom,
+    /// Internal engine failure (dead isolate/runtime, FFI or thread error).
+    Internal,
+}
+
+impl ErrorKind {
+    /// Short stable label for logs.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ErrorKind::Deadline => "deadline",
+            ErrorKind::StackOverflow => "stack-overflow",
+            ErrorKind::Oom => "oom",
+            ErrorKind::Internal => "internal",
+        }
+    }
+
+    /// Classify an engine-agnostic [`JsError`] into a hard-failure kind.
+    ///
+    /// Returns `None` for ordinary JS exceptions — the ones a page can
+    /// catch (or that are simply its own bugs). Those never trigger a
+    /// fallback.
+    pub fn from_js_error(err: &JsError) -> Option<ErrorKind> {
+        match err {
+            JsError::Timeout | JsError::Interrupted => Some(ErrorKind::Deadline),
+            JsError::Exception { name, message, .. } => {
+                let msg = message.to_ascii_lowercase();
+                if msg.contains("out of memory") {
+                    Some(ErrorKind::Oom)
+                } else if msg.contains("interrupted") {
+                    // QuickJS raises the deadline/interrupt as an
+                    // InternalError; V8 surfaces it as a plain Error.
+                    Some(ErrorKind::Deadline)
+                } else if (name == "RangeError" || name == "InternalError") && msg.contains("stack")
+                {
+                    Some(ErrorKind::StackOverflow)
+                } else {
+                    None
+                }
+            }
+            JsError::Engine(msg) => {
+                let msg = msg.to_ascii_lowercase();
+                if msg.contains("out of memory") {
+                    Some(ErrorKind::Oom)
+                } else if msg.contains("stack") {
+                    Some(ErrorKind::StackOverflow)
+                } else {
+                    // A dead isolate / FFI / thread failure is internal.
+                    Some(ErrorKind::Internal)
+                }
+            }
+        }
+    }
+
+    /// Classify a free-form error string (the legacy
+    /// [`BackendSelector::record_failure`] path, and host-side messages).
+    ///
+    /// Returns `None` when the text carries no hard-failure signal; the
+    /// legacy entry point treats that as [`ErrorKind::Internal`] so its
+    /// "any failure may fall back" behaviour is preserved.
+    pub fn from_message(msg: &str) -> Option<ErrorKind> {
+        let msg = msg.to_ascii_lowercase();
+        if msg.contains("out of memory") || msg.contains("oom") {
+            Some(ErrorKind::Oom)
+        } else if msg.contains("interrupted") || msg.contains("deadline") || msg.contains("timeout")
+        {
+            Some(ErrorKind::Deadline)
+        } else if msg.contains("stack overflow") || msg.contains("maximum call stack") {
+            Some(ErrorKind::StackOverflow)
+        } else {
+            None
+        }
+    }
+}
+
+/// Runtime-fallback policy: what the selector does when a context on the
+/// primary backend hits a hard failure (KYVELIX-W127A).
+///
+/// The default is [`FallbackPolicy::Off`] — the single-engine default
+/// behaviour is unchanged, and a hard failure is reported to the host
+/// as-is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum FallbackPolicy {
+    /// No runtime fallback (default).
+    #[default]
+    Off,
+    /// A hard failure on QuickJS re-runs the work on the V8 backend, when
+    /// `backend-v8` is compiled in (and initialized) in this process.
+    /// Without the feature the policy is inert (no fallback target).
+    QuickJsToV8,
+}
+
+impl FallbackPolicy {
+    /// Is any fallback configured?
+    pub fn is_enabled(self) -> bool {
+        !matches!(self, FallbackPolicy::Off)
+    }
+
+    /// The backend this policy falls back *to*, or `None` when off.
+    ///
+    /// Availability (compiled in, initialized) is NOT checked here — that
+    /// is [`BackendSelector::available`]'s job, applied by
+    /// [`BackendSelector::fallback_target_for`].
+    pub fn target_backend(self) -> Option<BackendKind> {
+        match self {
+            FallbackPolicy::Off => None,
+            FallbackPolicy::QuickJsToV8 => Some(BackendKind::V8),
+        }
+    }
+
+    /// Short stable label for logs.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            FallbackPolicy::Off => "off",
+            FallbackPolicy::QuickJsToV8 => "quickjs-failure->v8",
+        }
+    }
+}
+
+/// One origin-pattern → backend rule from a backend map file
+/// (`--backend-map`, or `<profile_dir>/backend-map.json`).
+///
+/// Pattern syntax (matched against the URL being loaded):
+/// - `*` — every URL
+/// - `example.com` — exactly that host
+/// - `*.example.com` — that host and any subdomain
+/// - `example.com:8080` — host + explicit port
+/// - `https://example.com` / `https://example.com:8443` — exact origin
+/// - `https://*.example.com` — scheme + host-or-subdomain
+///
+/// The most specific matching rule wins (exact origin > scheme+wildcard >
+/// host:port > host > `*.host` > `*`); ties go to file order.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct BackendMapRule {
+    pub pattern: String,
+    pub backend: BackendKind,
+}
+
+/// A parsed backend map: origin patterns → backend, consulted per URL.
+///
+/// File format (JSON) — either an object or a bare array of rules:
+/// ```json
+/// {
+///   "default": "quickjs",
+///   "rules": [
+///     { "pattern": "*.bun-app.test", "backend": "bun" },
+///     { "pattern": "https://wasm.example.com", "backend": "v8" },
+///     { "pattern": "*.speed-critical.test", "backend": "jsc" }
+///   ]
+/// }
+/// ```
+/// `default` is optional and must be `"quickjs"` (the map's catch-all is
+/// pinned to the always-built fallback engine; use `--js-backend` to force a
+/// different engine process-wide — KYVELIX-W295A: with no rule and no force
+/// the selector's own default is JSC on a `backend-jsc` build).
+/// See `docs/backend-map.example.json`.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct BackendMap {
+    pub rules: Vec<BackendMapRule>,
+}
+
+/// Serde shape of the map file (object form).
+#[derive(serde::Deserialize)]
+struct BackendMapFile {
+    default: Option<String>,
+    rules: Option<Vec<BackendMapRule>>,
+}
+
+impl BackendMap {
+    pub fn is_empty(&self) -> bool {
+        self.rules.is_empty()
+    }
+
+    /// Parse a backend map from a JSON string (object or bare-array form).
+    pub fn from_json_str(s: &str) -> Result<Self, String> {
+        // Bare array form: [ { "pattern": ..., "backend": ... }, ... ]
+        if let Ok(rules) = serde_json::from_str::<Vec<BackendMapRule>>(s) {
+            return Ok(Self { rules });
+        }
+        let file: BackendMapFile =
+            serde_json::from_str(s).map_err(|e| format!("invalid backend map JSON: {e}"))?;
+        if let Some(default) = &file.default {
+            match BackendKind::from_str(default) {
+                Some(BackendKind::QuickJS) => {}
+                Some(other) => {
+                    return Err(format!(
+                        "backend map \"default\" must be \"quickjs\" (got \"{}\"); \
+                         use --js-backend to force a process-wide backend",
+                        other.as_str()
+                    ))
+                }
+                None => {
+                    return Err(format!(
+                        "backend map \"default\" is not a backend name: {default}"
+                    ))
+                }
+            }
+        }
+        let rules = file.rules.unwrap_or_default();
+        for rule in &rules {
+            if rule.pattern.trim().is_empty() {
+                return Err("backend map rule with empty pattern".to_string());
+            }
+        }
+        Ok(Self { rules })
+    }
+
+    /// Load and parse a backend map file.
+    pub fn load_file(path: impl AsRef<Path>) -> Result<Self, String> {
+        let path = path.as_ref();
+        let text = std::fs::read_to_string(path)
+            .map_err(|e| format!("cannot read backend map {}: {e}", path.display()))?;
+        Self::from_json_str(&text).map_err(|e| format!("{}: {e}", path.display()))
+    }
+
+    /// Resolve the backend for `url`: most specific matching rule wins.
+    pub fn resolve(&self, url: &str) -> Option<BackendKind> {
+        let (scheme, host, port) = url_parts(url);
+        let mut best: Option<(u8, usize, BackendKind)> = None; // (specificity, file order, backend)
+        for (idx, rule) in self.rules.iter().enumerate() {
+            if let Some((spec, backend)) =
+                match_rule(rule, scheme.as_deref(), host.as_deref(), port)
+            {
+                let replace = match &best {
+                    None => true,
+                    Some((b_spec, b_idx, _)) => spec > *b_spec || (spec == *b_spec && idx < *b_idx),
+                };
+                if replace {
+                    best = Some((spec, idx, backend));
+                }
+            }
+        }
+        best.map(|(_, _, b)| b)
+    }
+
+    /// A representative URL for a pattern — used for boot-log self-checks of
+    /// each rule's resolved decision.
+    pub fn example_url(pattern: &str) -> String {
+        let p = pattern.trim();
+        if p.contains("://") {
+            format!("{p}/")
+        } else if p == "*" {
+            "https://example.invalid/".to_string()
+        } else {
+            format!("https://{p}/")
+        }
+    }
+}
+
+/// Split a URL into (scheme, host, effective port) for pattern matching.
+/// Non-hierarchical URLs (about:blank, data:…) yield no host.
+fn url_parts(url: &str) -> (Option<String>, Option<String>, Option<u16>) {
+    match url::Url::parse(url) {
+        Ok(u) => {
+            let scheme = u.scheme().to_string();
+            let host = u.host_str().map(|h| h.to_ascii_lowercase());
+            let port = u.port_or_known_default();
+            (Some(scheme), host, port)
+        }
+        Err(_) => (None, None, None),
+    }
+}
+
+/// Does `rule.pattern` match the given URL parts? Returns (specificity, backend).
+///
+/// Specificity: exact origin (5) > scheme + `*.host` (4) > host:port (3) >
+/// exact host (2) > `*.host` (1) > `*` (0). Host comparison is
+/// case-insensitive; the URL's effective port (default port filled in) is
+/// compared when the pattern carries one.
+fn match_rule(
+    rule: &BackendMapRule,
+    scheme: Option<&str>,
+    host: Option<&str>,
+    port: Option<u16>,
+) -> Option<(u8, BackendKind)> {
+    let p = rule.pattern.trim().to_ascii_lowercase();
+    let (pat_scheme, pat_rest) = match p.split_once("://") {
+        Some((s, rest)) => (Some(s.to_string()), rest.to_string()),
+        None => (None, p.clone()),
+    };
+    if let Some(ps) = &pat_scheme {
+        match scheme {
+            Some(s) if s == ps => {}
+            _ => return None,
+        }
+    }
+    let (pat_host, pat_port) = match pat_rest.split_once(':') {
+        Some((h, port_s)) => (h.to_string(), port_s.parse::<u16>().ok()),
+        None => (pat_rest.clone(), None),
+    };
+    let spec = if pat_host == "*" && pat_port.is_none() && pat_scheme.is_none() {
+        0 // matches every URL, host or not
+    } else {
+        let host = host?;
+        if pat_host == "*" {
+            // "*" with a port or scheme: any host, port/scheme must match
+        } else if let Some(suffix) = pat_host.strip_prefix("*.") {
+            if !(host == suffix || host.ends_with(&format!(".{suffix}"))) {
+                return None;
+            }
+        } else if host != pat_host {
+            return None;
+        }
+        if let Some(pp) = pat_port {
+            if port != Some(pp) {
+                return None;
+            }
+        }
+        if pat_scheme.is_some() {
+            if pat_host.starts_with("*.") {
+                4
+            } else {
+                5
+            }
+        } else if pat_host == "*" {
+            0
+        } else if pat_host.starts_with("*.") {
+            1
+        } else if pat_port.is_some() {
+            3
+        } else {
+            2
+        }
+    };
+    Some((spec, rule.backend))
+}
+
+/// Origin string of a URL (`scheme://host[:port]`), used as the stickiness
+/// key and for the origin-list hints. Non-hierarchical URLs (about:blank,
+/// data:…) fall back to the URL itself.
+pub fn origin_of_url(url: &str) -> String {
+    match url::Url::parse(url) {
+        Ok(u) => match u.host_str() {
+            // `port()` (not `port_or_known_default()`): default ports are
+            // normalized away by the url crate, matching Chrome's origin
+            // serialization (`https://example.com`, not `…:443`).
+            Some(host) => match u.port() {
+                Some(p) => format!("{}://{}:{}", u.scheme(), host, p),
+                None => format!("{}://{}", u.scheme(), host),
+            },
+            None => url.to_string(),
+        },
+        Err(_) => url.to_string(),
+    }
+}
+
+/// Configuration for backend selection.
+#[derive(Debug, Clone, Default)]
+pub struct SelectorConfig {
+    /// Force a specific backend (overrides all other logic).
+    pub force_backend: Option<BackendKind>,
+    /// Enable runtime fallback from QuickJS to V8 on failure.
+    ///
+    /// Legacy boolean switch — the boolean shorthand of
+    /// [`Self::fallback_policy`] (`true` == [`FallbackPolicy::QuickJsToV8`]).
+    /// Kept so existing callers (and `--enable-fallback`-style config) keep
+    /// working unchanged; the structured policy wins when both are set.
+    pub enable_fallback: bool,
+    /// KYVELIX-W127A: structured runtime-fallback policy. Default
+    /// [`FallbackPolicy::Off`] — a hard failure is reported to the host
+    /// as-is, exactly like before.
+    pub fallback_policy: FallbackPolicy,
+    /// List of origins known to be WASM-heavy (prefer V8).
+    pub wasm_heavy_origins: Vec<String>,
+    /// List of origins known to need Node APIs (prefer Node).
+    pub node_api_origins: Vec<String>,
+    /// List of origins known to need Bun APIs (`Bun.*`) — prefer Bun.
+    pub bun_api_origins: Vec<String>,
+    /// KYVELIX-W72A: per-URL origin-pattern → backend map (`--backend-map`).
+    /// Consulted after `force_backend`, before stickiness and the origin
+    /// lists. Rules naming a backend that is not compiled in fall back to
+    /// the default with a one-time warning.
+    pub backend_map: BackendMap,
+    /// Whether to detect Node API usage from code (require, node:* imports).
+    ///
+    /// KYVELIX-W251A: consulted only by the code-aware entry points
+    /// ([`BackendSelector::for_url_with_code`] / [`BackendSelector::select_for_url_with_code`]
+    /// and their `_decision` siblings); the URL-only entry points never read
+    /// script source. Off by default — the heuristics are deliberately
+    /// conservative and a host opts in explicitly.
+    pub detect_node_api: bool,
+    /// Whether to detect WASM usage from code.
+    ///
+    /// Same contract as [`Self::detect_node_api`]: opt-in, consulted only by
+    /// the `*_with_code` entry points.
+    pub detect_wasm: bool,
+    /// KYVELIX-W281A: workload profile preset — the documented `speed` vs
+    /// `memory` engine choice (`speed` → JSC, `memory`/`scale` → QuickJS).
+    ///
+    /// `None` (the default) means no preset: selection behaves exactly as
+    /// before. Consulted after `force_backend` and the backend map, before
+    /// the sticky record and the automatic hints; availability-gated like
+    /// every other automatic override. See [`WorkloadProfile`].
+    pub workload_profile: Option<WorkloadProfile>,
+}
+
+impl SelectorConfig {
+    /// The effective runtime-fallback policy: a non-`Off`
+    /// `fallback_policy` is authoritative; the legacy `enable_fallback`
+    /// boolean remains its shorthand (`true` == `QuickJsToV8`), so a
+    /// config that only sets the boolean keeps working unchanged.
+    pub fn effective_fallback_policy(&self) -> FallbackPolicy {
+        if self.fallback_policy != FallbackPolicy::Off {
+            self.fallback_policy
+        } else if self.enable_fallback {
+            FallbackPolicy::QuickJsToV8
+        } else {
+            FallbackPolicy::Off
+        }
+    }
+}
+
+/// Selection decision with reasoning for logging.
+#[derive(Debug, Clone)]
+pub struct SelectionDecision {
+    pub backend: BackendKind,
+    pub reason: SelectionReason,
+    pub origin: String,
+    pub timestamp: Instant,
+    /// KYVELIX-W127A: the backend this decision falls back to on a hard
+    /// failure, per the active [`FallbackPolicy`] and what is compiled in
+    /// this process. `None` when fallback is off, when no fallback backend
+    /// is available, or when the decision already runs on the fallback
+    /// backend.
+    pub fallback_backend: Option<BackendKind>,
+}
+
+impl SelectionDecision {
+    /// Seam-level fallback query (KYVELIX-W127A): the backend to re-run on
+    /// after a hard failure of `error_kind` on this decision's backend, or
+    /// `None` when the policy maps nothing.
+    ///
+    /// This is the API a host calls when an eval fails hard:
+    /// ```ignore
+    /// match decision.fallback(ErrorKind::from_js_error(&err)?) {
+    ///     Some(BackendKind::V8) => { /* re-create the context on V8 */ }
+    ///     None => { /* report the failure as-is */ }
+    /// }
+    /// ```
+    pub fn fallback(&self, error_kind: ErrorKind) -> Option<BackendKind> {
+        let target = self.fallback_backend?;
+        // Every ErrorKind is a hard failure by construction (see
+        // `ErrorKind::from_js_error`); matched explicitly so a future
+        // non-fallbackable variant fails closed instead of silently
+        // retrying on the secondary engine.
+        match error_kind {
+            ErrorKind::Deadline
+            | ErrorKind::StackOverflow
+            | ErrorKind::Oom
+            | ErrorKind::Internal => {}
+        }
+        debug!(
+            "runtime fallback: {:?} on {} -> {} (origin {})",
+            error_kind,
+            self.backend.as_str(),
+            target.as_str(),
+            self.origin
+        );
+        Some(target)
+    }
+}
+
+/// Reason for backend selection.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SelectionReason {
+    /// Default choice — the build default (KYVELIX-W295A: JSC when
+    /// `backend-jsc` is compiled in and working, QuickJS otherwise).
+    Default,
+    /// Forced by config flag.
+    Forced,
+    /// Origin is in WASM-heavy list.
+    WasmHeavyOrigin,
+    /// Origin is in Node API list.
+    NodeApiOrigin,
+    /// Origin is in Bun API list.
+    BunApiOrigin,
+    /// KYVELIX-W72A: URL matched a `--backend-map` origin pattern.
+    BackendMap,
+    /// WASM detected in page code.
+    WasmDetected,
+    /// Node API (require/node:*) detected in page code.
+    NodeApiDetected,
+    /// Sticky per-origin selection from previous decision.
+    Sticky,
+    /// KYVELIX-W281A: workload profile preset (`speed` → JSC,
+    /// `memory`/`scale` → QuickJS). See [`WorkloadProfile`].
+    WorkloadProfile,
+    /// KYVELIX-W408A: extraction/scraping mode default — QuickJS eager
+    /// bytecode when `KYVELIX_EXTRACTION_MODE` is truthy and JSC is not
+    /// explicitly opted in. See [`EXTRACTION_MODE_ENV`].
+    ExtractionMode,
+    /// Fallback after QuickJS failure.
+    Fallback,
+}
+
+/// KYVELIX-W408A — extraction/scraping lifecycle mode environment switch.
+///
+/// Mirrors the CDP extraction lifecycle gate (`crates/cdp/src/dispatch.rs`
+/// `extraction_mode`): any non-empty value except `0` / `false` enables
+/// extraction mode. In extraction mode the selector's plain default
+/// backend is QuickJS (the lower-RSS eager-bytecode scraping backend);
+/// JSC stays available via explicit `--js-backend jsc`, a backend-map
+/// rule, the `speed` workload profile, or [`EXTRACTION_JSC_ENV`].
+pub const EXTRACTION_MODE_ENV: &str = "KYVELIX_EXTRACTION_MODE";
+
+/// KYVELIX-W408A — env opt-in that keeps JSC as the default backend even
+/// when extraction mode is active (A/B measurement / compute-heavy
+/// scraping). Explicit `--js-backend jsc` also opts in.
+pub const EXTRACTION_JSC_ENV: &str = "KYVELIX_EXTRACTION_JSC";
+
+/// Is extraction/scraping mode active? (same predicate as CDP's lifecycle
+/// gate: non-empty and not `0` / `false`.)
+pub fn extraction_mode_enabled() -> bool {
+    match std::env::var_os(EXTRACTION_MODE_ENV) {
+        None => false,
+        Some(value) => {
+            let value = value.to_string_lossy();
+            !value.is_empty() && value != "0" && value != "false"
+        }
+    }
+}
+
+/// Has JSC been opted into as the extraction-mode default?
+fn extraction_jsc_opt_in() -> bool {
+    match std::env::var_os(EXTRACTION_JSC_ENV) {
+        None => false,
+        Some(value) => {
+            let value = value.to_string_lossy();
+            !(value.is_empty()
+                || value == "0"
+                || value.eq_ignore_ascii_case("false")
+                || value.eq_ignore_ascii_case("off")
+                || value.eq_ignore_ascii_case("no"))
+        }
+    }
+}
+
+/// KYVELIX-W541A: cap on per-origin stickiness records; oldest-used entries
+/// are evicted on insert/update so long-lived browsers cannot accumulate one
+/// record per origin seen forever.
+pub const MAX_ORIGIN_RECORDS: usize = 1024;
+
+/// Per-origin stickiness record.
+#[derive(Debug, Clone)]
+struct OriginRecord {
+    backend: BackendKind,
+    reason: SelectionReason,
+    selected_at: Instant,
+    failure_count: u32,
+    last_failure: Option<Instant>,
+    last_used: Instant,
+}
+
+/// Backend selector with per-origin stickiness and fallback tracking.
+pub struct BackendSelector {
+    config: SelectorConfig,
+    /// Per-origin selection stickiness map.
+    origins: Arc<Mutex<HashMap<String, OriginRecord>>>,
+    /// KYVELIX-W72A: backends already warned about as unavailable (map rules
+    /// naming a backend that is not compiled in) — warn once per kind.
+    warned_unavailable: Mutex<HashSet<BackendKind>>,
+    /// Available engines (lazy-initialized).
+    quickjs_engine: Arc<QuickJsEngine>,
+    #[cfg(feature = "backend-v8")]
+    v8_engine: Option<Arc<V8Engine>>,
+    #[cfg(not(feature = "backend-v8"))]
+    #[allow(dead_code)]
+    v8_engine: (),
+    #[cfg(feature = "backend-node")]
+    node_engine: Option<Arc<NodeEngine>>,
+    #[cfg(not(feature = "backend-node"))]
+    #[allow(dead_code)]
+    node_engine: (),
+    #[cfg(feature = "backend-bun")]
+    bun_engine: Option<Arc<BunEngine>>,
+    #[cfg(not(feature = "backend-bun"))]
+    #[allow(dead_code)]
+    bun_engine: (),
+    /// KYVELIX-W88B: AOT engine (feature `backend-aot`). Constructing it
+    /// cannot fail (no native init), so `Some` whenever the feature is on.
+    #[cfg(feature = "backend-aot")]
+    aot_engine: Option<Arc<AotEngine>>,
+    #[cfg(not(feature = "backend-aot"))]
+    #[allow(dead_code)]
+    aot_engine: (),
+    /// KYVELIX-W279A-FU: real JavaScriptCore engine (feature
+    /// `backend-jsc`). Construction runs a smoke evaluation against the
+    /// linked system library, so `None` means "compiled in but the linked
+    /// library is broken" — the availability gate then reports JSC
+    /// unavailable and every automatic override (and the default decision
+    /// itself, KYVELIX-W295A) falls back to QuickJS.
+    #[cfg(feature = "backend-jsc")]
+    jsc_engine: Option<Arc<JscEngine>>,
+    #[cfg(not(feature = "backend-jsc"))]
+    #[allow(dead_code)]
+    jsc_engine: (),
+}
+
+/// Process-wide selector installed at boot ([`BackendSelector::install_global`]).
+///
+/// KYVELIX-W72A: lets the CDP dispatch hook reach the selector through a clean
+/// jsrt API (`jsrt::selector::BackendSelector::global()`) without any engine
+/// type crossing the seam or any dispatcher signature change.
+static GLOBAL_SELECTOR: OnceLock<Arc<BackendSelector>> = OnceLock::new();
+
+impl BackendSelector {
+    /// Create a new backend selector with the given configuration.
+    pub fn new(config: SelectorConfig) -> Result<Self, String> {
+        let quickjs_engine = Arc::new(QuickJsEngine);
+
+        #[cfg(feature = "backend-v8")]
+        let v8_engine = V8Engine::new().ok().map(Arc::new);
+        #[cfg(not(feature = "backend-v8"))]
+        let v8_engine = ();
+
+        #[cfg(feature = "backend-node")]
+        let node_engine = NodeEngine::new().ok().map(Arc::new);
+        #[cfg(not(feature = "backend-node"))]
+        let node_engine = ();
+
+        #[cfg(feature = "backend-bun")]
+        let bun_engine = BunEngine::new().ok().map(Arc::new);
+        #[cfg(not(feature = "backend-bun"))]
+        let bun_engine = ();
+
+        // KYVELIX-W88B: the AOT engine has no fallible native init — it is
+        // `Some` exactly when the feature is compiled in.
+        #[cfg(feature = "backend-aot")]
+        let aot_engine = Some(Arc::new(AotEngine::new()));
+        #[cfg(not(feature = "backend-aot"))]
+        let aot_engine = ();
+
+        // KYVELIX-W279A-FU: the JSC engine's construction is a smoke
+        // evaluation against the linked system library — `None` means the
+        // library is broken, which the availability gate reports.
+        #[cfg(feature = "backend-jsc")]
+        let jsc_engine = JscEngine::new().ok().map(Arc::new);
+        #[cfg(not(feature = "backend-jsc"))]
+        let jsc_engine = ();
+
+        // Warn if forced backend is not available
+        #[cfg(feature = "backend-v8")]
+        {
+            if let Some(BackendKind::V8) = config.force_backend {
+                // KYVELIX-W255A: with the skeleton the engine always
+                // constructs, so "forced but unavailable" now means "the
+                // native V8 platform is not initialized in this build"
+                // rather than "not compiled in".
+                if !v8_engine.as_ref().is_some_and(|e| e.is_initialized()) {
+                    warn!("V8 backend forced but not initialized (native V8 platform unavailable in this build); falling back to QuickJS");
+                }
+            }
+        }
+        #[cfg(feature = "backend-node")]
+        {
+            if let Some(BackendKind::Node) = config.force_backend {
+                if node_engine.is_none() {
+                    warn!("Node backend forced but not compiled (enable 'backend-node' feature)");
+                }
+            }
+        }
+        #[cfg(feature = "backend-bun")]
+        {
+            if let Some(BackendKind::Bun) = config.force_backend {
+                if bun_engine.is_none() {
+                    warn!("Bun backend forced but not compiled (enable 'backend-bun' feature)");
+                }
+            }
+        }
+        #[cfg(not(feature = "backend-bun"))]
+        {
+            if let Some(BackendKind::Bun) = config.force_backend {
+                warn!("Bun backend forced but not compiled (enable 'backend-bun' feature)");
+            }
+        }
+        #[cfg(not(feature = "backend-aot"))]
+        {
+            if let Some(BackendKind::Aot) = config.force_backend {
+                warn!("AOT backend forced but not compiled (enable 'backend-aot' feature)");
+            }
+        }
+        #[cfg(feature = "backend-jsc")]
+        {
+            if let Some(BackendKind::Jsc) = config.force_backend {
+                if !jsc_engine.as_ref().is_some_and(|e| e.is_initialized()) {
+                    warn!("JSC backend forced but the linked system JavaScriptCore failed its smoke evaluation; falling back to QuickJS");
+                }
+            }
+        }
+        #[cfg(not(feature = "backend-jsc"))]
+        {
+            if let Some(BackendKind::Jsc) = config.force_backend {
+                warn!("JSC backend forced but not compiled (enable 'backend-jsc' feature; it links the system javascriptcoregtk-4.1)");
+            }
+        }
+
+        Ok(Self {
+            config,
+            origins: Arc::new(Mutex::new(HashMap::new())),
+            warned_unavailable: Mutex::new(HashSet::new()),
+            quickjs_engine,
+            v8_engine,
+            node_engine,
+            bun_engine,
+            aot_engine,
+            jsc_engine,
+        })
+    }
+
+    /// The configured backend map (`--backend-map`), for boot-time logging
+    /// and inspection.
+    pub fn backend_map(&self) -> &BackendMap {
+        &self.config.backend_map
+    }
+
+    /// Install this selector as the process-wide global (called once at boot).
+    /// Returns false if a global was already installed.
+    pub fn install_global(selector: Arc<BackendSelector>) -> bool {
+        GLOBAL_SELECTOR.set(selector).is_ok()
+    }
+
+    /// The process-wide selector installed at boot, if any.
+    pub fn global() -> Option<Arc<BackendSelector>> {
+        GLOBAL_SELECTOR.get().cloned()
+    }
+
+    /// Is `backend` compiled in AND initialized in this process?
+    ///
+    /// KYVELIX-W72A: `--js-backend auto` may only pick e.g. Bun when the
+    /// `backend-bun` feature is compiled in; otherwise the decision falls
+    /// back to the build default ([`Self::default_backend`]).
+    pub fn available(&self, backend: BackendKind) -> bool {
+        match backend {
+            BackendKind::QuickJS => true,
+            BackendKind::V8 => {
+                #[cfg(feature = "backend-v8")]
+                {
+                    // KYVELIX-W255A: compiled in AND initialized. The
+                    // skeleton engine constructs but never initializes (the
+                    // real `v8` crate is not linked yet), so this is
+                    // `false` until the native backend lands — every
+                    // automatic V8 override then falls back to QuickJS.
+                    self.v8_engine.as_ref().is_some_and(|e| e.is_initialized())
+                }
+                #[cfg(not(feature = "backend-v8"))]
+                {
+                    false
+                }
+            }
+            BackendKind::Node => {
+                #[cfg(feature = "backend-node")]
+                {
+                    self.node_engine.is_some()
+                }
+                #[cfg(not(feature = "backend-node"))]
+                {
+                    false
+                }
+            }
+            BackendKind::Bun => {
+                #[cfg(feature = "backend-bun")]
+                {
+                    self.bun_engine.is_some()
+                }
+                #[cfg(not(feature = "backend-bun"))]
+                {
+                    false
+                }
+            }
+            // KYVELIX-W88B: the AOT engine is available exactly when the
+            // feature is compiled in (construction never fails).
+            BackendKind::Aot => {
+                #[cfg(feature = "backend-aot")]
+                {
+                    self.aot_engine.is_some()
+                }
+                #[cfg(not(feature = "backend-aot"))]
+                {
+                    false
+                }
+            }
+            // KYVELIX-W279A-FU: compiled in AND the linked system library
+            // passed its smoke evaluation.
+            BackendKind::Jsc => {
+                #[cfg(feature = "backend-jsc")]
+                {
+                    self.jsc_engine.as_ref().is_some_and(|e| e.is_initialized())
+                }
+                #[cfg(not(feature = "backend-jsc"))]
+                {
+                    false
+                }
+            }
+        }
+    }
+
+    /// KYVELIX-W295A (user directive 2026-12-11): the engine a plain
+    /// default decision lands on in **this** build.
+    ///
+    /// * `backend-jsc` compiled in AND the linked system JavaScriptCore
+    ///   passed its smoke evaluation → [`BackendKind::Jsc`] — JavaScriptCore
+    ///   is the default engine of the shipped binary.
+    /// * otherwise → [`BackendKind::QuickJS`], the always-built fallback
+    ///   (a QuickJS-only or static build never names an engine it cannot
+    ///   run).
+    ///
+    /// This is the last step of [`Self::decide_for`]: `force_backend`, the
+    /// `--backend-map`, the workload preset and the automatic hints all
+    /// outrank it. QuickJS stays compiled in every build and is reachable
+    /// explicitly with `--js-backend quickjs` (or a `quickjs` map rule).
+    pub fn default_backend(&self) -> BackendKind {
+        if cfg!(feature = "backend-jsc") && self.available(BackendKind::Jsc) {
+            BackendKind::Jsc
+        } else {
+            BackendKind::QuickJS
+        }
+    }
+
+    /// KYVELIX-W72A: pure per-URL backend decision — the API the CDP dispatch
+    /// hook calls at target creation / navigation (one marked site in
+    /// `crates/cdp/src/dispatch.rs`):
+    ///
+    /// ```ignore
+    /// let backend = match jsrt::selector::BackendSelector::global() {
+    ///     Some(sel) => sel.for_url(url),
+    ///     None => jsrt::selector::BackendKind::QuickJS,
+    /// };
+    /// ```
+    ///
+    /// Decision order: `force_backend` → backend map (`--backend-map`) →
+    /// workload profile preset (KYVELIX-W281A) → sticky per-origin record →
+    /// origin hint lists → the build default (KYVELIX-W295A: JSC when
+    /// `backend-jsc` is compiled in and working, QuickJS otherwise). Does
+    /// NOT record stickiness (a pure query; use [`Self::select_for_url`] when
+    /// the decision should be recorded). Logs the selection at info level
+    /// whenever it is not the plain default.
+    pub fn for_url(&self, url: &str) -> BackendKind {
+        self.for_url_decision(url).backend
+    }
+
+    /// KYVELIX-W251A: like [`Self::for_url`] but also consults the opt-in
+    /// code detectors (`detect_wasm` / `detect_node_api`) against `code` —
+    /// the script source the context is about to run. A WASM indicator
+    /// selects V8 (`SelectionReason::WasmDetected`), a Node-API indicator
+    /// selects Node (`SelectionReason::NodeApiDetected`), each still gated on
+    /// the backend being compiled in. Configured origin hints, the backend
+    /// map and `force_backend` all outrank the heuristic.
+    pub fn for_url_with_code(&self, url: &str, code: &str) -> BackendKind {
+        self.for_url_decision_with_code(url, code).backend
+    }
+
+    /// Like [`Self::for_url`] but returns the full decision (reason included),
+    /// still without recording stickiness.
+    pub fn for_url_decision(&self, url: &str) -> SelectionDecision {
+        let origin = origin_of_url(url);
+        let decision = self.decide_for(&origin, url, None, false);
+        self.note_decision(url, &decision);
+        decision
+    }
+
+    /// KYVELIX-W251A: [`Self::for_url_decision`] with the code detectors
+    /// consulted (see [`Self::for_url_with_code`]). Pure — no stickiness.
+    pub fn for_url_decision_with_code(&self, url: &str, code: &str) -> SelectionDecision {
+        let origin = origin_of_url(url);
+        let decision = self.decide_for(&origin, url, Some(code), false);
+        self.note_decision(url, &decision);
+        decision
+    }
+
+    /// Log a non-default decision at info level (shared by the `for_url*`
+    /// entry points so URL-only and code-aware queries log identically).
+    ///
+    /// KYVELIX-W295A: "the plain default" is the build default
+    /// ([`Self::default_backend`]) with reason [`SelectionReason::Default`] —
+    /// on a JSC build that is the common case and must stay silent, so the
+    /// log keeps meaning "something overrode the default".
+    fn note_decision(&self, url: &str, decision: &SelectionDecision) {
+        let plain_build_default = decision.backend == self.default_backend()
+            && decision.reason == SelectionReason::Default;
+        let plain_extraction_default = decision.backend == BackendKind::QuickJS
+            && decision.reason == SelectionReason::ExtractionMode;
+        if !plain_build_default && !plain_extraction_default {
+            info!(
+                "JS engine selected: {} (reason: {:?}) for {}",
+                decision.backend.as_str(),
+                decision.reason,
+                url
+            );
+        }
+    }
+
+    /// KYVELIX-W72A: full per-URL selection with stickiness recording and the
+    /// engine instance — for callers that create a context for the URL.
+    pub fn select_for_url(&self, url: &str) -> (SelectionDecision, Arc<dyn JsEngine>) {
+        let origin = origin_of_url(url);
+        let decision = self.decide_for(&origin, url, None, true);
+        let engine = self.engine_for(decision.backend);
+        (decision, engine)
+    }
+
+    /// KYVELIX-W251A: [`Self::select_for_url`] with the code detectors
+    /// consulted (see [`Self::for_url_with_code`]). Records stickiness like
+    /// the URL-only form.
+    pub fn select_for_url_with_code(
+        &self,
+        url: &str,
+        code: &str,
+    ) -> (SelectionDecision, Arc<dyn JsEngine>) {
+        let origin = origin_of_url(url);
+        let decision = self.decide_for(&origin, url, Some(code), true);
+        let engine = self.engine_for(decision.backend);
+        (decision, engine)
+    }
+
+    /// Select a backend for the given origin and URL.
+    ///
+    /// Returns the selected backend kind and the engine instance.
+    pub fn select(&self, origin: &str, url: &str) -> (BackendKind, Arc<dyn JsEngine>) {
+        let decision = self.decide_for(origin, url, None, true);
+        let engine = self.engine_for(decision.backend);
+        (decision.backend, engine)
+    }
+
+    /// Select a backend and return the decision details (for logging).
+    pub fn select_with_decision(
+        &self,
+        origin: &str,
+        url: &str,
+    ) -> (SelectionDecision, Arc<dyn JsEngine>) {
+        let decision = self.decide_for(origin, url, None, true);
+        let engine = self.engine_for(decision.backend);
+        (decision, engine)
+    }
+
+    /// Internal decision logic. `code` is the optional script source the
+    /// context is about to run (consulted by the opt-in code detectors;
+    /// `None` for the URL-only entry points). `record` controls stickiness
+    /// recording (`for_url` queries without recording; `select*` record).
+    ///
+    /// Decision order (first match wins):
+    /// 1. `force_backend` — explicit user intent, never availability-gated.
+    /// 2. `--backend-map` origin patterns (config).
+    /// 3. KYVELIX-W281A: workload profile preset (`speed` → JSC,
+    ///    `memory`/`scale` → QuickJS) — availability-gated.
+    /// 4. Sticky per-origin record (including a recorded runtime fallback).
+    /// 5. WASM-heavy origin list → V8.
+    /// 6. Node-API origin list → Node.
+    /// 6b. Bun-API origin list → Bun.
+    /// 6c. Code detectors → V8 / Node (opt-in, `*_with_code` only).
+    /// 7. KYVELIX-W295A: the build default — JSC when `backend-jsc` is
+    ///    compiled in and its linked library works, QuickJS otherwise
+    ///    ([`Self::default_backend`]).
+    ///
+    /// Steps 3-6c are *automatic* overrides and go through
+    /// [`Self::hint_backend`]: they only win when the target backend is
+    /// compiled in AND initialized. A hint whose backend is absent is skipped
+    /// (warned once per kind) and the decision falls through — ending on the
+    /// build default rather than naming an engine the process cannot run.
+    fn decide_for(
+        &self,
+        origin: &str,
+        url: &str,
+        code: Option<&str>,
+        record: bool,
+    ) -> SelectionDecision {
+        let mk = |backend, reason| SelectionDecision {
+            backend,
+            reason,
+            origin: origin.to_string(),
+            timestamp: Instant::now(),
+            // KYVELIX-W127A: every decision carries its fallback target
+            // (policy- and availability-gated), so a host that hits a hard
+            // failure can ask the decision itself instead of re-deriving it.
+            fallback_backend: self.fallback_target_for(backend),
+        };
+        // 1. Check forced backend
+        if let Some(forced) = self.config.force_backend {
+            let decision = mk(forced, SelectionReason::Forced);
+            if record {
+                self.record_decision(origin, &decision);
+            }
+            return decision;
+        }
+
+        // 2. KYVELIX-W72A: check the backend map (`--backend-map` origin
+        //    patterns) — config wins over stickiness. A rule naming a
+        //    backend that is not compiled in falls through to the default
+        //    (warn once per kind).
+        if let Some(mapped) = self.config.backend_map.resolve(url) {
+            if self.available(mapped) {
+                let decision = mk(mapped, SelectionReason::BackendMap);
+                if record {
+                    self.record_decision(origin, &decision);
+                }
+                return decision;
+            }
+            let mut warned = self.warned_unavailable.lock().unwrap();
+            if warned.insert(mapped) {
+                warn!(
+                    "backend map selects '{}' for {} but that backend is not compiled in; using the default",
+                    mapped.as_str(),
+                    url
+                );
+            }
+        }
+
+        // 3. KYVELIX-W281A: workload profile preset (`speed` → JSC,
+        //    `memory`/`scale` → QuickJS). Explicit process-wide config
+        //    (force_backend, --backend-map) still wins; the preset outranks
+        //    stickiness and the automatic hints, so a `memory` profile pins
+        //    QuickJS even for a WASM-heavy origin. Availability-gated like
+        //    every other automatic override: `speed` on a build without
+        //    `backend-jsc` warns once and falls through.
+        if let Some(profile) = self.config.workload_profile {
+            if let Some(backend) = self.hint_backend(profile.preferred_backend()) {
+                let decision = mk(backend, SelectionReason::WorkloadProfile);
+                if record {
+                    self.record_decision(origin, &decision);
+                }
+                return decision;
+            }
+        }
+
+        // 4. Check sticky per-origin selection
+        {
+            let mut origins = self.origins.lock().unwrap();
+            if let Some(record_) = origins.get_mut(origin) {
+                record_.last_used = Instant::now();
+                // KYVELIX-W127A: an origin that already fell back stays on
+                // the fallback backend. Without this the flip recorded by
+                // `record_failure*` was re-derived away by the very next
+                // `for_url` (the fall-through below re-runs the config
+                // rules, which land on the QuickJS default), so a fallback
+                // would never survive a navigation.
+                if record_.reason == SelectionReason::Fallback {
+                    return mk(record_.backend, SelectionReason::Fallback);
+                }
+                // If we've had failures, consider fallback
+                if record_.failure_count > 0 && self.config.effective_fallback_policy().is_enabled()
+                {
+                    // Fall through to fallback logic
+                } else {
+                    return mk(record_.backend, SelectionReason::Sticky);
+                }
+            }
+        }
+
+        // 5. Check configured WASM-heavy origins
+        if self
+            .config
+            .wasm_heavy_origins
+            .iter()
+            .any(|o| origin.contains(o))
+        {
+            if let Some(v8) = self.hint_backend(BackendKind::V8) {
+                let decision = mk(v8, SelectionReason::WasmHeavyOrigin);
+                if record {
+                    self.record_decision(origin, &decision);
+                }
+                return decision;
+            }
+        }
+
+        // 6. Check configured Node API origins
+        if self
+            .config
+            .node_api_origins
+            .iter()
+            .any(|o| origin.contains(o))
+        {
+            if let Some(node) = self.hint_backend(BackendKind::Node) {
+                let decision = mk(node, SelectionReason::NodeApiOrigin);
+                if record {
+                    self.record_decision(origin, &decision);
+                }
+                return decision;
+            }
+        }
+
+        // 6b. Check configured Bun API origins.
+        if self
+            .config
+            .bun_api_origins
+            .iter()
+            .any(|o| origin.contains(o))
+        {
+            if let Some(bun) = self.hint_backend(BackendKind::Bun) {
+                let decision = mk(bun, SelectionReason::BunApiOrigin);
+                if record {
+                    self.record_decision(origin, &decision);
+                }
+                return decision;
+            }
+        }
+
+        // 6c. KYVELIX-W251A: code-level detection (opt-in via `detect_wasm` /
+        //     `detect_node_api`). Consulted after the configured origin lists:
+        //     explicit per-origin config outranks a heuristic reading of the
+        //     script text. Same availability gate as the hint lists.
+        if let Some(code) = code {
+            if self.config.detect_wasm && self.detect_wasm_in_code(code) {
+                if let Some(v8) = self.hint_backend(BackendKind::V8) {
+                    let decision = mk(v8, SelectionReason::WasmDetected);
+                    if record {
+                        self.record_decision(origin, &decision);
+                    }
+                    return decision;
+                }
+            }
+            if self.config.detect_node_api && self.detect_node_api_in_code(code) {
+                if let Some(node) = self.hint_backend(BackendKind::Node) {
+                    let decision = mk(node, SelectionReason::NodeApiDetected);
+                    if record {
+                        self.record_decision(origin, &decision);
+                    }
+                    return decision;
+                }
+            }
+        }
+
+        // 7. KYVELIX-W295A (user directive 2026-12-11): default to the build
+        //    default — JavaScriptCore when `backend-jsc` is compiled in and
+        //    the linked system library works, QuickJS (the always-built
+        //    fallback) otherwise. Availability-gated so a broken JSC link
+        //    silently degrades to QuickJS instead of naming an engine the
+        //    process cannot run.
+        //
+        //    KYVELIX-W408A (user directive): in extraction/scraping mode
+        //    the plain default is QuickJS eager bytecode instead (JSC
+        //    stays opt-in via force_backend / backend-map / workload
+        //    profile / KYVELIX_EXTRACTION_JSC=1; all of those are checked
+        //    before this step). Explicit user config still outranks it.
+        let (backend, reason) = if extraction_mode_enabled() && !extraction_jsc_opt_in() {
+            (BackendKind::QuickJS, SelectionReason::ExtractionMode)
+        } else {
+            (self.default_backend(), SelectionReason::Default)
+        };
+        let decision = mk(backend, reason);
+        if record {
+            self.record_decision(origin, &decision);
+        }
+        decision
+    }
+
+    /// KYVELIX-W251A: availability gate for the *automatic* overrides — the
+    /// origin hint lists (WASM/Node/Bun) and the code detectors.
+    ///
+    /// Returns `Some(backend)` when it is compiled in AND initialized in this
+    /// process; otherwise the hint is skipped, warned about once per kind
+    /// (sharing the backend map's warn-once set), and the caller falls
+    /// through to the next rule — ending on the build default
+    /// ([`Self::default_backend`]).
+    ///
+    /// `force_backend` deliberately does NOT go through here: it is explicit
+    /// user intent, so its decision is recorded as-is and `engine_for` hands
+    /// out a safe engine (with a warning) instead.
+    fn hint_backend(&self, backend: BackendKind) -> Option<BackendKind> {
+        if self.available(backend) {
+            return Some(backend);
+        }
+        let mut warned = self.warned_unavailable.lock().unwrap();
+        if warned.insert(backend) {
+            warn!(
+                "backend hint selects '{}' but that backend is not compiled in; using the default",
+                backend.as_str()
+            );
+        }
+        None
+    }
+
+    /// Evict oldest-used origin records down to [`MAX_ORIGIN_RECORDS`].
+    fn trim_origins_locked(origins: &mut HashMap<String, OriginRecord>) {
+        while origins.len() > MAX_ORIGIN_RECORDS {
+            let Some(oldest) = origins
+                .iter()
+                .min_by_key(|(_, r)| r.last_used)
+                .map(|(k, _)| k.clone())
+            else {
+                break;
+            };
+            origins.remove(&oldest);
+        }
+    }
+
+    /// Record a selection decision for stickiness.
+    fn record_decision(&self, origin: &str, decision: &SelectionDecision) {
+        let mut origins = self.origins.lock().unwrap();
+        let now = Instant::now();
+        origins.insert(
+            origin.to_string(),
+            OriginRecord {
+                backend: decision.backend,
+                reason: decision.reason.clone(),
+                selected_at: decision.timestamp,
+                failure_count: 0,
+                last_failure: None,
+                last_used: now,
+            },
+        );
+        Self::trim_origins_locked(&mut origins);
+        debug!(
+            "Backend selected for origin '{}': {} (reason: {:?})",
+            origin,
+            decision.backend.as_str(),
+            decision.reason
+        );
+    }
+
+    /// Get the engine instance for a backend kind.
+    ///
+    /// KYVELIX-W251A: never panics. The decision layer (`decide_for` /
+    /// `hint_backend`) already gates every automatic override on
+    /// availability, so the only way to reach an unavailable backend here is
+    /// an explicit `force_backend` (or a direct call) — and even then the
+    /// caller gets a working QuickJS engine plus a log line instead of a
+    /// panic on the request path. `BackendSelector::new` warns once at boot
+    /// when a forced backend is not compiled in.
+    fn engine_for(&self, backend: BackendKind) -> Arc<dyn JsEngine> {
+        match backend {
+            BackendKind::QuickJS => self.quickjs_engine.clone(),
+            BackendKind::V8 => {
+                #[cfg(feature = "backend-v8")]
+                {
+                    // KYVELIX-W255A: hand out the V8 engine only when the
+                    // native platform is initialized; the skeleton (feature
+                    // on, native V8 absent) falls back to QuickJS instead
+                    // of returning an engine that cannot create runtimes.
+                    match self.v8_engine.clone() {
+                        Some(e) if e.is_initialized() => e,
+                        _ => {
+                            debug!(
+                                "V8 backend unavailable (not initialized); falling back to QuickJS"
+                            );
+                            self.quickjs_engine.clone()
+                        }
+                    }
+                }
+                #[cfg(not(feature = "backend-v8"))]
+                {
+                    debug!("V8 backend selected but not compiled; falling back to QuickJS");
+                    self.quickjs_engine.clone()
+                }
+            }
+            BackendKind::Node => {
+                #[cfg(feature = "backend-node")]
+                {
+                    match self.node_engine.clone() {
+                        Some(e) => e,
+                        None => {
+                            debug!("Node backend unavailable (not initialized); falling back to QuickJS");
+                            self.quickjs_engine.clone()
+                        }
+                    }
+                }
+                #[cfg(not(feature = "backend-node"))]
+                {
+                    debug!("Node backend selected but not compiled; falling back to QuickJS");
+                    self.quickjs_engine.clone()
+                }
+            }
+            BackendKind::Bun => {
+                #[cfg(feature = "backend-bun")]
+                {
+                    match self.bun_engine.clone() {
+                        Some(e) => e,
+                        None => {
+                            warn!("Bun backend failed to initialize; falling back to QuickJS");
+                            self.quickjs_engine.clone()
+                        }
+                    }
+                }
+                #[cfg(not(feature = "backend-bun"))]
+                {
+                    warn!("Bun backend selected but not compiled; falling back to QuickJS");
+                    self.quickjs_engine.clone()
+                }
+            }
+            // KYVELIX-W88B: route to the AOT engine when compiled in; the
+            // selector never hands out a backend that is not available (the
+            // decide_for / available gates run first), so the fallback here
+            // is the belt-and-braces path for a direct engine_for call.
+            BackendKind::Aot => {
+                #[cfg(feature = "backend-aot")]
+                {
+                    match self.aot_engine.clone() {
+                        Some(e) => e,
+                        None => {
+                            warn!("AOT backend unavailable; falling back to QuickJS");
+                            self.quickjs_engine.clone()
+                        }
+                    }
+                }
+                #[cfg(not(feature = "backend-aot"))]
+                {
+                    warn!("AOT backend selected but not compiled; falling back to QuickJS");
+                    self.quickjs_engine.clone()
+                }
+            }
+            // KYVELIX-W279A-FU: route to the real JSC engine when compiled
+            // in and the linked library works; otherwise QuickJS.
+            BackendKind::Jsc => {
+                #[cfg(feature = "backend-jsc")]
+                {
+                    match self.jsc_engine.clone() {
+                        Some(e) if e.is_initialized() => e,
+                        _ => {
+                            debug!(
+                                "JSC backend unavailable (linked library failed its smoke evaluation); falling back to QuickJS"
+                            );
+                            self.quickjs_engine.clone()
+                        }
+                    }
+                }
+                #[cfg(not(feature = "backend-jsc"))]
+                {
+                    debug!("JSC backend selected but not compiled; falling back to QuickJS");
+                    self.quickjs_engine.clone()
+                }
+            }
+        }
+    }
+
+    /// KYVELIX-W127A: the fallback target for a context running on
+    /// `primary`, per the effective [`FallbackPolicy`] and what is compiled
+    /// in this process.
+    ///
+    /// `None` when fallback is off, when the policy names a backend that is
+    /// not compiled in (or failed to initialize), or when `primary` already
+    /// IS the fallback backend (nothing to fall back to).
+    fn fallback_target_for(&self, primary: BackendKind) -> Option<BackendKind> {
+        let target = self.config.effective_fallback_policy().target_backend()?;
+        if primary == BackendKind::QuickJS && self.available(target) {
+            Some(target)
+        } else {
+            None
+        }
+    }
+
+    /// KYVELIX-W127A: the fallback decision for `url` after a hard failure
+    /// of `kind` — the seam-level "what do I re-run on, and why" answer.
+    ///
+    /// A pure query (no stickiness recording). Returns `None` when the
+    /// policy maps nothing: fallback off, no fallback backend compiled in,
+    /// or the URL's decision already runs on the fallback backend.
+    pub fn fallback_decision(&self, url: &str, kind: ErrorKind) -> Option<SelectionDecision> {
+        let decision = self.for_url_decision(url);
+        let backend = decision.fallback(kind)?;
+        Some(SelectionDecision {
+            backend,
+            reason: SelectionReason::Fallback,
+            origin: decision.origin,
+            timestamp: Instant::now(),
+            // The fallback decision is itself terminal: it names the
+            // secondary engine, so there is no further fallback from it.
+            fallback_backend: None,
+        })
+    }
+
+    /// Record a failure for an origin, triggering potential fallback.
+    ///
+    /// Returns the fallback backend if fallback is enabled and conditions are met.
+    ///
+    /// Legacy free-form entry point: an unclassified message is treated as
+    /// [`ErrorKind::Internal`], so "any failure may fall back" behaves
+    /// exactly as before. Prefer [`Self::record_failure_kind`] with a
+    /// classified [`ErrorKind`].
+    pub fn record_failure(
+        &self,
+        origin: &str,
+        error: &str,
+    ) -> Option<(BackendKind, Arc<dyn JsEngine>)> {
+        let kind = ErrorKind::from_message(error).unwrap_or(ErrorKind::Internal);
+        self.record_failure_inner(origin, kind, error)
+    }
+
+    /// KYVELIX-W127A: record a *classified* hard failure for an origin.
+    ///
+    /// Same bookkeeping as [`Self::record_failure`] (failure count, sticky
+    /// record, log), but gated on the structured [`FallbackPolicy`] rather
+    /// than the legacy boolean, and it names the failure kind in the log.
+    /// Returns the fallback backend + engine when the policy maps this
+    /// failure onto a compiled-in backend.
+    pub fn record_failure_kind(
+        &self,
+        origin: &str,
+        kind: ErrorKind,
+    ) -> Option<(BackendKind, Arc<dyn JsEngine>)> {
+        self.record_failure_inner(origin, kind, kind.as_str())
+    }
+
+    /// Shared failure bookkeeping: always records the failure (count,
+    /// timestamp, log — unchanged legacy behaviour), then applies the
+    /// effective fallback policy.
+    fn record_failure_inner(
+        &self,
+        origin: &str,
+        kind: ErrorKind,
+        detail: &str,
+    ) -> Option<(BackendKind, Arc<dyn JsEngine>)> {
+        let mut origins = self.origins.lock().unwrap();
+        // KYVELIX-W295A: a failure on an origin with no prior decision
+        // seeds the record with the build default (JSC on a JSC build), so
+        // the sticky record agrees with what a fresh `for_url` would pick.
+        let record = origins.entry(origin.to_string()).or_insert(OriginRecord {
+            backend: self.default_backend(),
+            reason: SelectionReason::Default,
+            selected_at: Instant::now(),
+            failure_count: 0,
+            last_failure: None,
+            last_used: Instant::now(),
+        });
+
+        let now = Instant::now();
+        record.failure_count += 1;
+        record.last_failure = Some(now);
+        record.last_used = now;
+
+        warn!(
+            "Backend failure for origin '{}' (count: {}, kind: {}): {}",
+            origin,
+            record.failure_count,
+            kind.as_str(),
+            detail
+        );
+
+        // Check if we should fallback (policy-gated, availability-gated).
+        let backend = record.backend;
+        let failure_count = record.failure_count;
+        let target_opt = self.fallback_target_for(backend);
+        Self::trim_origins_locked(&mut origins);
+        let target = target_opt?;
+        if failure_count >= 1 {
+            if let Some(record) = origins.get_mut(origin) {
+                record.backend = target;
+                record.reason = SelectionReason::Fallback;
+            }
+            info!(
+                "Triggering fallback from {} to {} for origin '{}' (kind: {})",
+                backend.as_str(),
+                target.as_str(),
+                origin,
+                kind.as_str()
+            );
+            return Some((target, self.engine_for(target)));
+        }
+
+        None
+    }
+
+    /// Check if a code snippet contains WASM usage indicators.
+    pub fn detect_wasm_in_code(&self, code: &str) -> bool {
+        if !self.config.detect_wasm {
+            return false;
+        }
+        // Simple heuristics for WASM detection
+        code.contains("WebAssembly")
+            || code.contains("wasm")
+            || code.contains(".wasm")
+            || code.contains("instantiateStreaming")
+            || code.contains("compileStreaming")
+    }
+
+    /// Check if a code snippet contains Node API usage indicators.
+    pub fn detect_node_api_in_code(&self, code: &str) -> bool {
+        if !self.config.detect_node_api {
+            return false;
+        }
+        // Simple heuristics for Node API detection
+        code.contains("require(")
+            || code.contains("node:")
+            || code.contains("module.exports")
+            || code.contains("process.")
+            || code.contains("__dirname")
+            || code.contains("__filename")
+    }
+
+    /// Get the current selection for an origin (for debugging).
+    pub fn get_origin_selection(&self, origin: &str) -> Option<SelectionDecision> {
+        let origins = self.origins.lock().unwrap();
+        origins.get(origin).map(|r| SelectionDecision {
+            backend: r.backend,
+            reason: r.reason.clone(),
+            origin: origin.to_string(),
+            timestamp: r.selected_at,
+            fallback_backend: self.fallback_target_for(r.backend),
+        })
+    }
+
+    /// Clear the stickiness map (for testing or session reset).
+    pub fn clear_stickiness(&self) {
+        self.origins.lock().unwrap().clear();
+    }
+
+    /// Get all recorded origin selections (for debugging/logging).
+    pub fn all_selections(&self) -> Vec<SelectionDecision> {
+        let origins = self.origins.lock().unwrap();
+        origins
+            .iter()
+            .map(|(origin, record)| SelectionDecision {
+                backend: record.backend,
+                reason: record.reason.clone(),
+                origin: origin.clone(),
+                timestamp: record.selected_at,
+                fallback_backend: self.fallback_target_for(record.backend),
+            })
+            .collect()
+    }
+}
+
+/// Builder for SelectorConfig.
+pub struct SelectorConfigBuilder {
+    config: SelectorConfig,
+}
+
+impl SelectorConfigBuilder {
+    pub fn new() -> Self {
+        Self {
+            config: SelectorConfig::default(),
+        }
+    }
+
+    pub fn force_backend(mut self, backend: impl Into<Option<BackendKind>>) -> Self {
+        self.config.force_backend = backend.into();
+        self
+    }
+
+    pub fn enable_fallback(mut self, enable: bool) -> Self {
+        self.config.enable_fallback = enable;
+        self
+    }
+
+    /// KYVELIX-W127A: set the structured runtime-fallback policy.
+    ///
+    /// Authoritative for the boolean too: [`FallbackPolicy::QuickJsToV8`]
+    /// also sets the legacy `enable_fallback` flag (so every existing gate
+    /// sees the same "fallback on" state), and [`FallbackPolicy::Off`]
+    /// clears it.
+    pub fn fallback_policy(mut self, policy: FallbackPolicy) -> Self {
+        self.config.fallback_policy = policy;
+        self.config.enable_fallback = policy.is_enabled();
+        self
+    }
+
+    pub fn wasm_heavy_origins(mut self, origins: Vec<String>) -> Self {
+        self.config.wasm_heavy_origins = origins;
+        self
+    }
+
+    pub fn node_api_origins(mut self, origins: Vec<String>) -> Self {
+        self.config.node_api_origins = origins;
+        self
+    }
+
+    pub fn bun_api_origins(mut self, origins: Vec<String>) -> Self {
+        self.config.bun_api_origins = origins;
+        self
+    }
+
+    /// KYVELIX-W72A: set the per-URL origin-pattern → backend map.
+    pub fn backend_map(mut self, map: BackendMap) -> Self {
+        self.config.backend_map = map;
+        self
+    }
+
+    pub fn detect_node_api(mut self, detect: bool) -> Self {
+        self.config.detect_node_api = detect;
+        self
+    }
+
+    pub fn detect_wasm(mut self, detect: bool) -> Self {
+        self.config.detect_wasm = detect;
+        self
+    }
+
+    /// KYVELIX-W281A: set the workload profile preset (see
+    /// [`WorkloadProfile`]) — the documented `speed` vs `memory` engine
+    /// choice. `Speed` routes to JSC (the speed backend) when
+    /// `backend-jsc` is compiled in and the linked library works;
+    /// `Memory` pins QuickJS (the default and the memory/scale backend).
+    ///
+    /// A preset is routing-only: it never changes the process-wide
+    /// default, and `force_backend` / `--backend-map` still outrank it.
+    pub fn workload_profile(mut self, profile: WorkloadProfile) -> Self {
+        self.config.workload_profile = Some(profile);
+        self
+    }
+
+    pub fn build(self) -> SelectorConfig {
+        self.config
+    }
+}
+
+impl Default for SelectorConfigBuilder {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_default_selection() {
+        let config = SelectorConfig::default();
+        let selector = BackendSelector::new(config).unwrap();
+
+        let (backend, _engine) = selector.select("https://example.com", "https://example.com/page");
+        // KYVELIX-W295A: the plain default is the build default (JSC on a
+        // `backend-jsc` build, QuickJS otherwise).
+        assert_eq!(backend, selector.default_backend());
+    }
+
+    #[test]
+    fn test_force_backend_v8() {
+        let config = SelectorConfigBuilder::new()
+            .force_backend(BackendKind::V8)
+            .build();
+        let selector = BackendSelector::new(config).unwrap();
+
+        let (backend, _engine) = selector.select("https://example.com", "https://example.com/page");
+        assert_eq!(backend, BackendKind::V8);
+    }
+
+    #[test]
+    fn test_force_backend_node() {
+        let config = SelectorConfigBuilder::new()
+            .force_backend(BackendKind::Node)
+            .build();
+        let selector = BackendSelector::new(config).unwrap();
+
+        let (backend, _engine) = selector.select("https://example.com", "https://example.com/page");
+        assert_eq!(backend, BackendKind::Node);
+    }
+
+    #[test]
+    fn test_wasm_heavy_origin() {
+        let config = SelectorConfigBuilder::new()
+            .wasm_heavy_origins(vec!["wasm-site.com".to_string()])
+            .build();
+        let selector = BackendSelector::new(config).unwrap();
+
+        let (backend, engine) =
+            selector.select("https://wasm-site.com", "https://wasm-site.com/app");
+        if selector.available(BackendKind::V8) {
+            assert_eq!(backend, BackendKind::V8);
+            assert_eq!(engine.name(), "v8");
+        } else {
+            // KYVELIX-W251A: the hint is availability-gated — without
+            // `backend-v8` the origin stays on the build default (and keeps
+            // the default engine, so no world churn downstream).
+            assert_eq!(backend, selector.default_backend());
+            assert_eq!(engine.name(), selector.default_backend().as_str());
+        }
+    }
+
+    #[test]
+    fn test_node_api_origin() {
+        let config = SelectorConfigBuilder::new()
+            .node_api_origins(vec!["node-app.com".to_string()])
+            .build();
+        let selector = BackendSelector::new(config).unwrap();
+
+        let (backend, engine) = selector.select("https://node-app.com", "https://node-app.com/app");
+        if selector.available(BackendKind::Node) {
+            assert_eq!(backend, BackendKind::Node);
+            assert_eq!(engine.name(), "node");
+        } else {
+            // KYVELIX-W251A: same availability gate as the WASM hint.
+            assert_eq!(backend, selector.default_backend());
+            assert_eq!(engine.name(), selector.default_backend().as_str());
+        }
+    }
+
+    #[test]
+    fn test_stickiness() {
+        let config = SelectorConfigBuilder::new()
+            .wasm_heavy_origins(vec!["wasm-site.com".to_string()])
+            .build();
+        let selector = BackendSelector::new(config).unwrap();
+        // The hint only wins when its backend is compiled in (W251A).
+        let expected = if selector.available(BackendKind::V8) {
+            BackendKind::V8
+        } else {
+            selector.default_backend()
+        };
+
+        // First selection for wasm-site.com
+        let (backend1, _) = selector.select("https://wasm-site.com", "https://wasm-site.com/app");
+        assert_eq!(backend1, expected);
+
+        // Second selection for same origin should be sticky
+        let (backend2, _) = selector.select("https://wasm-site.com", "https://wasm-site.com/other");
+        assert_eq!(backend2, expected);
+
+        // Different origin should use the build default
+        let (backend3, _) = selector.select("https://other.com", "https://other.com/page");
+        assert_eq!(backend3, selector.default_backend());
+    }
+
+    #[test]
+    fn test_fallback_recording() {
+        let config = SelectorConfigBuilder::new().enable_fallback(true).build();
+        let selector = BackendSelector::new(config).unwrap();
+
+        // Initial selection is the build default
+        let (backend1, _) = selector.select("https://example.com", "https://example.com/page");
+        assert_eq!(backend1, selector.default_backend());
+
+        // Record a failure
+        let _fallback = selector.record_failure("https://example.com", "WASM not supported");
+        // Note: fallback will be None if V8 backend not compiled
+        // This test documents the expected behavior
+
+        // Next selection should be sticky to fallback if it happened
+        let (_backend2, _) = selector.select("https://example.com", "https://example.com/page2");
+        // If V8 is available, backend2 should be V8; otherwise QuickJS
+    }
+
+    #[test]
+    fn test_detect_wasm_in_code() {
+        let config = SelectorConfigBuilder::new().detect_wasm(true).build();
+        let selector = BackendSelector::new(config).unwrap();
+
+        assert!(selector.detect_wasm_in_code("const m = new WebAssembly.Module(bytes);"));
+        assert!(selector.detect_wasm_in_code("fetch('app.wasm')"));
+        assert!(selector.detect_wasm_in_code("WebAssembly.instantiateStreaming(response)"));
+        assert!(!selector.detect_wasm_in_code("const x = 1 + 1;"));
+    }
+
+    #[test]
+    fn test_detect_node_api_in_code() {
+        let config = SelectorConfigBuilder::new().detect_node_api(true).build();
+        let selector = BackendSelector::new(config).unwrap();
+
+        assert!(selector.detect_node_api_in_code("const fs = require('fs');"));
+        assert!(selector.detect_node_api_in_code("import fs from 'node:fs';"));
+        assert!(selector.detect_node_api_in_code("module.exports = {};"));
+        assert!(selector.detect_node_api_in_code("process.env.NODE_ENV"));
+        assert!(!selector.detect_node_api_in_code("const x = 1 + 1;"));
+    }
+
+    #[test]
+    fn test_clear_stickiness() {
+        let config = SelectorConfigBuilder::new()
+            .wasm_heavy_origins(vec!["wasm-site.com".to_string()])
+            .build();
+        let selector = BackendSelector::new(config).unwrap();
+        let expected = if selector.available(BackendKind::V8) {
+            BackendKind::V8
+        } else {
+            selector.default_backend()
+        };
+
+        let (backend1, _) = selector.select("https://wasm-site.com", "https://wasm-site.com/app");
+        assert_eq!(backend1, expected);
+
+        selector.clear_stickiness();
+
+        // The sticky record is gone: the origin re-derives from config.
+        assert!(selector
+            .get_origin_selection("https://wasm-site.com")
+            .is_none());
+        let (backend2, _) = selector.select("https://wasm-site.com", "https://wasm-site.com/app");
+        assert_eq!(backend2, expected);
+
+        // A selector without the hint config uses the build default.
+        let config2 = SelectorConfig::default();
+        let selector2 = BackendSelector::new(config2).unwrap();
+        let (backend3, _) = selector2.select("https://wasm-site.com", "https://wasm-site.com/app");
+        assert_eq!(backend3, selector2.default_backend());
+    }
+
+    // ---- KYVELIX-W72A: backend map + for_url ----
+
+    fn map(rules: &[(&str, &str)]) -> BackendMap {
+        BackendMap {
+            rules: rules
+                .iter()
+                .map(|(p, b)| BackendMapRule {
+                    pattern: p.to_string(),
+                    backend: BackendKind::from_str(b).unwrap(),
+                })
+                .collect(),
+        }
+    }
+
+    #[test]
+    fn test_backend_map_json_object_and_array_forms() {
+        let obj =
+            r#"{"default": "quickjs", "rules": [{"pattern": "*.bun.test", "backend": "bun"}]}"#;
+        let m = BackendMap::from_json_str(obj).unwrap();
+        assert_eq!(m.rules.len(), 1);
+        assert_eq!(m.rules[0].pattern, "*.bun.test");
+        assert_eq!(m.rules[0].backend, BackendKind::Bun);
+
+        let arr = r#"[{"pattern": "wasm.example.com", "backend": "v8"}]"#;
+        let m2 = BackendMap::from_json_str(arr).unwrap();
+        assert_eq!(m2.rules.len(), 1);
+        assert_eq!(m2.rules[0].backend, BackendKind::V8);
+    }
+
+    #[test]
+    fn test_backend_map_json_rejects_non_quickjs_default_and_garbage() {
+        assert!(BackendMap::from_json_str(r#"{"default": "bun", "rules": []}"#).is_err());
+        assert!(BackendMap::from_json_str(r#"{"default": "nope"}"#).is_err());
+        assert!(BackendMap::from_json_str("not json").is_err());
+        assert!(
+            BackendMap::from_json_str(r#"{"rules": [{"pattern": "", "backend": "bun"}]}"#).is_err()
+        );
+    }
+
+    #[test]
+    fn test_backend_map_resolve_patterns() {
+        let m = map(&[
+            ("*", "node"),
+            ("*.bun.test", "bun"),
+            ("app.bun.test", "v8"),
+            ("bun.test:8443", "node"),
+            ("https://exact.example.com", "v8"),
+            ("https://*.wild.example.com", "bun"),
+            ("other.com:8080", "node"),
+        ]);
+        // wildcard host+subdomain
+        assert_eq!(m.resolve("https://bun.test/"), Some(BackendKind::Bun));
+        assert_eq!(
+            m.resolve("https://x.bun.test/path?q=1"),
+            Some(BackendKind::Bun)
+        );
+        // exact host beats *.host
+        assert_eq!(m.resolve("https://app.bun.test/"), Some(BackendKind::V8));
+        // host:port beats host
+        assert_eq!(m.resolve("https://bun.test:8443/"), Some(BackendKind::Node));
+        // exact origin beats everything
+        assert_eq!(
+            m.resolve("https://exact.example.com/"),
+            Some(BackendKind::V8)
+        );
+        assert_eq!(
+            m.resolve("http://exact.example.com/"),
+            Some(BackendKind::Node)
+        ); // scheme differs -> *
+           // scheme + wildcard
+        assert_eq!(
+            m.resolve("https://a.wild.example.com/"),
+            Some(BackendKind::Bun)
+        );
+        assert_eq!(
+            m.resolve("http://a.wild.example.com/"),
+            Some(BackendKind::Node)
+        );
+        // host:port
+        assert_eq!(
+            m.resolve("http://other.com:8080/x"),
+            Some(BackendKind::Node)
+        );
+        assert_eq!(
+            m.resolve("http://other.com:9090/x"),
+            Some(BackendKind::Node)
+        ); // * fallback
+           // catch-all
+        assert_eq!(
+            m.resolve("https://anything-else.org/"),
+            Some(BackendKind::Node)
+        );
+        assert_eq!(m.resolve("about:blank"), Some(BackendKind::Node)); // * matches even hostless
+                                                                       // case-insensitive host
+        assert_eq!(m.resolve("https://APP.BUN.TEST/"), Some(BackendKind::V8));
+        // default port normalization: https://x:443 == https://x
+        assert_eq!(
+            m.resolve("https://exact.example.com:443/"),
+            Some(BackendKind::V8)
+        );
+    }
+
+    #[test]
+    fn test_for_url_uses_backend_map() {
+        let config = SelectorConfigBuilder::new()
+            .backend_map(map(&[("*.bun.test", "bun"), ("wasm.example.com", "v8")]))
+            .build();
+        let selector = BackendSelector::new(config).unwrap();
+
+        // matching origin -> mapped backend (when compiled in; bun/node/v8
+        // may be absent in a default build — then the decision falls back to
+        // the build default, which the availability check below also covers)
+        let b = selector.for_url("https://app.bun.test/page");
+        if selector.available(BackendKind::Bun) {
+            assert_eq!(b, BackendKind::Bun);
+        } else {
+            assert_eq!(b, selector.default_backend());
+        }
+        // non-matching origin -> the build default
+        assert_eq!(
+            selector.for_url("https://example.com/"),
+            selector.default_backend()
+        );
+        assert_eq!(selector.for_url("about:blank"), selector.default_backend());
+        // decision carries the BackendMap reason
+        let d = selector.for_url_decision("https://app.bun.test/page");
+        if selector.available(BackendKind::Bun) {
+            assert_eq!(d.reason, SelectionReason::BackendMap);
+            assert_eq!(d.backend, BackendKind::Bun);
+        }
+    }
+
+    #[test]
+    fn test_for_url_force_overrides_map() {
+        let config = SelectorConfigBuilder::new()
+            .force_backend(BackendKind::QuickJS)
+            .backend_map(map(&[("*", "bun")]))
+            .build();
+        let selector = BackendSelector::new(config).unwrap();
+        assert_eq!(
+            selector.for_url("https://anything.test/"),
+            BackendKind::QuickJS
+        );
+        let d = selector.for_url_decision("https://anything.test/");
+        assert_eq!(d.reason, SelectionReason::Forced);
+    }
+
+    #[test]
+    fn test_for_url_map_unavailable_backend_falls_back() {
+        // bun is not compiled in a default build: a bun rule must NOT win.
+        let config = SelectorConfigBuilder::new()
+            .backend_map(map(&[("*.bun.test", "bun")]))
+            .build();
+        let selector = BackendSelector::new(config).unwrap();
+        if !selector.available(BackendKind::Bun) {
+            assert_eq!(
+                selector.for_url("https://app.bun.test/"),
+                selector.default_backend()
+            );
+        }
+    }
+
+    #[test]
+    fn test_select_for_url_records_stickiness() {
+        // Map rules are config and win over stickiness on every call, so
+        // exercise stickiness through the origin-list path.
+        let config = SelectorConfigBuilder::new()
+            .wasm_heavy_origins(vec!["wasm-site.com".to_string()])
+            .backend_map(map(&[("*.bun.test", "bun")]))
+            .build();
+        let selector = BackendSelector::new(config).unwrap();
+        let origin = origin_of_url("https://app.bun.test/a");
+        assert_eq!(origin, "https://app.bun.test");
+        let (d1, _e) = selector.select_for_url("https://app.bun.test/a");
+        if selector.available(BackendKind::Bun) {
+            assert_eq!(d1.backend, BackendKind::Bun);
+            assert_eq!(d1.reason, SelectionReason::BackendMap);
+            // same origin again: the map (config) still wins, not the record
+            let (d2, _e) = selector.select_for_url("https://app.bun.test/b");
+            assert_eq!(d2.backend, BackendKind::Bun);
+            assert_eq!(d2.reason, SelectionReason::BackendMap);
+        } else {
+            assert_eq!(d1.backend, selector.default_backend());
+        }
+        // origin-list path records and sticks
+        let (w1, _e) = selector.select_for_url("https://wasm-site.com/app");
+        let (w2, _e) = selector.select_for_url("https://wasm-site.com/other");
+        if selector.available(BackendKind::V8) {
+            assert_eq!(w1.backend, BackendKind::V8);
+            assert_eq!(w1.reason, SelectionReason::WasmHeavyOrigin);
+            assert_eq!(w2.backend, BackendKind::V8);
+        } else {
+            assert_eq!(w1.backend, selector.default_backend());
+            assert_eq!(w2.backend, selector.default_backend());
+        }
+        assert_eq!(w2.reason, SelectionReason::Sticky);
+        // for_url (pure) does not record: a fresh origin still resolves via map
+        assert_eq!(selector.for_url("https://other.bun.test/"), {
+            if selector.available(BackendKind::Bun) {
+                BackendKind::Bun
+            } else {
+                selector.default_backend()
+            }
+        });
+    }
+
+    #[test]
+    fn test_origin_of_url() {
+        assert_eq!(
+            origin_of_url("https://example.com/path?q=1"),
+            "https://example.com"
+        );
+        assert_eq!(
+            origin_of_url("https://example.com:8443/"),
+            "https://example.com:8443"
+        );
+        assert_eq!(
+            origin_of_url("http://127.0.0.1:9780/"),
+            "http://127.0.0.1:9780"
+        );
+        assert_eq!(
+            origin_of_url("https://example.com:443/"),
+            "https://example.com"
+        ); // default port dropped
+        assert_eq!(origin_of_url("about:blank"), "about:blank");
+    }
+
+    #[test]
+    fn test_backend_map_example_url() {
+        assert_eq!(BackendMap::example_url("*"), "https://example.invalid/");
+        assert_eq!(BackendMap::example_url("*.bun.test"), "https://*.bun.test/");
+        assert_eq!(
+            BackendMap::example_url("https://x.example.com"),
+            "https://x.example.com/"
+        );
+    }
+
+    #[test]
+    fn test_backend_map_load_file() {
+        let dir = std::env::temp_dir().join(format!("kyvelix-w72a-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("backend-map.json");
+        std::fs::write(
+            &path,
+            r#"{"rules":[{"pattern":"*.bun.test","backend":"bun"}]}"#,
+        )
+        .unwrap();
+        let m = BackendMap::load_file(&path).unwrap();
+        assert_eq!(m.rules.len(), 1);
+        assert!(BackendMap::load_file(dir.join("missing.json")).is_err());
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    // ---- KYVELIX-W88B: AOT backend selection ----
+
+    #[test]
+    fn test_backend_kind_aot_roundtrip() {
+        assert_eq!(BackendKind::Aot.as_str(), "aot");
+        assert_eq!(BackendKind::from_str("aot"), Some(BackendKind::Aot));
+        assert_eq!(BackendKind::from_str("AOT"), Some(BackendKind::Aot));
+        // JSON (backend map files) uses the lowercase name.
+        let rule: BackendMapRule =
+            serde_json::from_str(r#"{"pattern":"*.aot.test","backend":"aot"}"#).unwrap();
+        assert_eq!(rule.backend, BackendKind::Aot);
+    }
+
+    #[test]
+    fn test_aot_default_is_the_build_default() {
+        // The AOT engine is opt-in: no force, no map rule → the build
+        // default (KYVELIX-W295A: JSC on a `backend-jsc` build, QuickJS
+        // otherwise) — never AOT.
+        let selector = BackendSelector::new(SelectorConfig::default()).unwrap();
+        assert_eq!(
+            selector.for_url("https://example.com/"),
+            selector.default_backend()
+        );
+        assert_ne!(selector.for_url("https://example.com/"), BackendKind::Aot);
+        assert_eq!(
+            selector.available(BackendKind::Aot),
+            cfg!(feature = "backend-aot")
+        );
+    }
+
+    #[cfg(feature = "backend-aot")]
+    #[test]
+    fn test_aot_forced_routes_to_aot_engine() {
+        use crate::engine::JsEngine;
+        let config = SelectorConfigBuilder::new()
+            .force_backend(BackendKind::Aot)
+            .build();
+        let selector = BackendSelector::new(config).unwrap();
+        assert!(selector.available(BackendKind::Aot));
+        let (kind, engine) = selector.select("https://example.com", "https://example.com/");
+        assert_eq!(kind, BackendKind::Aot);
+        assert_eq!(engine.name(), "aot");
+        // A backend-map rule routes the same way (user-config selection).
+        let config = SelectorConfigBuilder::new()
+            .backend_map(map(&[("*.aot.test", "aot")]))
+            .build();
+        let selector = BackendSelector::new(config).unwrap();
+        assert_eq!(selector.for_url("https://x.aot.test/"), BackendKind::Aot);
+    }
+
+    #[cfg(not(feature = "backend-aot"))]
+    #[test]
+    fn test_aot_unavailable_without_feature() {
+        // Without the feature the selector refuses Aot and falls back to
+        // the build default (KYVELIX-W295A: JSC on a `backend-jsc` build,
+        // QuickJS otherwise) — never hands out an engine that is not
+        // compiled in.
+        let config = SelectorConfigBuilder::new()
+            .backend_map(map(&[("*.aot.test", "aot")]))
+            .build();
+        let selector = BackendSelector::new(config).unwrap();
+        assert!(!selector.available(BackendKind::Aot));
+        assert_eq!(
+            selector.for_url("https://x.aot.test/"),
+            selector.default_backend()
+        );
+    }
+
+    // ---- KYVELIX-W279A-FU: JSC backend selection ----
+
+    #[test]
+    fn test_backend_kind_jsc_roundtrip() {
+        assert_eq!(BackendKind::Jsc.as_str(), "jsc");
+        assert_eq!(BackendKind::from_str("jsc"), Some(BackendKind::Jsc));
+        assert_eq!(BackendKind::from_str("JSC"), Some(BackendKind::Jsc));
+        // JSON (backend map files) uses the lowercase name.
+        let rule: BackendMapRule =
+            serde_json::from_str(r#"{"pattern":"*.jsc.test","backend":"jsc"}"#).unwrap();
+        assert_eq!(rule.backend, BackendKind::Jsc);
+    }
+
+    #[test]
+    fn test_jsc_is_the_default_engine() {
+        // KYVELIX-W295A (user directive 2026-12-11): JavaScriptCore is the
+        // DEFAULT engine. With `backend-jsc` compiled in (and the linked
+        // system library passing its smoke evaluation) the plain default
+        // decision — no force, no map rule — lands on JSC; without the
+        // feature it stays on the always-built QuickJS fallback.
+        let selector = BackendSelector::new(SelectorConfig::default()).unwrap();
+        let expected = if cfg!(feature = "backend-jsc") {
+            BackendKind::Jsc
+        } else {
+            BackendKind::QuickJS
+        };
+        assert_eq!(selector.default_backend(), expected);
+        assert_eq!(selector.for_url("https://example.com/"), expected);
+        let d = selector.for_url_decision("https://example.com/");
+        assert_eq!(d.backend, expected);
+        assert_eq!(d.reason, SelectionReason::Default);
+        // QuickJS stays compiled in every build and is the fallback.
+        assert!(selector.available(BackendKind::QuickJS));
+        assert_eq!(
+            selector.available(BackendKind::Jsc),
+            cfg!(feature = "backend-jsc")
+        );
+    }
+
+    #[cfg(feature = "backend-jsc")]
+    #[test]
+    fn test_jsc_forced_routes_to_jsc_engine() {
+        let config = SelectorConfigBuilder::new()
+            .force_backend(BackendKind::Jsc)
+            .build();
+        let selector = BackendSelector::new(config).unwrap();
+        assert!(selector.available(BackendKind::Jsc));
+        let (kind, engine) = selector.select("https://example.com", "https://example.com/");
+        assert_eq!(kind, BackendKind::Jsc);
+        assert_eq!(engine.name(), "jsc");
+        // A backend-map rule routes the same way (user-config selection).
+        let config = SelectorConfigBuilder::new()
+            .backend_map(map(&[("*.jsc.test", "jsc")]))
+            .build();
+        let selector = BackendSelector::new(config).unwrap();
+        assert_eq!(selector.for_url("https://x.jsc.test/"), BackendKind::Jsc);
+    }
+
+    #[cfg(not(feature = "backend-jsc"))]
+    #[test]
+    fn test_jsc_unavailable_without_feature() {
+        // Without the feature the selector refuses Jsc and falls back to
+        // QuickJS — never hands out an engine that is not compiled in.
+        let config = SelectorConfigBuilder::new()
+            .backend_map(map(&[("*.jsc.test", "jsc")]))
+            .build();
+        let selector = BackendSelector::new(config).unwrap();
+        assert!(!selector.available(BackendKind::Jsc));
+        assert_eq!(
+            selector.for_url("https://x.jsc.test/"),
+            selector.default_backend()
+        );
+    }
+
+    // ---- KYVELIX-W127A: runtime fallback policy ----
+
+    fn exception(name: &str, message: &str) -> JsError {
+        JsError::Exception {
+            name: name.to_string(),
+            message: message.to_string(),
+            stack: Vec::new(),
+            raw_stack: String::new(),
+        }
+    }
+
+    #[test]
+    fn w127a_error_kind_labels_and_defaults() {
+        assert_eq!(ErrorKind::Deadline.as_str(), "deadline");
+        assert_eq!(ErrorKind::StackOverflow.as_str(), "stack-overflow");
+        assert_eq!(ErrorKind::Oom.as_str(), "oom");
+        assert_eq!(ErrorKind::Internal.as_str(), "internal");
+        // Off is the default: QuickJS-only behaviour is unchanged.
+        assert_eq!(FallbackPolicy::default(), FallbackPolicy::Off);
+        assert!(!FallbackPolicy::default().is_enabled());
+        assert_eq!(FallbackPolicy::default().as_str(), "off");
+        assert_eq!(FallbackPolicy::default().target_backend(), None);
+        assert!(FallbackPolicy::QuickJsToV8.is_enabled());
+        assert_eq!(FallbackPolicy::QuickJsToV8.as_str(), "quickjs-failure->v8");
+        assert_eq!(
+            FallbackPolicy::QuickJsToV8.target_backend(),
+            Some(BackendKind::V8)
+        );
+    }
+
+    #[test]
+    fn w127a_error_kind_from_js_error_classifies_hard_failures_only() {
+        // Deadline / interrupt budget.
+        assert_eq!(
+            ErrorKind::from_js_error(&JsError::Timeout),
+            Some(ErrorKind::Deadline)
+        );
+        assert_eq!(
+            ErrorKind::from_js_error(&JsError::Interrupted),
+            Some(ErrorKind::Deadline)
+        );
+        // QuickJS raises the deadline as an InternalError exception.
+        assert_eq!(
+            ErrorKind::from_js_error(&exception("InternalError", "interrupted")),
+            Some(ErrorKind::Deadline)
+        );
+        // Non-catchable stack overflow.
+        assert_eq!(
+            ErrorKind::from_js_error(&exception("RangeError", "Maximum call stack size exceeded")),
+            Some(ErrorKind::StackOverflow)
+        );
+        assert_eq!(
+            ErrorKind::from_js_error(&exception("InternalError", "stack overflow")),
+            Some(ErrorKind::StackOverflow)
+        );
+        // Heap cap.
+        assert_eq!(
+            ErrorKind::from_js_error(&exception("InternalError", "out of memory")),
+            Some(ErrorKind::Oom)
+        );
+        // Dead isolate / FFI / thread failure.
+        assert_eq!(
+            ErrorKind::from_js_error(&JsError::Engine("Isolate thread dead".to_string())),
+            Some(ErrorKind::Internal)
+        );
+        assert_eq!(
+            ErrorKind::from_js_error(&JsError::Engine("out of memory".to_string())),
+            Some(ErrorKind::Oom)
+        );
+
+        // Ordinary page exceptions are NOT hard failures: no fallback.
+        assert_eq!(
+            ErrorKind::from_js_error(&exception("TypeError", "x is not a function")),
+            None
+        );
+        assert_eq!(ErrorKind::from_js_error(&exception("Error", "boom")), None);
+        assert_eq!(
+            ErrorKind::from_js_error(&exception("SyntaxError", "unexpected token")),
+            None
+        );
+        // A *catchable* RangeError from page code (e.g. a thrown one) is
+        // not a stack overflow.
+        assert_eq!(
+            ErrorKind::from_js_error(&exception("RangeError", "value out of range")),
+            None
+        );
+    }
+
+    #[test]
+    fn w127a_error_kind_from_message() {
+        assert_eq!(
+            ErrorKind::from_message("out of memory"),
+            Some(ErrorKind::Oom)
+        );
+        assert_eq!(ErrorKind::from_message("OOM killed"), Some(ErrorKind::Oom));
+        assert_eq!(
+            ErrorKind::from_message("eval deadline exceeded"),
+            Some(ErrorKind::Deadline)
+        );
+        assert_eq!(
+            ErrorKind::from_message("interrupted"),
+            Some(ErrorKind::Deadline)
+        );
+        assert_eq!(
+            ErrorKind::from_message("timeout"),
+            Some(ErrorKind::Deadline)
+        );
+        assert_eq!(
+            ErrorKind::from_message("Maximum call stack size exceeded"),
+            Some(ErrorKind::StackOverflow)
+        );
+        assert_eq!(
+            ErrorKind::from_message("stack overflow"),
+            Some(ErrorKind::StackOverflow)
+        );
+        // Unclassifiable text → None (the legacy entry point maps it to
+        // Internal so its "any failure may fall back" behaviour is kept).
+        assert_eq!(ErrorKind::from_message("WASM not supported"), None);
+    }
+
+    #[test]
+    fn w127a_default_policy_off_means_no_fallback_target() {
+        let selector = BackendSelector::new(SelectorConfig::default()).unwrap();
+        let decision = selector.for_url_decision("https://example.com/");
+        assert_eq!(decision.backend, selector.default_backend());
+        assert_eq!(decision.fallback_backend, None);
+        for kind in [
+            ErrorKind::Deadline,
+            ErrorKind::StackOverflow,
+            ErrorKind::Oom,
+            ErrorKind::Internal,
+        ] {
+            assert_eq!(decision.fallback(kind), None, "{kind:?} must not fall back");
+        }
+        assert!(selector
+            .fallback_decision("https://example.com/", ErrorKind::Oom)
+            .is_none());
+    }
+
+    #[test]
+    fn w127a_policy_on_names_fallback_target_when_compiled_in() {
+        let config = SelectorConfigBuilder::new()
+            .fallback_policy(FallbackPolicy::QuickJsToV8)
+            .build();
+        let selector = BackendSelector::new(config).unwrap();
+        let decision = selector.for_url_decision("https://example.com/");
+        assert_eq!(decision.backend, selector.default_backend());
+
+        // KYVELIX-W255A: the target exists exactly when the V8 backend is
+        // *available* — compiled in AND initialized. The skeleton compiles
+        // the feature but never initializes the native platform, so the
+        // fallback path is inert (`None`) until the real crate lands.
+        let expected = selector
+            .available(BackendKind::V8)
+            .then_some(BackendKind::V8);
+        assert_eq!(decision.fallback_backend, expected);
+        for kind in [
+            ErrorKind::Deadline,
+            ErrorKind::StackOverflow,
+            ErrorKind::Oom,
+            ErrorKind::Internal,
+        ] {
+            assert_eq!(decision.fallback(kind), expected, "{kind:?}");
+        }
+
+        let fb = selector.fallback_decision("https://example.com/", ErrorKind::Oom);
+        match expected {
+            Some(v8) => {
+                let fb = fb.expect("fallback decision");
+                assert_eq!(fb.backend, v8);
+                assert_eq!(fb.reason, SelectionReason::Fallback);
+                // The fallback decision is terminal.
+                assert_eq!(fb.fallback_backend, None);
+            }
+            None => assert!(fb.is_none()),
+        }
+    }
+
+    #[test]
+    fn w127a_legacy_boolean_is_the_policy_shorthand() {
+        // `enable_fallback(true)` == `fallback_policy(QuickJsToV8)`.
+        let legacy = SelectorConfigBuilder::new().enable_fallback(true).build();
+        assert_eq!(
+            legacy.effective_fallback_policy(),
+            FallbackPolicy::QuickJsToV8
+        );
+        let structured = SelectorConfigBuilder::new()
+            .fallback_policy(FallbackPolicy::QuickJsToV8)
+            .build();
+        assert!(structured.enable_fallback);
+        assert_eq!(
+            structured.effective_fallback_policy(),
+            FallbackPolicy::QuickJsToV8
+        );
+        // The builder method is authoritative in both directions: Off
+        // clears a previously-set boolean.
+        let cleared = SelectorConfigBuilder::new()
+            .enable_fallback(true)
+            .fallback_policy(FallbackPolicy::Off)
+            .build();
+        assert!(!cleared.enable_fallback);
+        assert_eq!(cleared.effective_fallback_policy(), FallbackPolicy::Off);
+        // Direct struct construction keeps the legacy boolean meaningful.
+        let both = SelectorConfig {
+            enable_fallback: true,
+            fallback_policy: FallbackPolicy::Off,
+            ..SelectorConfig::default()
+        };
+        assert_eq!(
+            both.effective_fallback_policy(),
+            FallbackPolicy::QuickJsToV8
+        );
+    }
+
+    #[test]
+    fn w127a_no_fallback_from_the_fallback_backend() {
+        // A decision that already runs on V8 has nothing to fall back to.
+        let config = SelectorConfigBuilder::new()
+            .fallback_policy(FallbackPolicy::QuickJsToV8)
+            .force_backend(BackendKind::V8)
+            .build();
+        let selector = BackendSelector::new(config).unwrap();
+        let decision = selector.for_url_decision("https://example.com/");
+        assert_eq!(decision.backend, BackendKind::V8);
+        assert_eq!(decision.fallback_backend, None);
+        assert_eq!(decision.fallback(ErrorKind::Oom), None);
+    }
+
+    #[test]
+    fn w127a_record_failure_kind_applies_the_policy() {
+        let config = SelectorConfigBuilder::new()
+            .fallback_policy(FallbackPolicy::QuickJsToV8)
+            .build();
+        let selector = BackendSelector::new(config).unwrap();
+
+        // Policy off by default → no fallback, but the failure is recorded.
+        let off = BackendSelector::new(SelectorConfig::default()).unwrap();
+        assert!(off
+            .record_failure_kind("https://example.com", ErrorKind::Oom)
+            .is_none());
+        assert_eq!(off.for_url("https://example.com/"), off.default_backend());
+
+        // Policy on → the classified failure flips the origin to V8 when
+        // the backend is compiled in.
+        match selector.record_failure_kind("https://example.com", ErrorKind::Deadline) {
+            Some((kind, _engine)) => {
+                assert_eq!(kind, BackendKind::V8);
+                assert_eq!(selector.for_url("https://example.com/"), BackendKind::V8);
+            }
+            None => assert!(!selector.available(BackendKind::V8)),
+        }
+    }
+
+    #[test]
+    fn w127a_legacy_record_failure_behaviour_preserved() {
+        // The legacy free-form entry point still falls back on any
+        // unclassified message (treated as Internal).
+        let config = SelectorConfigBuilder::new().enable_fallback(true).build();
+        let selector = BackendSelector::new(config).unwrap();
+        match selector.record_failure("https://example.com", "WASM not supported") {
+            Some((kind, _engine)) => assert_eq!(kind, BackendKind::V8),
+            None => assert!(!selector.available(BackendKind::V8)),
+        }
+    }
+
+    #[test]
+    fn w127a_sticky_record_carries_fallback_target() {
+        let config = SelectorConfigBuilder::new()
+            .fallback_policy(FallbackPolicy::QuickJsToV8)
+            .build();
+        let selector = BackendSelector::new(config).unwrap();
+        selector.select("https://example.com", "https://example.com/page");
+        let sticky = selector
+            .get_origin_selection("https://example.com")
+            .expect("sticky record");
+        assert_eq!(sticky.backend, selector.default_backend());
+        // KYVELIX-W255A: availability, not mere compilation — the skeleton
+        // never initializes the native platform.
+        assert_eq!(
+            sticky.fallback_backend,
+            selector
+                .available(BackendKind::V8)
+                .then_some(BackendKind::V8)
+        );
+        let all = selector.all_selections();
+        assert_eq!(all.len(), 1);
+        assert_eq!(all[0].fallback_backend, sticky.fallback_backend);
+    }
+
+    // ---- KYVELIX-W251A: availability-gated hints + code detectors ----
+
+    #[test]
+    fn w251a_hint_without_backend_feature_stays_on_default() {
+        // The automatic overrides only fire when their backend is compiled
+        // in: without `backend-v8` a WASM-heavy origin is the plain default
+        // (and likewise Node without `backend-node`).
+        let config = SelectorConfigBuilder::new()
+            .wasm_heavy_origins(vec!["wasm-site.com".to_string()])
+            .node_api_origins(vec!["node-app.com".to_string()])
+            .build();
+        let selector = BackendSelector::new(config).unwrap();
+        if !selector.available(BackendKind::V8) {
+            let d = selector.for_url_decision("https://wasm-site.com/app");
+            assert_eq!(d.backend, selector.default_backend());
+            assert_eq!(d.reason, SelectionReason::Default);
+        }
+        if !selector.available(BackendKind::Node) {
+            let d = selector.for_url_decision("https://node-app.com/app");
+            assert_eq!(d.backend, selector.default_backend());
+            assert_eq!(d.reason, SelectionReason::Default);
+        }
+    }
+
+    #[test]
+    fn w251a_forced_backend_is_not_gated() {
+        // force_backend is explicit user intent: the decision records it even
+        // when the backend is not compiled in, and engine_for hands out a
+        // working engine instead of panicking.
+        let config = SelectorConfigBuilder::new()
+            .force_backend(BackendKind::V8)
+            .build();
+        let selector = BackendSelector::new(config).unwrap();
+        let (kind, engine) = selector.select("https://example.com", "https://example.com/");
+        assert_eq!(kind, BackendKind::V8);
+        if selector.available(BackendKind::V8) {
+            assert_eq!(engine.name(), "v8");
+        } else {
+            assert_eq!(engine.name(), "quickjs");
+        }
+    }
+
+    #[test]
+    fn w251a_code_detection_selects_backend_when_enabled() {
+        let config = SelectorConfigBuilder::new()
+            .detect_wasm(true)
+            .detect_node_api(true)
+            .build();
+        let selector = BackendSelector::new(config).unwrap();
+
+        let wasm = selector.for_url_decision_with_code(
+            "https://example.com/",
+            "const m = new WebAssembly.Module(bytes);",
+        );
+        let node = selector
+            .for_url_decision_with_code("https://example.com/", "const fs = require('fs');");
+        if selector.available(BackendKind::V8) {
+            assert_eq!(wasm.backend, BackendKind::V8);
+            assert_eq!(wasm.reason, SelectionReason::WasmDetected);
+        } else {
+            assert_eq!(wasm.backend, selector.default_backend());
+        }
+        if selector.available(BackendKind::Node) {
+            assert_eq!(node.backend, BackendKind::Node);
+            assert_eq!(node.reason, SelectionReason::NodeApiDetected);
+        } else {
+            assert_eq!(node.backend, selector.default_backend());
+        }
+    }
+
+    #[test]
+    fn w251a_code_detection_off_by_default() {
+        // The detectors are opt-in: the default config never reads the code,
+        // and the URL-only entry points never read it either.
+        let selector = BackendSelector::new(SelectorConfig::default()).unwrap();
+        assert_eq!(
+            selector.for_url_with_code(
+                "https://example.com/",
+                "new WebAssembly.Module(b); const fs = require('fs');"
+            ),
+            selector.default_backend()
+        );
+        assert_eq!(
+            selector.for_url("https://example.com/"),
+            selector.default_backend()
+        );
+    }
+
+    #[test]
+    fn w251a_code_detection_never_overrides_force_or_map() {
+        // force_backend (step 1) and the backend map (step 2) are config and
+        // outrank the code heuristic.
+        let config = SelectorConfigBuilder::new()
+            .force_backend(BackendKind::QuickJS)
+            .detect_wasm(true)
+            .detect_node_api(true)
+            .build();
+        let selector = BackendSelector::new(config).unwrap();
+        assert_eq!(
+            selector.for_url_with_code("https://example.com/", "new WebAssembly.Module(b);"),
+            BackendKind::QuickJS
+        );
+
+        let config = SelectorConfigBuilder::new()
+            .backend_map(map(&[("*.mapped.test", "quickjs")]))
+            .detect_wasm(true)
+            .build();
+        let selector = BackendSelector::new(config).unwrap();
+        let d = selector
+            .for_url_decision_with_code("https://a.mapped.test/", "new WebAssembly.Module(b);");
+        assert_eq!(d.backend, BackendKind::QuickJS);
+        assert_eq!(d.reason, SelectionReason::BackendMap);
+    }
+
+    #[test]
+    fn w251a_origin_hints_outrank_code_detection() {
+        // Explicit per-origin config beats a heuristic reading of the script.
+        let config = SelectorConfigBuilder::new()
+            .node_api_origins(vec!["node-app.com".to_string()])
+            .detect_wasm(true)
+            .detect_node_api(true)
+            .build();
+        let selector = BackendSelector::new(config).unwrap();
+        let d = selector
+            .for_url_decision_with_code("https://node-app.com/", "new WebAssembly.Module(b);");
+        if selector.available(BackendKind::Node) {
+            assert_eq!(d.backend, BackendKind::Node);
+            assert_eq!(d.reason, SelectionReason::NodeApiOrigin);
+        } else {
+            assert_eq!(d.backend, selector.default_backend());
+        }
+    }
+
+    #[test]
+    fn w251a_select_for_url_with_code_records_stickiness() {
+        let config = SelectorConfigBuilder::new().detect_wasm(true).build();
+        let selector = BackendSelector::new(config).unwrap();
+        let expected = if selector.available(BackendKind::V8) {
+            BackendKind::V8
+        } else {
+            selector.default_backend()
+        };
+        let (d1, _e) =
+            selector.select_for_url_with_code("https://example.com/", "WebAssembly.instantiate(x)");
+        assert_eq!(d1.backend, expected);
+        // Recorded: a later URL-only query for the same origin is sticky.
+        let d2 = selector.for_url_decision("https://example.com/other");
+        assert_eq!(d2.backend, expected);
+        assert_eq!(d2.reason, SelectionReason::Sticky);
+        // for_url_with_code (pure) does not record.
+        let pure =
+            BackendSelector::new(SelectorConfigBuilder::new().detect_wasm(true).build()).unwrap();
+        let _ = pure.for_url_with_code("https://fresh.test/", "WebAssembly.instantiate(x)");
+        assert!(pure.get_origin_selection("https://fresh.test").is_none());
+    }
+
+    // ---- KYVELIX-W281A: workload profile presets (speed vs memory) ----
+
+    #[test]
+    fn w281a_workload_profile_names_and_mapping() {
+        assert_eq!(WorkloadProfile::Memory.as_str(), "memory");
+        assert_eq!(WorkloadProfile::Speed.as_str(), "speed");
+        // Memory is the default preset value (the preset itself defaults to
+        // memory/QuickJS; the process-wide engine default is JSC on a
+        // `backend-jsc` build — KYVELIX-W295A).
+        assert_eq!(WorkloadProfile::default(), WorkloadProfile::Memory);
+        // Parsing: canonical names, the documented "scale" alias, case
+        // insensitivity; anything else is rejected.
+        assert_eq!(
+            WorkloadProfile::from_str("memory"),
+            Some(WorkloadProfile::Memory)
+        );
+        assert_eq!(
+            WorkloadProfile::from_str("MEMORY"),
+            Some(WorkloadProfile::Memory)
+        );
+        assert_eq!(
+            WorkloadProfile::from_str("scale"),
+            Some(WorkloadProfile::Memory)
+        );
+        assert_eq!(
+            WorkloadProfile::from_str("speed"),
+            Some(WorkloadProfile::Speed)
+        );
+        assert_eq!(
+            WorkloadProfile::from_str("Speed"),
+            Some(WorkloadProfile::Speed)
+        );
+        assert_eq!(WorkloadProfile::from_str("spidermonkey"), None);
+        assert_eq!(WorkloadProfile::from_str(""), None);
+        // The routing map: speed → jsc, memory/scale → quickjs.
+        assert_eq!(
+            WorkloadProfile::Memory.preferred_backend(),
+            BackendKind::QuickJS
+        );
+        assert_eq!(
+            WorkloadProfile::Speed.preferred_backend(),
+            BackendKind::Jsc
+        );
+        assert_eq!(WorkloadProfile::ALL.len(), 2);
+        assert!(WorkloadProfile::ALL.contains(&WorkloadProfile::Memory));
+        assert!(WorkloadProfile::ALL.contains(&WorkloadProfile::Speed));
+        assert!(!WorkloadProfile::Memory.description().is_empty());
+        assert!(!WorkloadProfile::Speed.description().is_empty());
+    }
+
+    #[test]
+    fn w281a_no_profile_means_unchanged_default() {
+        // The default config carries no preset: the decision is the plain
+        // build default with reason Default — adding the preset must not
+        // change any existing decision.
+        let config = SelectorConfig::default();
+        assert_eq!(config.workload_profile, None);
+        let selector = BackendSelector::new(config).unwrap();
+        let d = selector.for_url_decision("https://example.com/");
+        assert_eq!(d.backend, selector.default_backend());
+        assert_eq!(d.reason, SelectionReason::Default);
+    }
+
+    #[cfg(feature = "backend-jsc")]
+    #[test]
+    fn w281a_speed_profile_routes_to_jsc_engine() {
+        let config = SelectorConfigBuilder::new()
+            .workload_profile(WorkloadProfile::Speed)
+            .build();
+        let selector = BackendSelector::new(config).unwrap();
+        assert!(selector.available(BackendKind::Jsc));
+        let d = selector.for_url_decision("https://example.com/");
+        assert_eq!(d.backend, BackendKind::Jsc);
+        assert_eq!(d.reason, SelectionReason::WorkloadProfile);
+        // The routing is real: the handed-out engine is the JSC engine.
+        let (kind, engine) = selector.select("https://example.com", "https://example.com/");
+        assert_eq!(kind, BackendKind::Jsc);
+        assert_eq!(engine.name(), "jsc");
+        // The memory profile pins QuickJS even with the feature compiled in.
+        let config = SelectorConfigBuilder::new()
+            .workload_profile(WorkloadProfile::Memory)
+            .build();
+        let selector = BackendSelector::new(config).unwrap();
+        let d = selector.for_url_decision("https://example.com/");
+        assert_eq!(d.backend, BackendKind::QuickJS);
+        assert_eq!(d.reason, SelectionReason::WorkloadProfile);
+    }
+
+    #[cfg(not(feature = "backend-jsc"))]
+    #[test]
+    fn w281a_speed_profile_without_feature_stays_on_default() {
+        // Without `backend-jsc` the preset is availability-gated: the
+        // decision falls through to the build default (and never names
+        // an engine the process cannot run).
+        let config = SelectorConfigBuilder::new()
+            .workload_profile(WorkloadProfile::Speed)
+            .build();
+        let selector = BackendSelector::new(config).unwrap();
+        assert!(!selector.available(BackendKind::Jsc));
+        let d = selector.for_url_decision("https://example.com/");
+        assert_eq!(d.backend, selector.default_backend());
+        assert_eq!(d.reason, SelectionReason::Default);
+        // The memory profile is a no-op routing-wise without the feature.
+        let config = SelectorConfigBuilder::new()
+            .workload_profile(WorkloadProfile::Memory)
+            .build();
+        let selector = BackendSelector::new(config).unwrap();
+        assert_eq!(
+            selector.for_url("https://example.com/"),
+            selector.default_backend()
+        );
+    }
+
+    #[test]
+    fn w281a_profile_outranks_hints_but_not_explicit_config() {
+        // The preset beats the automatic origin hints: a memory profile
+        // pins QuickJS even for a WASM-heavy origin.
+        let config = SelectorConfigBuilder::new()
+            .workload_profile(WorkloadProfile::Memory)
+            .wasm_heavy_origins(vec!["wasm-site.com".to_string()])
+            .build();
+        let selector = BackendSelector::new(config).unwrap();
+        let d = selector.for_url_decision("https://wasm-site.com/app");
+        assert_eq!(d.backend, BackendKind::QuickJS);
+        assert_eq!(d.reason, SelectionReason::WorkloadProfile);
+
+        // force_backend still beats the preset (explicit single backend).
+        let config = SelectorConfigBuilder::new()
+            .workload_profile(WorkloadProfile::Speed)
+            .force_backend(BackendKind::QuickJS)
+            .build();
+        let selector = BackendSelector::new(config).unwrap();
+        let d = selector.for_url_decision("https://example.com/");
+        assert_eq!(d.backend, BackendKind::QuickJS);
+        assert_eq!(d.reason, SelectionReason::Forced);
+
+        // The per-origin backend map still beats the preset.
+        let config = SelectorConfigBuilder::new()
+            .workload_profile(WorkloadProfile::Speed)
+            .backend_map(map(&[("*.mapped.test", "quickjs")]))
+            .build();
+        let selector = BackendSelector::new(config).unwrap();
+        let d = selector.for_url_decision("https://a.mapped.test/");
+        assert_eq!(d.backend, BackendKind::QuickJS);
+        assert_eq!(d.reason, SelectionReason::BackendMap);
+        // …and a non-matching origin under the same config takes the preset.
+        let d2 = selector.for_url_decision("https://elsewhere.test/");
+        if selector.available(BackendKind::Jsc) {
+            assert_eq!(d2.backend, BackendKind::Jsc);
+            assert_eq!(d2.reason, SelectionReason::WorkloadProfile);
+        } else {
+            assert_eq!(d2.backend, BackendKind::QuickJS);
+        }
+    }
+
+    #[cfg(feature = "backend-jsc")]
+    #[test]
+    fn w281a_speed_profile_outranks_wasm_hint() {
+        // speed → jsc even for a WASM-heavy origin: the preset pins the
+        // engine for the workload, the V8 hint does not fire under it.
+        let config = SelectorConfigBuilder::new()
+            .workload_profile(WorkloadProfile::Speed)
+            .wasm_heavy_origins(vec!["wasm-site.com".to_string()])
+            .build();
+        let selector = BackendSelector::new(config).unwrap();
+        let d = selector.for_url_decision("https://wasm-site.com/app");
+        assert_eq!(d.backend, BackendKind::Jsc);
+        assert_eq!(d.reason, SelectionReason::WorkloadProfile);
+    }
+
+    #[cfg(feature = "backend-jsc")]
+    #[test]
+    fn w281a_profile_beats_stickiness() {
+        // A sticky record from an earlier decision does not survive the
+        // preset: config outranks the per-origin record.
+        let config = SelectorConfigBuilder::new()
+            .workload_profile(WorkloadProfile::Speed)
+            .build();
+        let selector = BackendSelector::new(config).unwrap();
+        let (d1, _e) = selector.select_for_url("https://example.com/a");
+        assert_eq!(d1.backend, BackendKind::Jsc);
+        assert_eq!(d1.reason, SelectionReason::WorkloadProfile);
+        let d2 = selector.for_url_decision("https://example.com/b");
+        assert_eq!(d2.backend, BackendKind::Jsc);
+        assert_eq!(d2.reason, SelectionReason::WorkloadProfile);
+    }
+}

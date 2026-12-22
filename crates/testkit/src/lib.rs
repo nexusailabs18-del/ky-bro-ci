@@ -1,0 +1,66 @@
+//! testkit — WPT runner, Test262 runner, bench harness, fixtures.
+
+pub mod wpt;
+pub mod wpt_server;
+pub mod wpt_dat;
+pub mod test262;
+/// KYVELIX-W117A: shared engine-binary resolution (env pin → fallback
+/// search) with provenance + staleness signals, used by the WPT runner,
+/// the .dat corpus runner and the bench gate alike.
+pub mod engine_resolve;
+/// Shared final-verification machinery: engine spawn + readiness handshake,
+/// the minimal id-matched CDP client, `/proc` RSS sampling, the soak corpus
+/// and the soak verdict. Used by the `kyvelix-soak` and
+/// `kyvelix-gate-runner` binaries.
+pub mod harness;
+/// KYVELIX-W284A: cross-target verification — per-crate `cargo check` for the
+/// port triples (`x86_64-pc-windows-gnu`, `aarch64-unknown-linux-gnu`) with a
+/// mockable executor seam, so "which workspace crates compile for windows-gnu
+/// today?" is a measured question instead of a hand-run one. Used by the
+/// `kyvelix-cross-check` bin.
+pub mod cross_check;
+/// KYVELIX-W342A: harness-independent page-readiness measurement (no fixed
+/// settle window, no DOM paint poll, lifecycle events + CDP `Performance`
+/// timing only) and the KYVELIX-vs-native-Chrome comparison it exists for.
+pub mod readiness;
+/// KYVELIX-W342A: the five-way decomposition of a page's js-labelled interval
+/// (actual JS CPU / Rust callback CPU / network blocking / timer waiting /
+/// lock contention) from the W338A CpuTracer, `[net]` and `[perf]` evidence.
+pub mod breakdown;
+/// KYVELIX-W375A: scraping performance sprint — event-driven
+/// time-to-correct-extraction (returns when the requested data is present,
+/// no paint poll, no fixed settle window) with the legacy waits behind
+/// `--legacy-waits`, plus the QuickJS-vs-JSC live corpus comparison.
+pub mod scrape;
+/// KYVELIX-W384A: sprint acceptance — structured extraction parity
+/// (title / link count / text hash) across JSC, QuickJS and native Chrome,
+/// plus tree RSS/PSS/CPU and concurrent-tab throughput.
+pub mod acceptance;
+/// KYVELIX-W405A: deterministic 3-mode local replay harness (extraction /
+/// extraction+visual-block / full_compat) over saved loopback fixtures.
+pub mod replay;
+/// KYVELIX-W419A: per-tab memory ledger + duplicate-representation profiling
+/// (Rust DOM/CSS structural bytes, JS/QuickJS heap via `[MEMDBG]`, JS wrapper
+/// probe, loopback fixture server with precompressed bodies, post-close
+/// retention).
+pub mod w419_ledger;
+/// KYVELIX-W425A: global bottleneck sweep A–Z — deterministic fixture corpus,
+/// concurrent loopback server with exact request accounting, run records and
+/// aggregate/render helpers (testkit-only).
+pub mod w425;
+/// KYVELIX-W434A: extraction-mode synchronous resource-loading diagnosis —
+/// timed loopback fixture server with per-type response delay (RTT
+/// discriminator), derived fixtures (ecom-no-img / ecom64 / large-no-img),
+/// `[perf] parseFragment spans` attribution and per-request-type rollups.
+pub mod w434;
+/// KYVELIX-W453A: async content readiness contract (visible-text predicate +
+/// timer/task/DOM quiescence, bounded grace) and deterministic async fixtures.
+pub mod async_ready;
+/// KYVELIX-W458A: deterministic jobs/sec benchmark (tab pool / single
+/// connection / new-tab / soak) with per-job breakdown, PSS/CPU and
+/// first-job vs steady-state attribution.
+pub mod w458;
+pub mod w464;
+/// KYVELIX-W469A: native readiness + native extraction default path —
+/// parity (native vs JS-shim extraction) and default-wiring harness.
+pub mod w469;

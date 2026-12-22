@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8"><title>fingerprint-replica-lite</title></head>
+<body>
+<h1>fingerprint-replica-lite</h1>
+<pre id="out">running…</pre>
+<script>
+// Common bot-detection probes, collected into window.__probes.
+function safe(fn) { try { return fn(); } catch (e) { return 'ERR:' + e.message; } }
+
+window.__probes = {
+  // navigator basics
+  userAgent:        safe(() => navigator.userAgent),
+  platform:         safe(() => navigator.platform),
+  vendor:           safe(() => navigator.vendor),
+  language:         safe(() => navigator.language),
+  languages:        safe(() => (navigator.languages || []).join(',')),
+  hardwareConcurrency: safe(() => navigator.hardwareConcurrency),
+  deviceMemory:     safe(() => navigator.deviceMemory),
+  maxTouchPoints:   safe(() => navigator.maxTouchPoints),
+
+  // the classic giveaway
+  webdriver:        safe(() => navigator.webdriver),
+
+  // screen consistency
+  screen:           safe(() => [screen.width, screen.height, screen.colorDepth].join('x')),
+  availScreen:      safe(() => [screen.availWidth, screen.availHeight].join('x')),
+  viewport:         safe(() => [innerWidth, innerHeight].join('x')),
+
+  // timezone
+  timezone:         safe(() => Intl.DateTimeFormat().resolvedOptions().timeZone),
+  tzOffset:         safe(() => new Date().getTimezoneOffset()),
+
+  // plugin / mimeType consistency (headless tells)
+  plugins:          safe(() => navigator.plugins.length),
+  mimeTypes:        safe(() => navigator.mimeTypes.length),
+
+  // UA ↔ platform consistency
+  uaPlatformMatch:  safe(() => {
+    const ua = navigator.userAgent;
+    if (ua.includes('Windows')) return navigator.platform.startsWith('Win');
+    if (ua.includes('Mac'))     return navigator.platform.includes('Mac');
+    if (ua.includes('Android')) return navigator.platform.includes('Android') || navigator.platform.includes('Linux');
+    if (ua.includes('Linux'))   return navigator.platform.includes('Linux');
+    return true;
+  }),
+
+  // chrome object (expected on Chrome personas)
+  chromeObj:        safe(() => typeof window.chrome),
+
+  // permissions quirk probe (Notification permission vs permissions API)
+  permConsistency:  safe(() => typeof navigator.permissions !== 'undefined'
+                        ? typeof Notification !== 'undefined' : 'n/a'),
+};
+document.getElementById('out').textContent = JSON.stringify(window.__probes, null, 2);
+document.body.dataset.ready = 'true';
+</script>
+</body>
+</html>

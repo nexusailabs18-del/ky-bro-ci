@@ -1,0 +1,65 @@
+name: KY-BRO CI
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, "ci/**"]
+permissions:
+  contents: read
+jobs:
+  test:
+    name: test / ${{ matrix.package }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      max-parallel: 20
+      matrix:
+        package: [kyvelix, cdp, css, dom, core, js-types, jsrt, quickjs-ng, fp, layout, net, boringssl, media, stor, fanout, ipc, scout, testkit]
+    env:
+      CARGO_BUILD_JOBS: 2
+      CARGO_PROFILE_TEST_DEBUG: 0
+      CARGO_INCREMENTAL: 0
+    steps:
+      - uses: actions/checkout@v6
+      - name: Install system libraries
+        run: sudo apt-get update -qq && sudo apt-get install -y lld pkg-config libjavascriptcoregtk-4.1-dev cmake
+      - name: Restore conformance corpora
+        run: tar -xzf third_party/conformance-corpora.tar.gz -C third_party
+      - name: Test package
+        run: timeout --kill-after=15s 3600s cargo test --locked -p "${{ matrix.package }}" --tests -- --test-threads=1
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      CARGO_BUILD_JOBS: 2
+      CARGO_PROFILE_DEV_DEBUG: 0
+      CARGO_INCREMENTAL: 0
+    steps:
+      - uses: actions/checkout@v6
+      - run: sudo apt-get update -qq && sudo apt-get install -y lld pkg-config libjavascriptcoregtk-4.1-dev cmake
+      - run: tar -xzf third_party/conformance-corpora.tar.gz -C third_party
+      - run: cargo check --locked --workspace --all-targets
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      CARGO_BUILD_JOBS: 2
+      CARGO_INCREMENTAL: 0
+    steps:
+      - uses: actions/checkout@v6
+      - run: sudo apt-get update -qq && sudo apt-get install -y lld pkg-config libjavascriptcoregtk-4.1-dev cmake
+      - run: tar -xzf third_party/conformance-corpora.tar.gz -C third_party
+      - name: Build release
+        run: cargo build --locked --release -p kyvelix --bin kyvelix
+      - name: Package release
+        run: |
+          mkdir -p artifact
+          cp target/x86_64-unknown-linux-gnu/release/kyvelix artifact/
+          git rev-parse HEAD > artifact/source-commit.txt
+          cd artifact
+          sha256sum kyvelix > kyvelix.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kyvelix-linux-x64
+          path: artifact/
+          retention-days: 7

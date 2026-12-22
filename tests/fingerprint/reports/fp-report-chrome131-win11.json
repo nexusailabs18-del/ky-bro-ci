@@ -1,0 +1,549 @@
+{
+  "timestamp": 1797929994426,
+  "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.6778.33 Safari/537.36",
+  "navigator": {
+    "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.6778.33 Safari/537.36",
+    "appVersion": "5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.6778.33 Safari/537.36",
+    "appName": "Netscape",
+    "appCodeName": "Mozilla",
+    "platform": "Windows",
+    "vendor": "Google Inc.",
+    "vendorSub": "",
+    "product": "Gecko",
+    "productSub": "20030107",
+    "hardwareConcurrency": 12,
+    "deviceMemory": 8,
+    "maxTouchPoints": 0,
+    "language": "en-US",
+    "languages": [
+      "en-US"
+    ],
+    "webdriver": false,
+    "cookieEnabled": true,
+    "doNotTrack": null,
+    "onLine": true,
+    "pdfViewerEnabled": true,
+    "connection": {
+      "effectiveType": "4g",
+      "downlink": 10,
+      "rtt": 100,
+      "saveData": false
+    },
+    "userAgentData": {
+      "brands": [
+        {
+          "brand": "Chromium",
+          "version": "131"
+        },
+        {
+          "brand": "Not_A Brand",
+          "version": "24"
+        }
+      ],
+      "mobile": false,
+      "platform": "Windows",
+      "platformVersion": "10.0.0",
+      "architecture": "x86",
+      "bitness": "64",
+      "model": "",
+      "fullVersionList": [
+        {
+          "brand": "Chromium",
+          "version": "131.0.6778.33"
+        },
+        {
+          "brand": "Not_A Brand",
+          "version": "24.0.0.0"
+        }
+      ]
+    },
+    "javaEnabled": false,
+    "sendBeacon": true,
+    "vibrate": true,
+    "getBattery": false,
+    "getGamepads": false,
+    "requestMediaKeySystemAccess": false,
+    "requestMIDIAccess": false,
+    "permissions": true,
+    "mediaDevices": true
+  },
+  "screen": {
+    "width": 1920,
+    "height": 1080,
+    "availWidth": 1920,
+    "availHeight": 1040,
+    "colorDepth": 24,
+    "pixelDepth": 24,
+    "availLeft": 0,
+    "availTop": 0,
+    "isExtended": false,
+    "orientation": {
+      "type": "landscape-primary",
+      "angle": 0
+    }
+  },
+  "window": {
+    "innerWidth": 1920,
+    "innerHeight": 1040,
+    "outerWidth": 1920,
+    "outerHeight": 1080,
+    "screenX": 0,
+    "screenY": 0,
+    "devicePixelRatio": 1,
+    "visualViewport": {
+      "width": 1920,
+      "height": 1040,
+      "scale": 1,
+      "offsetLeft": 0,
+      "offsetTop": 0,
+      "pageLeft": 0,
+      "pageTop": 0
+    }
+  },
+  "webgl": {
+    "webgl1": {
+      "context": "webgl1",
+      "vendor": "Google Inc. (NVIDIA)",
+      "renderer": "ANGLE (NVIDIA, NVIDIA GeForce RTX 3080 Direct3D11 vs_5_0 ps_5_0, D3D11)",
+      "version": "WebGL 1.0 (OpenGL ES 2.0 Chromium)",
+      "shadingLanguageVersion": "WebGL GLSL ES 1.0 (OpenGL ES GLSL ES 1.0 Chromium)",
+      "unmaskedVendor": "NVIDIA",
+      "unmaskedRenderer": "NVIDIA GeForce RTX 3080",
+      "extensions": [
+        "ANGLE_instanced_arrays",
+        "EXT_blend_minmax",
+        "EXT_color_buffer_half_float",
+        "EXT_float_blend",
+        "EXT_frag_depth",
+        "EXT_shader_texture_lod",
+        "EXT_texture_compression_bptc",
+        "EXT_texture_compression_rgtc",
+        "EXT_texture_filter_anisotropic",
+        "EXT_sRGB",
+        "KHR_parallel_shader_compile",
+        "OES_element_index_uint",
+        "OES_fbo_render_mipmap",
+        "OES_standard_derivatives",
+        "OES_texture_float",
+        "OES_texture_float_linear",
+        "OES_texture_half_float",
+        "OES_texture_half_float_linear",
+        "OES_vertex_array_object",
+        "WEBGL_color_buffer_float",
+        "WEBGL_compressed_texture_s3tc",
+        "WEBGL_compressed_texture_s3tc_srgb",
+        "WEBGL_debug_renderer_info",
+        "WEBGL_debug_shaders",
+        "WEBGL_depth_texture",
+        "WEBGL_draw_buffers",
+        "WEBGL_lose_context",
+        "WEBGL_multi_draw",
+        "OVR_multiview2"
+      ]
+    },
+    "webgl2": {
+      "context": "webgl2",
+      "vendor": "Google Inc. (NVIDIA)",
+      "renderer": "ANGLE (NVIDIA, NVIDIA GeForce RTX 3080 Direct3D11 vs_5_0 ps_5_0, D3D11)",
+      "version": "WebGL 2.0 (OpenGL ES 3.0 Chromium)",
+      "shadingLanguageVersion": "WebGL GLSL ES 3.00 (OpenGL ES GLSL ES 3.00 Chromium)",
+      "unmaskedVendor": "NVIDIA",
+      "unmaskedRenderer": "NVIDIA GeForce RTX 3080",
+      "extensions": [
+        "ANGLE_instanced_arrays",
+        "EXT_blend_minmax",
+        "EXT_color_buffer_half_float",
+        "EXT_float_blend",
+        "EXT_frag_depth",
+        "EXT_shader_texture_lod",
+        "EXT_texture_compression_bptc",
+        "EXT_texture_compression_rgtc",
+        "EXT_texture_filter_anisotropic",
+        "EXT_sRGB",
+        "KHR_parallel_shader_compile",
+        "OES_element_index_uint",
+        "OES_fbo_render_mipmap",
+        "OES_standard_derivatives",
+        "OES_texture_float",
+        "OES_texture_float_linear",
+        "OES_texture_half_float",
+        "OES_texture_half_float_linear",
+        "OES_vertex_array_object",
+        "WEBGL_color_buffer_float",
+        "WEBGL_compressed_texture_s3tc",
+        "WEBGL_compressed_texture_s3tc_srgb",
+        "WEBGL_debug_renderer_info",
+        "WEBGL_debug_shaders",
+        "WEBGL_depth_texture",
+        "WEBGL_draw_buffers",
+        "WEBGL_lose_context",
+        "WEBGL_multi_draw",
+        "OVR_multiview2",
+        "EXT_color_buffer_float",
+        "EXT_color_buffer_half_float",
+        "EXT_float_blend",
+        "EXT_texture_norm16",
+        "EXT_texture_compression_bptc",
+        "EXT_texture_compression_rgtc",
+        "OES_draw_buffers_indexed",
+        "OVR_multiview2",
+        "WEBGL_compressed_texture_etc",
+        "WEBGL_compressed_texture_etc1",
+        "WEBGL_compressed_texture_pvrtc",
+        "WEBGL_multi_draw",
+        "WEBGL_provoking_vertex"
+      ]
+    }
+  },
+  "canvas": {
+    "width": 200,
+    "height": 200,
+    "pixelSample": [
+      100,
+      150,
+      200,
+      255,
+      100,
+      150,
+      200,
+      255,
+      102,
+      150,
+      201,
+      255,
+      100,
+      150,
+      200,
+      255,
+      100,
+      150,
+      200,
+      255
+    ],
+    "dataURLPrefix": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAMgAAADICAYAAACtWK6eAAJx3UlEQVR4AQD//wAAAGSWyP9klsj/Zp",
+    "toBlobResult": "blob",
+    "getImageDataOverridden": false
+  },
+  "audio": {
+    "baseLatency": 0.01,
+    "outputLatency": 0.01,
+    "state": "running"
+  },
+  "performance": {
+    "now": 1508,
+    "timing": null,
+    "navigation": [
+      {
+        "name": "data:text/html,%3C!DOCTYPE%20html%3E%0A%3Chtml%20lang%3D%22en%22%3E%0A%3Chead%3E%0A%20%20%20%20%3Cmeta%20charset%3D%22UTF-8%22%3E%0A%20%20%20%20%3Cmeta%20name%3D%22viewport%22%20content%3D%22width%3Ddevice-width%2C%20initial-scale%3D1.0%22%3E%0A%20%20%20%20%3Ctitle%3EKYVELIX%20Fingerprint%20Probe%3C%2Ftitle%3E%0A%20%20%20%20%3Cstyle%3E%0A%20%20%20%20%20%20%20%20body%20%7B%20font-family%3A%20monospace%3B%20padding%3A%2020px%3B%20background%3A%20%231a1a1a%3B%20color%3A%20%23e0e0e0%3B%20%7D%0A%20%20%20%20%20%20%20%20.section%20%7B%20margin%3A%2020px%200%3B%20padding%3A%2015px%3B%20border%3A%201px%20solid%20%23333%3B%20border-radius%3A%204px%3B%20background%3A%20%23222%3B%20%7D%0A%20%20%20%20%20%20%20%20.section%20h2%20%7B%20margin-top%3A%200%3B%20color%3A%20%234ec9b0%3B%20%7D%0A%20%20%20%20%20%20%20%20.result%20%7B%20margin%3A%205px%200%3B%20%7D%0A%20%20%20%20%20%20%20%20.result%20.key%20%7B%20color%3A%20%239cdcfe%3B%20%7D%0A%20%20%20%20%20%20%20%20.result%20.value%20%7B%20color%3A%20%23ce9178%3B%20%7D%0A%20%20%20%20%20%20%20%20.pass%20%7B%20color%3A%20%234ec9b0%3B%20%7D%0A%20%20%20%20%20%20%20%20.fail%20%7B%20color%3A%20%23f44747%3B%20%7D%0A%20%20%20%20%20%20%20%20canvas%20%7B%20border%3A%201px%20solid%20%23444%3B%20background%3A%20%23000%3B%20display%3A%20block%3B%20margin%3A%2010px%200%3B%20%7D%0A%20%20%20%20%20%20%20%20pre%20%7B%20background%3A%20%231e1e1e%3B%20padding%3A%2010px%3B%20overflow%3A%20auto%3B%20max-height%3A%20300px%3B%20%7D%0A%20%20%20%20%20%20%20%20%23report%20%7B%20white-space%3A%20pre-wrap%3B%20font-size%3A%2012px%3B%20%7D%0A%20%20%20%20%3C%2Fstyle%3E%0A%3C%2Fhead%3E%0A%3Cbody%3E%0A%20%20%20%20%3Ch1%3EKYVELIX%20Fingerprint%20Probe%3C%2Fh1%3E%0A%20%20%20%20%3Cdiv%20id%3D%22status%22%20class%3D%22section%22%3ERunning%20probes...%3C%2Fdiv%3E%0A%20%20%20%20%3Cdiv%20id%3D%22results%22%3E%3C%2Fdiv%3E%0A%20%20%20%20%3Cdiv%20class%3D%22section%22%3E%0A%20%20%20%20%20%20%20%20%3Ch2%3ERaw%20JSON%20Report%3C%2Fh2%3E%0A%20%20%20%20%20%20%20%20%3Cpre%20id%3D%22report%22%3E%3C%2Fpre%3E%0A%20%20%20%20%3C%2Fdiv%3E%0A%0A%20%20%20%20%3Cscript%3E%0A%20%20%20%20%20%20%20%20%2F%2F%20%3D%3D%3D%3D%3D%3D%3D%3D%3D%3D%3D%3D%3D%3D%3D%3D%3D%3D%3D%3D%3D%3D%3D%3D%3D%3D%3D%3D%3D%3D%3D%3D%3D%3D%3D%3D%3D%3D%3D%3D%3D%3D%3D%3D%3D%3D%3D%3D%3D%3D%3D%3D%3D%3D%3D%3D%3D%3D%3D%3D%3D%3D%3D%3D%3D%3D%3D%3D%3D%3D%3D%3D%0A%20%20%20%20%20%20%20%20%2F%2F%20Fingerprint%20Probe%20-%20Exercises%20all%20surfaces%20the%20fp%20crate%20linter%20checks%0A%20%20%20%20%20%20%20%20%2F%2F%20%3D%3D%3D%3D%3D%3D%3D%3D%3D%3D%3D%3D%3D%3D%3D%3D%3D%3D%3D%3D%3D%3D%3D%3D%3D%3D%3D%3D%3D%3D%3D%3D%3D%3D%3D%3D%3D%3D%3D%3D%3D%3D%3D%3D%3D%3D%3D%3D%3D%3D%3D%3D%3D%3D%3D%3D%3D%3D%3D%3D%3D%3D%3D%3D%3D%3D%3D%3D%3D%3D%3D%3D%0A%20%20%20%20%20%20%20%20%0A%20%20%20%20%20%20%20%20(async%20function()%20%7B%0A%20%20%20%20%20%20%20%20%20%20%20%20const%20report%20%3D%20%7B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20timestamp%3A%20Date.now()%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20userAgent%3A%20navigator.userAgent%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20navigator%3A%20%7B%7D%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20screen%3A%20%7B%7D%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20window%3A%20%7B%7D%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20webgl%3A%20%7B%7D%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20canvas%3A%20%7B%7D%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20audio%3A%20%7B%7D%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20performance%3A%20%7B%7D%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20intl%3A%20%7B%7D%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20plugins%3A%20%5B%5D%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20mimeTypes%3A%20%5B%5D%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20permissions%3A%20%7B%7D%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20mediaDevices%3A%20%7B%7D%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20battery%3A%20%7B%7D%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20webrtc%3A%20%7B%7D%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20matchMedia%3A%20%7B%7D%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20visibility%3A%20%7B%7D%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20chrome%3A%20%7B%7D%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20date%3A%20%7B%7D%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20fonts%3A%20%7B%7D%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20toStringTags%3A%20%7B%7D%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20automationTells%3A%20%5B%5D%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20errors%3A%20%5B%5D%0A%20%20%20%20%20%20%20%20%20%20%20%20%7D%3B%0A%0A%20%20%20%20%20%20%20%20%20%20%20%20function%20safeGet(obj%2C%20path%2C%20defaultValue%20%3D%20undefined)%20%7B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20try%20%7B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20return%20path.split('.').reduce((o%2C%20k)%20%3D%3E%20o%3F.%5Bk%5D%2C%20obj)%20%3F%3F%20defaultValue%3B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%7D%20catch%20(e)%20%7B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20return%20defaultValue%3B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%7D%0A%20%20%20%20%20%20%20%20%20%20%20%20%7D%0A%0A%20%20%20%20%20%20%20%20%20%20%20%20function%20addError(context%2C%20error)%20%7B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20report.errors.push(%7B%20context%2C%20message%3A%20String(error)%2C%20stack%3A%20error%3F.stack%20%7D)%3B%0A%20%20%20%20%20%20%20%20%20%20%20%20%7D%0A%0A%20%20%20%20%20%20%20%20%20%20%20%20%2F%2F%20----------------------------------------------------------------------%0A%20%20%20%20%20%20%20%20%20%20%20%20%2F%2F%201.%20NAVIGATOR%0A%20%20%20%20%20%20%20%20%20%20%20%20%2F%2F%20----------------------------------------------------------------------%0A%20%20%20%20%20%20%20%20%20%20%20%20try%20%7B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20const%20n%20%3D%20navigator%3B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20report.navigator%20%3D%20%7B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20userAgent%3A%20n.userAgent%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20appVersion%3A%20n.appVersion%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20appName%3A%20n.appName%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20appCodeName%3A%20n.appCodeName%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20platform%3A%20n.platform%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20vendor%3A%20n.vendor%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20vendorSub%3A%20n.vendorSub%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20product%3A%20n.product%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20productSub%3A%20n.productSub%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20hardwareConcurrency%3A%20n.hardwareConcurrency%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20deviceMemory%3A%20n.deviceMemory%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20maxTouchPoints%3A%20n.maxTouchPoints%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20language%3A%20n.language%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20languages%3A%20Array.from(n.languages%20%7C%7C%20%5B%5D)%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20webdriver%3A%20n.webdriver%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20cookieEnabled%3A%20n.cookieEnabled%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20doNotTrack%3A%20n.doNotTrack%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20onLine%3A%20n.onLine%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20pdfViewerEnabled%3A%20n.pdfViewerEnabled%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20connection%3A%20n.connection%20%3F%20%7B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20effectiveType%3A%20n.connection.effectiveType%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20downlink%3A%20n.connection.downlink%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20rtt%3A%20n.connection.rtt%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20saveData%3A%20n.connection.saveData%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%7D%20%3A%20null%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20userAgentData%3A%20n.userAgentData%20%3F%20%7B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20brands%3A%20Array.from(n.userAgentData.brands%20%7C%7C%20%5B%5D).map(b%20%3D%3E%20(%7B%20brand%3A%20b.brand%2C%20version%3A%20b.version%20%7D))%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20mobile%3A%20n.userAgentData.mobile%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20platform%3A%20n.userAgentData.platform%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20platformVersion%3A%20n.userAgentData.platformVersion%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20architecture%3A%20n.userAgentData.architecture%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20bitness%3A%20n.userAgentData.bitness%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20model%3A%20n.userAgentData.model%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20fullVersionList%3A%20Array.from(n.userAgentData.fullVersionList%20%7C%7C%20%5B%5D).map(b%20%3D%3E%20(%7B%20brand%3A%20b.brand%2C%20version%3A%20b.version%20%7D))%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%7D%20%3A%20null%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20oscpu%3A%20n.oscpu%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20javaEnabled%3A%20typeof%20n.javaEnabled%20%3D%3D%3D%20'function'%20%3F%20n.javaEnabled()%20%3A%20null%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20sendBeacon%3A%20typeof%20n.sendBeacon%20%3D%3D%3D%20'function'%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20vibrate%3A%20typeof%20n.vibrate%20%3D%3D%3D%20'function'%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20getBattery%3A%20typeof%20n.getBattery%20%3D%3D%3D%20'function'%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20getGamepads%3A%20typeof%20n.getGamepads%20%3D%3D%3D%20'function'%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20requestMediaKeySystemAccess%3A%20typeof%20n.requestMediaKeySystemAccess%20%3D%3D%3D%20'function'%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20requestMIDIAccess%3A%20typeof%20n.requestMIDIAccess%20%3D%3D%3D%20'function'%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20permissions%3A%20typeof%20n.permissions%3F.query%20%3D%3D%3D%20'function'%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20mediaDevices%3A%20typeof%20n.mediaDevices%3F.enumerateDevices%20%3D%3D%3D%20'function'%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%7D%3B%0A%20%20%20%20%20%20%20%20%20%20%20%20%7D%20catch%20(e)%20%7B%20addError('navigator'%2C%20e)%3B%20%7D%0A%0A%20%20%20%20%20%20%20%20%20%20%20%20%2F%2F%20----------------------------------------------------------------------%0A%20%20%20%20%20%20%20%20%20%20%20%20%2F%2F%202.%20SCREEN%0A%20%20%20%20%20%20%20%20%20%20%20%20%2F%2F%20----------------------------------------------------------------------%0A%20%20%20%20%20%20%20%20%20%20%20%20try%20%7B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20const%20s%20%3D%20screen%3B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20report.screen%20%3D%20%7B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20width%3A%20s.width%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20height%3A%20s.height%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20availWidth%3A%20s.availWidth%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20availHeight%3A%20s.availHeight%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20colorDepth%3A%20s.colorDepth%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20pixelDepth%3A%20s.pixelDepth%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20availLeft%3A%20s.availLeft%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20availTop%3A%20s.availTop%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20isExtended%3A%20s.isExtended%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20orientation%3A%20s.orientation%20%3F%20%7B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20type%3A%20s.orientation.type%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20angle%3A%20s.orientation.angle%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%7D%20%3A%20null%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%7D%3B%0A%20%20%20%20%20%20%20%20%20%20%20%20%7D%20catch%20(e)%20%7B%20addError('screen'%2C%20e)%3B%20%7D%0A%0A%20%20%20%20%20%20%20%20%20%20%20%20%2F%2F%20----------------------------------------------------------------------%0A%20%20%20%20%20%20%20%20%20%20%20%20%2F%2F%203.%20WINDOW%20GEOMETRY%0A%20%20%20%20%20%20%20%20%20%20%20%20%2F%2F%20----------------------------------------------------------------------%0A%20%20%20%20%20%20%20%20%20%20%20%20try%20%7B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20report.window%20%3D%20%7B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20innerWidth%3A%20window.innerWidth%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20innerHeight%3A%20window.innerHeight%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20outerWidth%3A%20window.outerWidth%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20outerHeight%3A%20window.outerHeight%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20screenX%3A%20window.screenX%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20screenY%3A%20window.screenY%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20devicePixelRatio%3A%20window.devicePixelRatio%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20visualViewport%3A%20window.visualViewport%20%3F%20%7B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20width%3A%20window.visualViewport.width%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20height%3A%20window.visualViewport.height%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20scale%3A%20window.visualViewport.scale%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20offsetLeft%3A%20window.visualViewport.offsetLeft%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20offsetTop%3A%20window.visualViewport.offsetTop%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20pageLeft%3A%20window.visualViewport.pageLeft%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20pageTop%3A%20window.visualViewport.pageTop%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%7D%20%3A%20null%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%7D%3B%0A%20%20%20%20%20%20%20%20%20%20%20%20%7D%20catch%20(e)%20%7B%20addError('window'%2C%20e)%3B%20%7D%0A%0A%20%20%20%20%20%20%20%20%20%20%20%20%2F%2F%20----------------------------------------------------------------------%0A%20%20%20%20%20%20%20%20%20%20%20%20%2F%2F%204.%20WEBGL%0A%20%20%20%20%20%20%20%20%20%20%20%20%2F%2F%20----------------------------------------------------------------------%0A%20%20%20%20%20%20%20%20%20%20%20%20try%20%7B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20const%20canvas%20%3D%20document.createElement('canvas')%3B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20const%20gl%20%3D%20canvas.getContext('webgl')%20%7C%7C%20canvas.getContext('experimental-webgl')%3B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20const%20gl2%20%3D%20canvas.getContext('webgl2')%3B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20function%20getWebGLInfo(ctx%2C%20label)%20%7B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20if%20(!ctx)%20return%20null%3B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20const%20ext%20%3D%20ctx.getExtension('WEBGL_debug_renderer_info')%3B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20return%20%7B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20context%3A%20label%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20vendor%3A%20ctx.getParameter(ctx.VENDOR)%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20renderer%3A%20ctx.getParameter(ctx.RENDERER)%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20version%3A%20ctx.getParameter(ctx.VERSION)%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20shadingLanguageVersion%3A%20ctx.getParameter(ctx.SHADING_LANGUAGE_VERSION)%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20unmaskedVendor%3A%20ext%20%3F%20ctx.getParameter(ext.UNMASKED_VENDOR_WEBGL)%20%3A%20null%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20unmaskedRenderer%3A%20ext%20%3F%20ctx.getParameter(ext.UNMASKED_RENDERER_WEBGL)%20%3A%20null%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20extensions%3A%20ctx.getSupportedExtensions()%20%7C%7C%20%5B%5D%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%7D%3B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%7D%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20report.webgl%20%3D%20%7B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20webgl1%3A%20getWebGLInfo(gl%2C%20'webgl1')%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20webgl2%3A%20getWebGLInfo(gl2%2C%20'webgl2')%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%7D%3B%0A%20%20%20%20%20%20%20%20%20%20%20%20%7D%20catch%20(e)%20%7B%20addError('webgl'%2C%20e)%3B%20%7D%0A%0A%20%20%20%20%20%20%20%20%20%20%20%20%2F%2F%20----------------------------------------------------------------------%0A%20%20%20%20%20%20%20%20%20%20%20%20%2F%2F%205.%20CANVAS%202D%0A%20%20%20%20%20%20%20%20%20%20%20%20%2F%2F%20----------------------------------------------------------------------%0A%20%20%20%20%20%20%20%20%20%20%20%20try%20%7B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20const%20canvas%20%3D%20document.createElement('canvas')%3B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20canvas.width%20%3D%20200%3B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20canvas.height%20%3D%20200%3B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20const%20ctx%20%3D%20canvas.getContext('2d')%3B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%2F%2F%20Draw%20something%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20ctx.fillStyle%20%3D%20'rgb(100%2C%20150%2C%20200)'%3B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20ctx.fillRect(0%2C%200%2C%20200%2C%20200)%3B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20ctx.fillStyle%20%3D%20'rgb(255%2C%20255%2C%20255)'%3B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20ctx.font%20%3D%20'14px%20Arial'%3B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20ctx.fillText('KYVELIX%20Fingerprint%20Probe'%2C%2010%2C%20100)%3B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20ctx.beginPath()%3B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20ctx.arc(100%2C%20100%2C%2050%2C%200%2C%20Math.PI%20*%202)%3B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20ctx.strokeStyle%20%3D%20'rgb(255%2C%200%2C%200)'%3B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20ctx.lineWidth%20%3D%202%3B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20ctx.stroke()%3B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%2F%2F%20Get%20image%20data%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20const%20imageData%20%3D%20ctx.getImageData(0%2C%200%2C%20200%2C%20200)%3B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20const%20pixels%20%3D%20Array.from(imageData.data)%3B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%2F%2F%20toDataURL%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20const%20dataURL%20%3D%20canvas.toDataURL('image%2Fpng')%3B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%2F%2F%20toBlob%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20let%20blobData%20%3D%20null%3B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20await%20new%20Promise(resolve%20%3D%3E%20%7B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20canvas.toBlob(blob%20%3D%3E%20%7B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20blobData%20%3D%20blob%20%3F%20'blob'%20%3A%20'null'%3B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20resolve()%3B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%7D%2C%20'image%2Fpng')%3B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%7D)%3B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20report.canvas%20%3D%20%7B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20width%3A%20canvas.width%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20height%3A%20canvas.height%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20pixelSample%3A%20pixels.slice(0%2C%2020)%2C%20%2F%2F%20First%205%20pixels%20(RGBA)%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20dataURLPrefix%3A%20dataURL.substring(0%2C%20100)%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20toBlobResult%3A%20blobData%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%2F%2F%20Check%20if%20getImageData%20is%20overridden%20(noise%20injection)%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20getImageDataOverridden%3A%20CanvasRenderingContext2D.prototype.getImageData.toString().includes('%5Bnative%20code%5D')%20%3D%3D%3D%20false%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%7D%3B%0A%20%20%20%20%20%20%20%20%20%20%20%20%7D%20catch%20(e)%20%7B%20addError('canvas'%2C%20e)%3B%20%7D%0A%0A%20%20%20%20%20%20%20%20%20%20%20%20%2F%2F%20----------------------------------------------------------------------%0A%20%20%20%20%20%20%20%20%20%20%20%20%2F%2F%206.%20AUDIO%20CONTEXT%0A%20%20%20%20%20%20%20%20%20%20%20%20%2F%2F%20----------------------------------------------------------------------%0A%20%20%20%20%20%20%20%20%20%20%20%20try%20%7B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20const%20AC%20%3D%20window.AudioContext%20%7C%7C%20window.webkitAudioContext%3B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20if%20(AC)%20%7B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20const%20ctx%20%3D%20new%20AC()%3B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20report.audio%20%3D%20%7B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20baseLatency%3A%20ctx.baseLatency%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20outputLatency%3A%20ctx.outputLatency%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20sampleRate%3A%20ctx.sampleRate%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20state%3A%20ctx.state%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20maxChannelCount%3A%20ctx.destination.maxChannelCount%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20channelCount%3A%20ctx.destination.channelCount%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20channelCountMode%3A%20ctx.destination.channelCountMode%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20channelInterpretation%3A%20ctx.destination.channelInterpretation%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%7D%3B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20await%20ctx.close()%3B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%7D%20else%20%7B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20report.audio%20%3D%20%7B%20error%3A%20'AudioContext%20not%20available'%20%7D%3B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%7D%0A%20%20%20%20%20%20%20%20%20%20%20%20%7D%20catch%20(e)%20%7B%20addError('audio'%2C%20e)%3B%20%7D%0A%0A%20%20%20%20%20%20%20%20%20%20%20%20%2F%2F%20OfflineAudioContext%0A%20%20%20%20%20%20%20%20%20%20%20%20try%20%7B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20const%20OAC%20%3D%20window.OfflineAudioContext%20%7C%7C%20window.webkitOfflineAudioContext%3B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20if%20(OAC)%20%7B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20const%20ctx%20%3D%20new%20OAC(1%2C%2044100%2C%2044100)%3B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20const%20buffer%20%3D%20await%20ctx.startRendering()%3B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20const%20channelData%20%3D%20buffer.getChannelData(0)%3B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20report.audio.offline%20%3D%20%7B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20length%3A%20buffer.length%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20duration%3A%20buffer.duration%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20sampleRate%3A%20buffer.sampleRate%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20numberOfChannels%3A%20buffer.numberOfChannels%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20firstSamples%3A%20Array.from(channelData.slice(0%2C%2010))%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%7D%3B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%7D%0A%20%20%20%20%20%20%20%20%20%20%20%20%7D%20catch%20(e)%20%7B%20addError('offlineAudio'%2C%20e)%3B%20%7D%0A%0A%20%20%20%20%20%20%20%20%20%20%20%20%2F%2F%20----------------------------------------------------------------------%0A%20%20%20%20%20%20%20%20%20%20%20%20%2F%2F%207.%20PERFORMANCE%0A%20%20%20%20%20%20%20%20%20%20%20%20%2F%2F%20----------------------------------------------------------------------%0A%20%20%20%20%20%20%20%20%20%20%20%20try%20%7B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20const%20p%20%3D%20performance%3B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20report.performance%20%3D%20%7B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20now%3A%20p.now()%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20timing%3A%20p.timing%20%3F%20%7B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20navigationStart%3A%20p.timing.navigationStart%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20loadEventEnd%3A%20p.timing.loadEventEnd%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20domComplete%3A%20p.timing.domComplete%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%7D%20%3A%20null%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20navigation%3A%20p.getEntriesByType%20%3F%20p.getEntriesByType('navigation').map(e%20%3D%3E%20(%7B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20name%3A%20e.name%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20entryType%3A%20e.entryType%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20startTime%3A%20e.startTime%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20duration%3A%20e.duration%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20nextHopProtocol%3A%20e.nextHopProtocol%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%7D))%20%3A%20%5B%5D%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20memory%3A%20p.memory%20%3F%20%7B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20jsHeapSizeLimit%3A%20p.memory.jsHeapSizeLimit%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20totalJSHeapSize%3A%20p.memory.totalJSHeapSize%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20usedJSHeapSize%3A%20p.memory.usedJSHeapSize%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%7D%20%3A%20null%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20getEntriesByType%3A%20typeof%20p.getEntriesByType%20%3D%3D%3D%20'function'%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20getEntriesByName%3A%20typeof%20p.getEntriesByName%20%3D%3D%3D%20'function'%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20getEntries%3A%20typeof%20p.getEntries%20%3D%3D%3D%20'function'%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%7D%3B%0A%20%20%20%20%20%20%20%20%20%20%20%20%7D%20catch%20(e)%20%7B%20addError('performance'%2C%20e)%3B%20%7D%0A%0A%20%20%20%20%20%20%20%20%20%20%20%20%2F%2F%20----------------------------------------------------------------------%0A%20%20%20%20%20%20%20%20%20%20%20%20%2F%2F%208.%20INTL%0A%20%20%20%20%20%20%20%20%20%20%20%20%2F%2F%20----------------------------------------------------------------------%0A%20%20%20%20%20%20%20%20%20%20%20%20try%20%7B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20if%20(typeof%20Intl%20!%3D%3D%20'undefined')%20%7B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20const%20dtf%20%3D%20new%20Intl.DateTimeFormat('en-US'%2C%20%7B%20timeZone%3A%20'America%2FLos_Angeles'%20%7D)%3B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20const%20nf%20%3D%20new%20Intl.NumberFormat('en-US')%3B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20report.intl%20%3D%20%7B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20DateTimeFormat%3A%20%7B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20resolvedOptions%3A%20dtf.resolvedOptions()%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20format%3A%20dtf.format(new%20Date('2024-01-01T00%3A00%3A00Z'))%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20formatToParts%3A%20dtf.formatToParts(new%20Date('2024-01-01T00%3A00%3A00Z'))%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%7D%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20NumberFormat%3A%20%7B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20resolvedOptions%3A%20nf.resolvedOptions()%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20format%3A%20nf.format(1234567.89)%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%7D%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20Collator%3A%20typeof%20Intl.Collator%20%3D%3D%3D%20'function'%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20PluralRules%3A%20typeof%20Intl.PluralRules%20%3D%3D%3D%20'function'%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20RelativeTimeFormat%3A%20typeof%20Intl.RelativeTimeFormat%20%3D%3D%3D%20'function'%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20ListFormat%3A%20typeof%20Intl.ListFormat%20%3D%3D%3D%20'function'%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20getCanonicalLocales%3A%20typeof%20Intl.getCanonicalLocales%20%3D%3D%3D%20'function'%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20supportedValuesOf%3A%20typeof%20Intl.supportedValuesOf%20%3D%3D%3D%20'function'%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%7D%3B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%7D%20else%20%7B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20report.intl%20%3D%20%7B%20error%3A%20'Intl%20not%20available'%20%7D%3B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%7D%0A%20%20%20%20%20%20%20%20%20%20%20%20%7D%20catch%20(e)%20%7B%20addError('intl'%2C%20e)%3B%20%7D%0A%0A%20%20%20%20%20%20%20%20%20%20%20%20%2F%2F%20----------------------------------------------------------------------%0A%20%20%20%20%20%20%20%20%20%20%20%20%2F%2F%209.%20PLUGINS%20%26%20MIME%20TYPES%0A%20%20%20%20%20%20%20%20%20%20%20%20%2F%2F%20----------------------------------------------------------------------%0A%20%20%20%20%20%20%20%20%20%20%20%20try%20%7B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20const%20plugins%20%3D%20navigator.plugins%3B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20if%20(plugins)%20%7B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20for%20(let%20i%20%3D%200%3B%20i%20%3C%20plugins.length%3B%20i%2B%2B)%20%7B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20const%20plugin%20%3D%20plugins%5Bi%5D%3B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20const%20mimeTypes%20%3D%20%5B%5D%3B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20for%20(let%20j%20%3D%200%3B%20j%20%3C%20plugin.length%3B%20j%2B%2B)%20%7B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20const%20mt%20%3D%20plugin%5Bj%5D%3B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20mimeTypes.push(%7B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20type%3A%20mt.type%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20suffixes%3A%20mt.suffixes%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20description%3A%20mt.description%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%7D)%3B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%7D%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20report.plugins.push(%7B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20name%3A%20plugin.name%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20filename%3A%20plugin.filename%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20description%3A%20plugin.description%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20length%3A%20plugin.length%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20mimeTypes%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%7D)%3B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%7D%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%7D%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20const%20mimeTypes%20%3D%20navigator.mimeTypes%3B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20if%20(mimeTypes)%20%7B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20for%20(let%20i%20%3D%200%3B%20i%20%3C%20mimeTypes.length%3B%20i%2B%2B)%20%7B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20const%20mt%20%3D%20mimeTypes%5Bi%5D%3B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20report.mimeTypes.push(%7B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20type%3A%20mt.type%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20suffixes%3A%20mt.suffixes%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20description%3A%20mt.description%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20enabledPlugin%3A%20mt.enabledPlugin%20%3F%20mt.enabledPlugin.name%20%3A%20null%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%7D)%3B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%7D%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%7D%0A%20%20%20%20%20%20%20%20%20%20%20%20%7D%20catch%20(e)%20%7B%20addError('plugins'%2C%20e)%3B%20%7D%0A%0A%20%20%20%20%20%20%20%20%20%20%20%20%2F%2F%20----------------------------------------------------------------------%0A%20%20%20%20%20%20%20%20%20%20%20%20%2F%2F%2010.%20PERMISSIONS%0A%20%20%20%20%20%20%20%20%20%20%20%20%2F%2F%20----------------------------------------------------------------------%0A%20%20%20%20%20%20%20%20%20%20%20%20try%20%7B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20if%20(navigator.permissions%20%26%26%20navigator.permissions.query)%20%7B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20const%20perms%20%3D%20%5B'notifications'%2C%20'geolocation'%2C%20'camera'%2C%20'microphone'%5D%3B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20for%20(const%20perm%20of%20perms)%20%7B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20try%20%7B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20const%20result%20%3D%20await%20navigator.permissions.query(%7B%20name%3A%20perm%20%7D)%3B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20report.permissions%5Bperm%5D%20%3D%20result.state%3B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%7D%20catch%20(e)%20%7B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20report.permissions%5Bperm%5D%20%3D%20'error%3A%20'%20%2B%20e.message%3B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%7D%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%7D%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%7D%0A%20%20%20%20%20%20%20%20%20%20%20%20%7D%20catch%20(e)%20%7B%20addError('permissions'%2C%20e)%3B%20%7D%0A%0A%20%20%20%20%20%20%20%20%20%20%20%20%2F%2F%20----------------------------------------------------------------------%0A%20%20%20%20%20%20%20%20%20%20%20%20%2F%2F%2011.%20MEDIA%20DEVICES%0A%20%20%20%20%20%20%20%20%20%20%20%20%2F%2F%20----------------------------------------------------------------------%0A%20%20%20%20%20%20%20%20%20%20%20%20try%20%7B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20if%20(navigator.mediaDevices%20%26%26%20navigator.mediaDevices.enumerateDevices)%20%7B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20const%20devices%20%3D%20await%20navigator.mediaDevices.enumerateDevices()%3B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20report.mediaDevices%20%3D%20devices.map(d%20%3D%3E%20(%7B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20kind%3A%20d.kind%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20label%3A%20d.label%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20deviceId%3A%20d.deviceId%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20groupId%3A%20d.groupId%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%7D))%3B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%7D%0A%20%20%20%20%20%20%20%20%20%20%20%20%7D%20catch%20(e)%20%7B%20addError('mediaDevices'%2C%20e)%3B%20%7D%0A%0A%20%20%20%20%20%20%20%20%20%20%20%20%2F%2F%20----------------------------------------------------------------------%0A%20%20%20%20%20%20%20%20%20%20%20%20%2F%2F%2012.%20BATTERY%0A%20%20%20%20%20%20%20%20%20%20%20%20%2F%2F%20----------------------------------------------------------------------%0A%20%20%20%20%20%20%20%20%20%20%20%20try%20%7B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20if%20(navigator.getBattery)%20%7B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20const%20battery%20%3D%20await%20navigator.getBattery()%3B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20report.battery%20%3D%20%7B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20charging%3A%20battery.charging%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20chargingTime%3A%20battery.chargingTime%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20dischargingTime%3A%20battery.dischargingTime%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20level%3A%20battery.level%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%7D%3B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%7D%0A%20%20%20%20%20%20%20%20%20%20%20%20%7D%20catch%20(e)%20%7B%20addError('battery'%2C%20e)%3B%20%7D%0A%0A%20%20%20%20%20%20%20%20%20%20%20%20%2F%2F%20----------------------------------------------------------------------%0A%20%20%20%20%20%20%20%20%20%20%20%20%2F%2F%2013.%20WEBRTC%0A%20%20%20%20%20%20%20%20%20%20%20%20%2F%2F%20----------------------------------------------------------------------%0A%20%20%20%20%20%20%20%20%20%20%20%20try%20%7B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20if%20(window.RTCPeerConnection)%20%7B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20const%20pc%20%3D%20new%20RTCPeerConnection(%7B%20iceServers%3A%20%5B%5D%20%7D)%3B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20const%20offer%20%3D%20await%20pc.createOffer()%3B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20report.webrtc%20%3D%20%7B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20offerSDP%3A%20offer.sdp%20%3F%20offer.sdp.substring(0%2C%20500)%20%3A%20null%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20hasHostCandidates%3A%20offer.sdp%20%3F%20offer.sdp.includes('typ%20host')%20%3A%20false%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%7D%3B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20pc.close()%3B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%7D%0A%20%20%20%20%20%20%20%20%20%20%20%20%7D%20catch%20(e)%20%7B%20addError('webrtc'%2C%20e)%3B%20%7D%0A%0A%20%20%20%20%20%20%20%20%20%20%20%20%2F%2F%20----------------------------------------------------------------------%0A%20%20%20%20%20%20%20%20%20%20%20%20%2F%2F%2014.%20MATCHMEDIA%0A%20%20%20%20%20%20%20%20%20%20%20%20%2F%2F%20----------------------------------------------------------------------%0A%20%20%20%20%20%20%20%20%20%20%20%20try%20%7B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20if%20(window.matchMedia)%20%7B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20const%20queries%20%3D%20%5B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20'(prefers-color-scheme%3A%20dark)'%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20'(prefers-color-scheme%3A%20light)'%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20'(prefers-reduced-motion%3A%20reduce)'%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20'(prefers-reduced-motion%3A%20no-preference)'%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20'(hover%3A%20hover)'%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20'(hover%3A%20none)'%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20'(any-pointer%3A%20fine)'%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20'(any-pointer%3A%20coarse)'%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20'(pointer%3A%20fine)'%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20'(pointer%3A%20coarse)'%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20'(prefers-contrast%3A%20more)'%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20'(prefers-contrast%3A%20less)'%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20'(prefers-contrast%3A%20no-preference)'%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20'(forced-colors%3A%20active)'%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20'(forced-colors%3A%20none)'%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20'(display-mode%3A%20browser)'%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20'(orientation%3A%20landscape)'%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20'(orientation%3A%20portrait)'%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%5D%3B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20for%20(const%20q%20of%20queries)%20%7B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20const%20mql%20%3D%20window.matchMedia(q)%3B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20report.matchMedia%5Bq%5D%20%3D%20%7B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20media%3A%20mql.media%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20matches%3A%20mql.matches%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%7D%3B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%7D%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%7D%0A%20%20%20%20%20%20%20%20%20%20%20%20%7D%20catch%20(e)%20%7B%20addError('matchMedia'%2C%20e)%3B%20%7D%0A%0A%20%20%20%20%20%20%20%20%20%20%20%20%2F%2F%20----------------------------------------------------------------------%0A%20%20%20%20%20%20%20%20%20%20%20%20%2F%2F%2015.%20VISIBILITY%0A%20%20%20%20%20%20%20%20%20%20%20%20%2F%2F%20----------------------------------------------------------------------%0A%20%20%20%20%20%20%20%20%20%20%20%20try%20%7B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20report.visibility%20%3D%20%7B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20hidden%3A%20document.hidden%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20visibilityState%3A%20document.visibilityState%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%7D%3B%0A%20%20%20%20%20%20%20%20%20%20%20%20%7D%20catch%20(e)%20%7B%20addError('visibility'%2C%20e)%3B%20%7D%0A%0A%20%20%20%20%20%20%20%20%20%20%20%20%2F%2F%20----------------------------------------------------------------------%0A%20%20%20%20%20%20%20%20%20%20%20%20%2F%2F%2016.%20WINDOW.CHROME%0A%20%20%20%20%20%20%20%20%20%20%20%20%2F%2F%20----------------------------------------------------------------------%0A%20%20%20%20%20%20%20%20%20%20%20%20try%20%7B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20if%20(window.chrome)%20%7B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20report.chrome%20%3D%20%7B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20runtime%3A%20!!window.chrome.runtime%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20app%3A%20!!window.chrome.app%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20csi%3A%20typeof%20window.chrome.csi%20%3D%3D%3D%20'function'%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20loadTimes%3A%20typeof%20window.chrome.loadTimes%20%3D%3D%3D%20'function'%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20runtimeOnConnect%3A%20typeof%20window.chrome.runtime%3F.onConnect%20%3D%3D%3D%20'object'%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20runtimeOnMessage%3A%20typeof%20window.chrome.runtime%3F.onMessage%20%3D%3D%3D%20'object'%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20runtimeSendMessage%3A%20typeof%20window.chrome.runtime%3F.sendMessage%20%3D%3D%3D%20'function'%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20runtimeConnect%3A%20typeof%20window.chrome.runtime%3F.connect%20%3D%3D%3D%20'function'%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20runtimeGetManifest%3A%20typeof%20window.chrome.runtime%3F.getManifest%20%3D%3D%3D%20'function'%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20runtimeGetURL%3A%20typeof%20window.chrome.runtime%3F.getURL%20%3D%3D%3D%20'function'%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20runtimeId%3A%20window.chrome.runtime%3F.id%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%7D%3B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%7D%20else%20%7B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20report.chrome%20%3D%20%7B%20present%3A%20false%20%7D%3B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%7D%0A%20%20%20%20%20%20%20%20%20%20%20%20%7D%20catch%20(e)%20%7B%20addError('chrome'%2C%20e)%3B%20%7D%0A%0A%20%20%20%20%20%20%20%20%20%20%20%20%2F%2F%20----------------------------------------------------------------------%0A%20%20%20%20%20%20%20%20%20%20%20%20%2F%2F%2017.%20DATE%20%2F%20TIMEZONE%0A%20%20%20%20%20%20%20%20%20%20%20%20%2F%2F%20----------------------------------------------------------------------%0A%20%20%20%20%20%20%20%20%20%20%20%20try%20%7B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20const%20now%20%3D%20new%20Date()%3B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20const%20jan%20%3D%20new%20Date('2024-01-01T00%3A00%3A00Z')%3B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20const%20jul%20%3D%20new%20Date('2024-07-01T00%3A00%3A00Z')%3B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20report.date%20%3D%20%7B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20now%3A%20now.toString()%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20nowISO%3A%20now.toISOString()%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20getTimezoneOffset%3A%20now.getTimezoneOffset()%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20janOffset%3A%20jan.getTimezoneOffset()%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20julOffset%3A%20jul.getTimezoneOffset()%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20dstDiff%3A%20jan.getTimezoneOffset()%20-%20jul.getTimezoneOffset()%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20toLocaleDateString%3A%20now.toLocaleDateString('en-US')%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20toLocaleTimeString%3A%20now.toLocaleTimeString('en-US')%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20toLocaleString%3A%20now.toLocaleString('en-US')%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%7D%3B%0A%20%20%20%20%20%20%20%20%20%20%20%20%7D%20catch%20(e)%20%7B%20addError('date'%2C%20e)%3B%20%7D%0A%0A%20%20%20%20%20%20%20%20%20%20%20%20%2F%2F%20----------------------------------------------------------------------%0A%20%20%20%20%20%20%20%20%20%20%20%20%2F%2F%2018.%20FONTS%0A%20%20%20%20%20%20%20%20%20%20%20%20%2F%2F%20----------------------------------------------------------------------%0A%20%20%20%20%20%20%20%20%20%20%20%20try%20%7B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20const%20testFonts%20%3D%20%5B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20'Arial'%2C%20'Arial%20Black'%2C%20'Calibri'%2C%20'Cambria'%2C%20'Comic%20Sans%20MS'%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20'Consolas'%2C%20'Courier%20New'%2C%20'Georgia'%2C%20'Impact'%2C%20'Lucida%20Console'%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20'Microsoft%20Sans%20Serif'%2C%20'Segoe%20UI'%2C%20'Tahoma'%2C%20'Times%20New%20Roman'%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20'Trebuchet%20MS'%2C%20'Verdana'%2C%20'Webdings'%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20'San%20Francisco'%2C%20'Helvetica'%2C%20'Avenir'%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20'DejaVu%20Sans'%2C%20'Liberation%20Sans'%2C%20'Noto%20Sans'%2C%20'Ubuntu'%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20'Roboto'%2C%20'Droid%20Sans'%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%5D%3B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20const%20available%20%3D%20%5B%5D%3B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%2F%2F%20Try%20document.fonts.check%20first%20(standard%20API)%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20if%20(document.fonts%20%26%26%20document.fonts.check)%20%7B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20for%20(const%20font%20of%20testFonts)%20%7B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20if%20(document.fonts.check(%6012px%20%22%24%7Bfont%7D%22%60))%20%7B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20available.push(font)%3B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%7D%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%7D%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%7D%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%2F%2F%20Fallback%3A%20use%20global%20font%20list%20from%20prelude%20(if%20document.fonts.check%20not%20available%20or%20returned%20empty)%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%2F%2F%20KYVELIX-W82B%3A%20engine%20internals%20moved%20to%20the%20symbol%20registry.%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20const%20reg%20%3D%20globalThis%5BSymbol.for('kyvelix.internal')%5D%3B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20const%20preludeFontList%20%3D%20(reg%20%26%26%20reg.__kyvelix_font_list)%20%7C%7C%20window.__kyvelix_font_list%3B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20if%20(available.length%20%3D%3D%3D%200%20%26%26%20preludeFontList)%20%7B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20const%20preludeFonts%20%3D%20preludeFontList%3B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20for%20(const%20font%20of%20testFonts)%20%7B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20if%20(preludeFonts.includes(font))%20%7B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20available.push(font)%3B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%7D%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%7D%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%7D%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20report.fonts%20%3D%20%7B%20available%2C%20count%3A%20available.length%20%7D%3B%0A%20%20%20%20%20%20%20%20%20%20%20%20%7D%20catch%20(e)%20%7B%20addError('fonts'%2C%20e)%3B%20%7D%0A%0A%20%20%20%20%20%20%20%20%20%20%20%20%2F%2F%20----------------------------------------------------------------------%0A%20%20%20%20%20%20%20%20%20%20%20%20%2F%2F%2019.%20TO_STRING%20TAGS%0A%20%20%20%20%20%20%20%20%20%20%20%20%2F%2F%20----------------------------------------------------------------------%0A%20%20%20%20%20%20%20%20%20%20%20%20try%20%7B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20report.toStringTags%20%3D%20%7B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20navigator%3A%20Object.prototype.toString.call(navigator)%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20screen%3A%20Object.prototype.toString.call(screen)%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20window%3A%20Object.prototype.toString.call(window)%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20performance%3A%20Object.prototype.toString.call(performance)%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20document%3A%20Object.prototype.toString.call(document)%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20location%3A%20Object.prototype.toString.call(location)%2C%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20history%3A%20Object.prototype.toString.call(history)%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%7D%3B%0A%20%20%20%20%20%20%20%20%20%20%20%20%7D%20catch%20(e)%20%7B%20addError('toStringTags'%2C%20e)%3B%20%7D%0A%0A%20%20%20%20%20%20%20%20%20%20%20%20%2F%2F%20----------------------------------------------------------------------%0A%20%20%20%20%20%20%20%20%20%20%20%20%2F%2F%2020.%20AUTOMATION%20TELLS%0A%20%20%20%20%20%20%20%20%20%20%20%20%2F%2F%20----------------------------------------------------------------------%0A%20%20%20%20%20%20%20%20%20%20%20%20try%20%7B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20const%20tells%20%3D%20%5B%5D%3B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20for%20(const%20key%20of%20Object.keys(window))%20%7B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20if%20(key.startsWith('cdc_')%20%7C%7C%20key.startsWith('%24cdc_')%20%7C%7C%20key.startsWith('__webdriver'))%20%7B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20tells.push(key)%3B%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%7D%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%7D%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20report.automationTells%20%3D%20tells%3B%0A%20%20%20%20%20%20%20%20%20%20%20%20%7D%20catch%20(e)%20%7B%20addError('automationTells'%2C%20e)%3B%20%7D%0A%0A%20%20%20%20%20%20%20%20%20%20%20%20%2F%2F%20----------------------------------------------------------------------%0A%20%20%20%20%20%20%20%20%20%20%20%20%2F%2F%20FINALIZE%0A%20%20%20%20%20%20%20%20%20%20%20%20%2F%2F%20----------------------------------------------------------------------%0A%20%20%20%20%20%20%20%20%20%20%20%20window.__fpReport%20%3D%20report%3B%0A%20%20%20%20%20%20%20%20%20%20%20%20%0A%20%20%20%20%20%20%20%20%20%20%20%20%2F%2F%20Display%20results%0A%20%20%20%20%20%20%20%20%20%20%20%20document.getElementById('status').innerHTML%20%3D%20'%3Cspan%20class%3D%22pass%22%3E%E2%9C%93%20Probes%20complete%3C%2Fspan%3E'%3B%0A%20%20%20%20%20%20%20%20%20%20%20%20document.getElementById('report').textContent%20%3D%20JSON.stringify(report%2C%20null%2C%202)%3B%0A%20%20%20%20%20%20%20%20%20%20%20%20%0A%20%20%20%20%20%20%20%20%20%20%20%20%2F%2F%20Summary%0A%20%20%20%20%20%20%20%20%20%20%20%20const%20summary%20%3D%20document.createElement('div')%3B%0A%20%20%20%20%20%20%20%20%20%20%20%20summary.className%20%3D%20'section'%3B%0A%20%20%20%20%20%20%20%20%20%20%20%20summary.innerHTML%20%3D%20%60%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%3Ch2%3ESummary%3C%2Fh2%3E%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%3Cdiv%20class%3D%22result%22%3E%3Cspan%20class%3D%22key%22%3EUser%20Agent%3A%3C%2Fspan%3E%20%3Cspan%20class%3D%22value%22%3E%24%7Breport.userAgent%7D%3C%2Fspan%3E%3C%2Fdiv%3E%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%3Cdiv%20class%3D%22result%22%3E%3Cspan%20class%3D%22key%22%3EPlatform%3A%3C%2Fspan%3E%20%3Cspan%20class%3D%22value%22%3E%24%7Breport.navigator.platform%7D%3C%2Fspan%3E%3C%2Fdiv%3E%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%3Cdiv%20class%3D%22result%22%3E%3Cspan%20class%3D%22key%22%3EScreen%3A%3C%2Fspan%3E%20%3Cspan%20class%3D%22value%22%3E%24%7Breport.screen.width%7Dx%24%7Breport.screen.height%7D%20(avail%3A%20%24%7Breport.screen.availWidth%7Dx%24%7Breport.screen.availHeight%7D)%3C%2Fspan%3E%3C%2Fdiv%3E%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%3Cdiv%20class%3D%22result%22%3E%3Cspan%20class%3D%22key%22%3EViewport%3A%3C%2Fspan%3E%20%3Cspan%20class%3D%22value%22%3E%24%7Breport.window.innerWidth%7Dx%24%7Breport.window.innerHeight%7D%20(DPR%3A%20%24%7Breport.window.devicePixelRatio%7D)%3C%2Fspan%3E%3C%2Fdiv%3E%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%3Cdiv%20class%3D%22result%22%3E%3Cspan%20class%3D%22key%22%3EWebGL%20Vendor%3A%3C%2Fspan%3E%20%3Cspan%20class%3D%22value%22%3E%24%7Breport.webgl.webgl1%3F.vendor%20%7C%7C%20'N%2FA'%7D%3C%2Fspan%3E%3C%2Fdiv%3E%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%3Cdiv%20class%3D%22result%22%3E%3Cspan%20class%3D%22key%22%3EWebGL%20Renderer%3A%3C%2Fspan%3E%20%3Cspan%20class%3D%22value%22%3E%24%7Breport.webgl.webgl1%3F.renderer%20%7C%7C%20'N%2FA'%7D%3C%2Fspan%3E%3C%2Fdiv%3E%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%3Cdiv%20class%3D%22result%22%3E%3Cspan%20class%3D%22key%22%3EHardware%20Concurrency%3A%3C%2Fspan%3E%20%3Cspan%20class%3D%22value%22%3E%24%7Breport.navigator.hardwareConcurrency%7D%3C%2Fspan%3E%3C%2Fdiv%3E%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%3Cdiv%20class%3D%22result%22%3E%3Cspan%20class%3D%22key%22%3EDevice%20Memory%3A%3C%2Fspan%3E%20%3Cspan%20class%3D%22value%22%3E%24%7Breport.navigator.deviceMemory%7D%20GB%3C%2Fspan%3E%3C%2Fdiv%3E%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%3Cdiv%20class%3D%22result%22%3E%3Cspan%20class%3D%22key%22%3ETimezone%20Offset%3A%3C%2Fspan%3E%20%3Cspan%20class%3D%22value%22%3E%24%7Breport.date.getTimezoneOffset()%7D%20min%20(Jan%3A%20%24%7Breport.date.janOffset%7D%2C%20Jul%3A%20%24%7Breport.date.julOffset%7D)%3C%2Fspan%3E%3C%2Fdiv%3E%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%3Cdiv%20class%3D%22result%22%3E%3Cspan%20class%3D%22key%22%3EPlugins%3A%3C%2Fspan%3E%20%3Cspan%20class%3D%22value%22%3E%24%7Breport.plugins.length%7D%3C%2Fspan%3E%3C%2Fdiv%3E%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%3Cdiv%20class%3D%22result%22%3E%3Cspan%20class%3D%22key%22%3EMime%20Types%3A%3C%2Fspan%3E%20%3Cspan%20class%3D%22value%22%3E%24%7Breport.mimeTypes.length%7D%3C%2Fspan%3E%3C%2Fdiv%3E%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%3Cdiv%20class%3D%22result%22%3E%3Cspan%20class%3D%22key%22%3Ewindow.chrome%3A%3C%2Fspan%3E%20%3Cspan%20class%3D%22value%22%3E%24%7Breport.chrome.present%20!%3D%3D%20false%20%3F%20'present'%20%3A%20'MISSING'%7D%3C%2Fspan%3E%3C%2Fdiv%3E%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%3Cdiv%20class%3D%22result%22%3E%3Cspan%20class%3D%22key%22%3Enavigator.webdriver%3A%3C%2Fspan%3E%20%3Cspan%20class%3D%22value%22%3E%24%7Breport.navigator.webdriver%7D%3C%2Fspan%3E%3C%2Fdiv%3E%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%3Cdiv%20class%3D%22result%22%3E%3Cspan%20class%3D%22key%22%3EAutomation%20Tells%3A%3C%2Fspan%3E%20%3Cspan%20class%3D%22value%22%3E%24%7Breport.automationTells.length%20%3E%200%20%3F%20report.automationTells.join('%2C%20')%20%3A%20'none'%7D%3C%2Fspan%3E%3C%2Fdiv%3E%0A%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%20%3Cdiv%20class%3D%22result%22%3E%3Cspan%20class%3D%22key%22%3EErrors%3A%3C%2Fspan%3E%20%3Cspan%20class%3D%22value%22%3E%24%7Breport.errors.length%7D%3C%2Fspan%3E%3C%2Fdiv%3E%0A%20%20%20%20%20%20%20%20%20%20%20%20%60%3B%0A%20%20%20%20%20%20%20%20%20%20%20%20document.getElementById('results').appendChild(summary)%3B%0A%20%20%20%20%20%20%20%20%20%20%20%20%0A%20%20%20%20%20%20%20%20%20%20%20%20console.log('Fingerprint%20probe%20complete.%20Report%20available%20at%20window.__fpReport')%3B%0A%20%20%20%20%20%20%20%20%7D)()%3B%0A%20%20%20%20%3C%2Fscript%3E%0A%3C%2Fbody%3E%0A%3C%2Fhtml%3E",
+        "entryType": "navigation",
+        "startTime": 549.732294,
+        "duration": 0,
+        "nextHopProtocol": "http/1.1"
+      }
+    ],
+    "memory": {
+      "jsHeapSizeLimit": 4294705152,
+      "totalJSHeapSize": 0,
+      "usedJSHeapSize": 0
+    },
+    "getEntriesByType": true,
+    "getEntriesByName": true,
+    "getEntries": true
+  },
+  "intl": {
+    "DateTimeFormat": {
+      "resolvedOptions": {
+        "locale": "en-US",
+        "calendar": "gregory",
+        "numberingSystem": "latn",
+        "timeZone": "America/Los_Angeles",
+        "year": "numeric",
+        "month": "numeric",
+        "day": "numeric"
+      },
+      "format": "12/31/2023",
+      "formatToParts": [
+        {
+          "type": "month",
+          "value": "12"
+        },
+        {
+          "type": "literal",
+          "value": "/"
+        },
+        {
+          "type": "day",
+          "value": "31"
+        },
+        {
+          "type": "literal",
+          "value": "/"
+        },
+        {
+          "type": "year",
+          "value": "2023"
+        }
+      ]
+    },
+    "NumberFormat": {
+      "resolvedOptions": {
+        "locale": "en-US",
+        "numberingSystem": "latn",
+        "style": "decimal",
+        "minimumIntegerDigits": 1,
+        "minimumFractionDigits": 0,
+        "maximumFractionDigits": 3,
+        "useGrouping": "auto",
+        "notation": "standard",
+        "signDisplay": "auto",
+        "roundingIncrement": 1,
+        "roundingMode": "halfExpand",
+        "roundingPriority": "auto",
+        "trailingZeroDisplay": "auto"
+      },
+      "format": "1,234,567.89"
+    },
+    "Collator": true,
+    "PluralRules": true,
+    "RelativeTimeFormat": true,
+    "ListFormat": true,
+    "getCanonicalLocales": true,
+    "supportedValuesOf": true
+  },
+  "plugins": [
+    {
+      "name": "PDF Viewer",
+      "filename": "internal-pdf-viewer",
+      "description": "Portable Document Format",
+      "length": 1,
+      "mimeTypes": [
+        {
+          "type": "application/pdf",
+          "suffixes": "pdf",
+          "description": "Portable Document Format"
+        }
+      ]
+    },
+    {
+      "name": "Chrome PDF Viewer",
+      "filename": "mhjfbmdgcfjbbpaeojofohoefgiehjai",
+      "description": "Portable Document Format",
+      "length": 1,
+      "mimeTypes": [
+        {
+          "type": "application/pdf",
+          "suffixes": "pdf",
+          "description": "Portable Document Format"
+        }
+      ]
+    },
+    {
+      "name": "Chromium PDF Viewer",
+      "filename": "internal-pdf-viewer",
+      "description": "Portable Document Format",
+      "length": 1,
+      "mimeTypes": [
+        {
+          "type": "application/pdf",
+          "suffixes": "pdf",
+          "description": "Portable Document Format"
+        }
+      ]
+    },
+    {
+      "name": "Microsoft Edge PDF Viewer",
+      "filename": "internal-pdf-viewer",
+      "description": "Portable Document Format",
+      "length": 1,
+      "mimeTypes": [
+        {
+          "type": "application/pdf",
+          "suffixes": "pdf",
+          "description": "Portable Document Format"
+        }
+      ]
+    },
+    {
+      "name": "WebKit built-in PDF",
+      "filename": "webkit-pdf-viewer",
+      "description": "Portable Document Format",
+      "length": 1,
+      "mimeTypes": [
+        {
+          "type": "application/pdf",
+          "suffixes": "pdf",
+          "description": "Portable Document Format"
+        }
+      ]
+    }
+  ],
+  "mimeTypes": [
+    {
+      "type": "application/pdf",
+      "suffixes": "pdf",
+      "description": "Portable Document Format",
+      "enabledPlugin": "PDF Viewer"
+    },
+    {
+      "type": "application/x-google-chrome-pdf",
+      "suffixes": "pdf",
+      "description": "Portable Document Format",
+      "enabledPlugin": "Chrome PDF Viewer"
+    }
+  ],
+  "permissions": {
+    "notifications": "denied",
+    "geolocation": "prompt",
+    "camera": "prompt",
+    "microphone": "prompt"
+  },
+  "mediaDevices": [],
+  "battery": {},
+  "webrtc": {},
+  "matchMedia": {
+    "(prefers-color-scheme: dark)": {
+      "media": "(prefers-color-scheme: dark)",
+      "matches": false
+    },
+    "(prefers-color-scheme: light)": {
+      "media": "(prefers-color-scheme: light)",
+      "matches": true
+    },
+    "(prefers-reduced-motion: reduce)": {
+      "media": "(prefers-reduced-motion: reduce)",
+      "matches": false
+    },
+    "(prefers-reduced-motion: no-preference)": {
+      "media": "(prefers-reduced-motion: no-preference)",
+      "matches": true
+    },
+    "(hover: hover)": {
+      "media": "(hover: hover)",
+      "matches": true
+    },
+    "(hover: none)": {
+      "media": "(hover: none)",
+      "matches": false
+    },
+    "(any-pointer: fine)": {
+      "media": "(any-pointer: fine)",
+      "matches": true
+    },
+    "(any-pointer: coarse)": {
+      "media": "(any-pointer: coarse)",
+      "matches": false
+    },
+    "(pointer: fine)": {
+      "media": "(pointer: fine)",
+      "matches": true
+    },
+    "(pointer: coarse)": {
+      "media": "(pointer: coarse)",
+      "matches": false
+    },
+    "(prefers-contrast: more)": {
+      "media": "(prefers-contrast: more)",
+      "matches": false
+    },
+    "(prefers-contrast: less)": {
+      "media": "(prefers-contrast: less)",
+      "matches": false
+    },
+    "(prefers-contrast: no-preference)": {
+      "media": "(prefers-contrast: no-preference)",
+      "matches": true
+    },
+    "(forced-colors: active)": {
+      "media": "(forced-colors: active)",
+      "matches": false
+    },
+    "(forced-colors: none)": {
+      "media": "(forced-colors: none)",
+      "matches": true
+    },
+    "(display-mode: browser)": {
+      "media": "(display-mode: browser)",
+      "matches": true
+    },
+    "(orientation: landscape)": {
+      "media": "(orientation: landscape)",
+      "matches": true
+    },
+    "(orientation: portrait)": {
+      "media": "(orientation: portrait)",
+      "matches": false
+    }
+  },
+  "visibility": {
+    "hidden": false,
+    "visibilityState": "visible"
+  },
+  "chrome": {
+    "runtime": true,
+    "app": true,
+    "csi": true,
+    "loadTimes": true,
+    "runtimeOnConnect": true,
+    "runtimeOnMessage": true,
+    "runtimeSendMessage": true,
+    "runtimeConnect": true,
+    "runtimeGetManifest": true,
+    "runtimeGetURL": true,
+    "runtimeId": "dummy-extension-id"
+  },
+  "date": {
+    "now": "Tue Dec 22 2026 00:59:55 GMT-0800 (Pacific Standard Time)",
+    "nowISO": "2026-12-22T08:59:55.618Z",
+    "getTimezoneOffset": 480,
+    "janOffset": 480,
+    "julOffset": 420,
+    "dstDiff": 60,
+    "toLocaleDateString": "12/22/2026",
+    "toLocaleTimeString": "12:59:55 AM",
+    "toLocaleString": "12/22/2026, 12:59:55 AM"
+  },
+  "fonts": {
+    "available": [
+      "Arial",
+      "Arial Black",
+      "Calibri",
+      "Cambria",
+      "Comic Sans MS",
+      "Consolas",
+      "Courier New",
+      "Georgia",
+      "Impact",
+      "Lucida Console",
+      "Microsoft Sans Serif",
+      "Segoe UI",
+      "Tahoma",
+      "Times New Roman",
+      "Trebuchet MS",
+      "Verdana",
+      "Webdings"
+    ],
+    "count": 17
+  },
+  "toStringTags": {
+    "navigator": "[object Navigator]",
+    "screen": "[object Screen]",
+    "window": "[object Window]",
+    "performance": "[object Object]",
+    "document": "[object HTMLDocument]",
+    "location": "[object Object]",
+    "history": "[object History]"
+  },
+  "automationTells": [],
+  "errors": [
+    {
+      "context": "offlineAudio",
+      "message": "TypeError: null is not an object (evaluating 'originalStartRendering.call')",
+      "stack": "value@fingerprint-prelude.js:967:39\n@frame-script.js:251:60"
+    },
+    {
+      "context": "webrtc",
+      "message": "TypeError: null is not an object (evaluating 'originalCreateOffer.call')",
+      "stack": "value@fingerprint-prelude.js:1079:27\n@frame-script.js:416:55"
+    }
+  ]
+}

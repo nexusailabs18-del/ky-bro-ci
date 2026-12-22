@@ -1,0 +1,140 @@
+{
+  "meta": {
+    "generatedAt": "2026-10-30T05:26:52.418Z",
+    "chromeBinary": "/mnt/temp/chrome-for-testing/chrome-linux64/chrome",
+    "chromedriver": "/mnt/temp/chrome-for-testing/chromedriver-linux64/chromedriver",
+    "chromeDriverVersion": "131.0.6778.33",
+    "seleniumVersion": "4.27.0",
+    "fixtureBase": "http://127.0.0.1:9500",
+    "kyvelixCdpPort": 9333
+  },
+  "results": [
+    {
+      "name": "session created (W3C WebDriver)",
+      "ok": true,
+      "detail": "chromedriver 131.0.6778.33"
+    },
+    {
+      "name": "get + getTitle",
+      "ok": true,
+      "detail": "title=\"simple\""
+    },
+    {
+      "name": "findElement + getText",
+      "ok": true,
+      "detail": "text=\"simple\""
+    },
+    {
+      "name": "executeScript",
+      "ok": true,
+      "detail": "result=2"
+    },
+    {
+      "name": "executeScript navigator.userAgent",
+      "ok": true,
+      "detail": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, l…"
+    },
+    {
+      "name": "subresource CSS applied",
+      "ok": true,
+      "detail": "fontWeight=700"
+    },
+    {
+      "name": "subresource JS executed",
+      "ok": true,
+      "detail": "{\"loaded\":true,\"n\":1}"
+    },
+    {
+      "name": "POST form echo",
+      "ok": true,
+      "detail": "field=value"
+    },
+    {
+      "name": "cookies set/get",
+      "ok": true,
+      "detail": "{\"domain\":\"127.0.0.1\",\"httpOnly\":false,\"name\":\"kyref\",\"path\":\"/\",\"sameSite\":\"Lax\",\"secure\":false,\"value\":\"1\"}"
+    },
+    {
+      "name": "window getRect",
+      "ok": true,
+      "detail": "{\"height\":720,\"width\":1280,\"x\":10,\"y\":10}"
+    },
+    {
+      "name": "takeScreenshot",
+      "ok": true,
+      "detail": "7796 b64 chars"
+    },
+    {
+      "name": "explicit wait (until.elementLocated)",
+      "ok": true
+    },
+    {
+      "name": "navigate().back()",
+      "ok": true,
+      "detail": "title=\"simple\""
+    },
+    {
+      "name": "CDP coexists with WebDriver",
+      "ok": true,
+      "detail": "CDP Browser.getVersion -> Chrome/131.0.6778.33"
+    },
+    {
+      "name": "KYVELIX exposes GET /session (WebDriver)",
+      "finding": true,
+      "ok": false,
+      "detail": "absent — no W3C WebDriver surface"
+    },
+    {
+      "name": "KYVELIX exposes GET /status (WebDriver)",
+      "finding": true,
+      "ok": false,
+      "detail": "absent — no W3C WebDriver surface"
+    },
+    {
+      "name": "KYVELIX exposes /json/version (CDP)",
+      "finding": true,
+      "ok": true,
+      "detail": "present"
+    },
+    {
+      "name": "W3C WebDriver session against KYVELIX CDP port",
+      "finding": true,
+      "ok": false,
+      "detail": "Unable to parse new session response: {\"error\":\"not found\"}"
+    }
+  ],
+  "summary": {
+    "referenceSmoke": {
+      "total": 14,
+      "passed": 14,
+      "failed": 0
+    },
+    "gapAnalysisFindings": [
+      {
+        "name": "KYVELIX exposes GET /session (WebDriver)",
+        "finding": true,
+        "ok": false,
+        "detail": "absent — no W3C WebDriver surface"
+      },
+      {
+        "name": "KYVELIX exposes GET /status (WebDriver)",
+        "finding": true,
+        "ok": false,
+        "detail": "absent — no W3C WebDriver surface"
+      },
+      {
+        "name": "KYVELIX exposes /json/version (CDP)",
+        "finding": true,
+        "ok": true,
+        "detail": "present"
+      },
+      {
+        "name": "W3C WebDriver session against KYVELIX CDP port",
+        "finding": true,
+        "ok": false,
+        "detail": "Unable to parse new session response: {\"error\":\"not found\"}"
+      }
+    ],
+    "canSeleniumDriveKyvelix": false
+  }
+}
