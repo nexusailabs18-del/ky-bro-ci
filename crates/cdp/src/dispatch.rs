@@ -461,6 +461,136 @@ fn ky_pump_rounds(
     rounds
 }
 
+/// KYVELIX-W635A: ONE pump round (the first round of `ky_pump_rounds`).
+///
+/// Used for the pre-eval pump: a single round fires every timer that is
+/// already DUE (the shim's pump drains the due queue), which is all a
+/// state-observing command needs. The adaptive multi-round version stays
+/// post-eval, where chained tasks (timer → 0 ms timer) must settle. Without
+/// this cap a page with a live `setInterval` paid up to the full pre-pump
+/// budget on EVERY command on top of the post-eval pump.
+fn ky_pump_once(
+    ctx: &mut dyn jsrt::engine::JsContextHandle,
+    event_loop: &mut dyn jsrt::engine::JsEventLoop,
+    frame_shared: &FrameRealmShared,
+) -> i64 {
+    let fired: i64 = ctx
+        .eval(KY_PUMP_ONCE_JS, "pump-timers-pre")
+        .ok()
+        .and_then(|v| v.to_json().as_i64())
+        .unwrap_or(0);
+    let _ = ctx.run_jobs();
+    let _ = event_loop.pump();
+    pump_frame_contexts(frame_shared);
+    fired
+}
+
+// ===================== KYVELIX-W630A: promise settle (shared) =====================
+// `Runtime.callFunctionOn` (async IIFE) and `Runtime.evaluate` with
+// `awaitPromise` (thenable result) must both wait for the awaited value and
+// pump the world while they wait. Both now drive ONE loop
+// (`settle_eval_state`); these are its only JS entry points.
+
+/// One settle round: read the current `I.__kyvelix_eval.done` and — only
+/// while unsettled — pump the shim timer queue. Combining both halves keeps
+/// the loop at ONE eval per round (it previously evaluated a done-check plus
+/// a pump snippet).
+const KY_SETTLE_STEP_JS: &str = "(function(){try{var I=globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null));var s=I.__kyvelix_eval;var d=s?!!s.done:true;if(!d&&typeof I.__kyvelix_pump_timers==='function'){try{I.__kyvelix_pump_timers();}catch(e){}}return d?1:0;}catch(e){return 1;}})()";
+/// KYVELIX-W635A: rejection detection is an explicit BOOLEAN (`failed`), not
+/// the truthiness of `error` — `Promise.reject(0|''|false|null)` is a real
+/// rejection and must throw, not read back `undefined`.
+const KY_SETTLE_FAILED_JS: &str = "(function(){try{var I=globalThis[Symbol.for('kyvelix.internal')];var s=I&&I.__kyvelix_eval;return (s&&s.failed===true)?1:0;}catch(e){return 0;}})()";
+/// Reads the settled value AND republishes it into `__kyvelix_last_result`,
+/// so the evaluate arm's objectId registry (which reads that slot) hands out
+/// a handle to the RESOLVED value — never to the promise itself.
+const KY_SETTLE_VALUE_JS: &str = "(function(){var I=globalThis[Symbol.for('kyvelix.internal')];var s=I&&I.__kyvelix_eval;if(!s)return undefined;var v=s.value;I.__kyvelix_last_result=v;return v;})()";
+/// Re-throws the settled rejection so the caller sees the original error
+/// name/message/stack (same contract as a synchronous throw). Guarded on the
+/// `failed` flag so a falsy rejection reason (`0`, `''`, `null`) still throws.
+const KY_SETTLE_THROW_JS: &str = "(function(){var I=globalThis[Symbol.for('kyvelix.internal')];var s=I&&I.__kyvelix_eval;if(!s||s.failed!==true)throw new Error('kyvelix: awaited value did not settle');throw s.error;})()";
+/// KYVELIX-W635A: arms an awaited evaluate. The settle slot is a FRESH object
+/// per call and every continuation re-checks that it is still the live slot
+/// (`I.__kyvelix_eval !== s` → drop), so a call that timed out can never
+/// settle a newer call's state (the slot used to be shared by name).
+const KY_ARM_AWAIT_JS: &str = "(function(){var I=globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null));var s={tok:(I.__kyvelix_evalTok|0)+1,done:false,failed:false,value:undefined,error:undefined};I.__kyvelix_evalTok=s.tok;I.__kyvelix_eval=s;Promise.resolve(I.__kyvelix_last_result).then(function(v){if(I.__kyvelix_eval!==s)return;s.value=v;s.done=true;},function(e){if(I.__kyvelix_eval!==s)return;s.error=e;s.failed=true;s.done=true;});})()";
+/// Is the stashed evaluate result a thenable? The sync path only pays for the
+/// settle loop when this says yes.
+const KY_IS_THENABLE_JS: &str = "(function(){try{var I=globalThis[Symbol.for('kyvelix.internal')];var v=I&&I.__kyvelix_last_result;return !!v&&(typeof v==='object'||typeof v==='function')&&typeof v.then==='function';}catch(e){return false;}})()";
+
+/// KYVELIX-W630A: eval `src` in the realm the CDP call selected — the
+/// per-frame realm when `executionContextId` named one, else the main world.
+fn ky_eval_in_scope(
+    locked: &mut JsRuntimeState,
+    frame: Option<&String>,
+    src: &str,
+    name: &str,
+) -> Result<Box<dyn jsrt::engine::JsValueHandle>, JsError> {
+    if let Some(fid) = frame {
+        let entry = {
+            let map = locked.frame_contexts.lock().unwrap();
+            map.get(fid).cloned()
+        };
+        if let Some(entry) = entry {
+            if let Ok(mut fctx) = entry.lock() {
+                return fctx.eval(src, name);
+            }
+        }
+    }
+    locked.context.eval(src, name)
+}
+
+/// KYVELIX-W630A: microtask drain in the same realm `ky_eval_in_scope` uses.
+fn ky_run_jobs_in_scope(
+    locked: &mut JsRuntimeState,
+    frame: Option<&String>,
+) -> Result<usize, JsError> {
+    if let Some(fid) = frame {
+        let entry = {
+            let map = locked.frame_contexts.lock().unwrap();
+            map.get(fid).cloned()
+        };
+        if let Some(entry) = entry {
+            if let Ok(mut fctx) = entry.lock() {
+                return fctx.run_jobs();
+            }
+        }
+    }
+    locked.context.run_jobs()
+}
+
+/// KYVELIX-W630A: settle `I.__kyvelix_eval` until done (or `deadline`).
+///
+/// One round = done-check + shim timer pump (single eval), then the
+/// microtask queue, every frame realm's own queue, and a 2 ms wait on the
+/// fetch-bridge notify so a bridge completion wakes the loop instead of
+/// spinning. Bounded, so a never-settling script cannot hang CDP.
+/// Returns true when the state reported done (false = deadline hit).
+async fn settle_eval_state(
+    locked: &mut JsRuntimeState,
+    frame: Option<&String>,
+    deadline: std::time::Instant,
+) -> bool {
+    loop {
+        let done = ky_eval_in_scope(locked, frame, KY_SETTLE_STEP_JS, "settle-step")
+            .ok()
+            .and_then(|h| h.to_json().as_i64())
+            .unwrap_or(1)
+            == 1;
+        if done || std::time::Instant::now() >= deadline {
+            return done;
+        }
+        let _ = ky_run_jobs_in_scope(locked, frame);
+        // KYVELIX-AGENTB (realms Phase 3 validation): frame realms settle
+        // with the main one (see pump_frame_contexts).
+        pump_frame_contexts(&locked.frame_shared);
+        let _ = tokio::time::timeout(
+            std::time::Duration::from_millis(2),
+            ky_fetch_notify().notified(),
+        )
+        .await;
+    }
+}
+
 /// KYVELIX-W109A: post-fp canvas repair stage. The fp prelude unconditionally
 /// replaces both 2D context prototypes with its JS software canvas (§7c) and
 /// wraps getImageData/toDataURL/toBlob with its noise hook, which would
@@ -3599,7 +3729,12 @@ impl Dispatcher {
             "Runtime.evaluate" => {
                 let expression = req.params.get("expression").and_then(Value::as_str).unwrap_or("");
                 let return_by_value = req.params.get("returnByValue").and_then(Value::as_bool).unwrap_or(false);
-                let await_promise = req.params.get("awaitPromise").and_then(Value::as_bool).unwrap_or(true);
+                // KYVELIX-W635A: CDP's `awaitPromise` is OPTIONAL and defaults
+                // to false (Chrome's protocol.json). The engine defaulted to
+                // true, so a raw client that omitted it silently got awaited
+                // values instead of the Promise object. Playwright /
+                // Puppeteer / WebDriver always send it explicitly.
+                let await_promise = req.params.get("awaitPromise").and_then(Value::as_bool).unwrap_or(false);
                 let exec_ctx_id = req.params.get("executionContextId").and_then(Value::as_i64);
                 if target_id.is_empty() {
                     return CdpResponse::err(id, ERR_INVALID_PARAMS, "No active target", session_id);
@@ -3618,6 +3753,24 @@ impl Dispatcher {
                 // KYVELIX-W431A: any page-JS evaluation observes `document`, so
                 // a deferred fast-path document is materialized first.
                 self.materialize_pending_js_document(&target_id, &mut locked);
+                // KYVELIX-W630A: timers that came due in the wall-clock gap
+                // since the previous CDP command must fire BEFORE this
+                // expression observes state — nothing else drives the shim
+                // timer queue between commands (no per-target timer thread
+                // yet), so `setInterval`/rAF pages were frozen between
+                // commands and a 20 ms timer armed in command #1 was still
+                // pending when command #2 read its state.
+                //
+                // KYVELIX-W635A: ONE round, not the adaptive `ky_pump_rounds`.
+                // A single round fires everything already due (which is all a
+                // state read needs); the adaptive loop stays post-eval for
+                // timer CHAINS. Otherwise a live `setInterval` page paid the
+                // whole pre-pump budget on every command, doubling per-command
+                // timer cost. Costs ~1 eval when the realm is idle.
+                let _pre_pump_fired = {
+                    let st: &mut JsRuntimeState = &mut *locked;
+                    ky_pump_once(&mut *st.context, &mut *st.event_loop, &st.frame_shared)
+                };
                 // Resolve the target context: if `executionContextId` names a
                 // frame realm (child frame), evaluate there; otherwise the
                 // main/default context. Puppeteer's frame.evaluate passes the
@@ -3763,6 +3916,73 @@ impl Dispatcher {
                         }
                     }
                 }
+                // KYVELIX-W630A: `awaitPromise` on a thenable. The sync path
+                // above returns the raw handle — for `Promise.resolve(42)`
+                // that is a Promise OBJECT, not the resolved value, which is
+                // what Chrome (and WebDriver's `executeScript`, see
+                // `webdriver.rs`, which sends `awaitPromise: true`)
+                // contractually returns. Guarded on `outcome.is_ok()`
+                // (KYVELIX-W635A: a runtime throw must NOT be overwritten by
+                // the stale `__kyvelix_last_result`), on `stashed` (the
+                // raw-eval retry has no stash slot) and on the value actually
+                // being thenable, so a synchronous evaluate pays ONE tiny type
+                // check and nothing else.
+                if await_promise && stashed && outcome.is_ok() {
+                    let thenable = ky_eval_in_scope(
+                        &mut locked,
+                        frame_ctx_opt.as_ref(),
+                        KY_IS_THENABLE_JS,
+                        "await-thenable",
+                    )
+                    .ok()
+                    .and_then(|h| h.to_json().as_bool())
+                    .unwrap_or(false);
+                    if thenable {
+                        // Arm a FRESH settle slot (per-call object; a stale
+                        // continuation can never settle it) and hand the
+                        // promise to the microtask queue; the shared loop
+                        // pumps the world until it lands.
+                        let _ = ky_eval_in_scope(
+                            &mut locked,
+                            frame_ctx_opt.as_ref(),
+                            KY_ARM_AWAIT_JS,
+                            "await-arm",
+                        );
+                        let deadline = std::time::Instant::now()
+                            + std::time::Duration::from_secs(10);
+                        let settled = settle_eval_state(
+                            &mut locked,
+                            frame_ctx_opt.as_ref(),
+                            deadline,
+                        )
+                        .await;
+                        // KYVELIX-W635A: a never-settling promise is a
+                        // TIMEOUT, not a silent `undefined` result.
+                        if !settled {
+                            outcome = Err(JsError::Timeout);
+                        } else {
+                            let rejected = ky_eval_in_scope(
+                                &mut locked,
+                                frame_ctx_opt.as_ref(),
+                                KY_SETTLE_FAILED_JS,
+                                "await-error-check",
+                            )
+                            .ok()
+                            .and_then(|h| h.to_json().as_i64())
+                            .unwrap_or(0)
+                                == 1;
+                            // Awaited values are published as the result, so
+                            // the objectId registry below hands out the
+                            // resolved object (KY_SETTLE_VALUE_JS republishes
+                            // it into `__kyvelix_last_result`).
+                            outcome = if rejected {
+                                ky_eval_in_scope(&mut locked, frame_ctx_opt.as_ref(), KY_SETTLE_THROW_JS, "<anonymous>")
+                            } else {
+                                ky_eval_in_scope(&mut locked, frame_ctx_opt.as_ref(), KY_SETTLE_VALUE_JS, "<anonymous>")
+                            };
+                        }
+                    }
+                }
                 // Pump shim timers so page setTimeout callbacks scheduled by
                 // page scripts make progress across evaluate calls (the
                 // QuickJSEventLoop pump is a no-op by design).
@@ -3812,9 +4032,14 @@ impl Dispatcher {
                         if !return_by_value {
                             let tag = value_handle.type_tag();
                             if (tag == "object" || tag == "function") && stashed {
-                                let reg = locked
-                                    .context
-                                    .eval(
+                                // KYVELIX-W635A: register the handle on the
+                                // realm the call ran in — a `frame.evaluate`
+                                // stashed its value in the FRAME realm, so the
+                                // main world's slot held a stale value and the
+                                // objectId resolved to the wrong object.
+                                let reg = ky_eval_in_scope(
+                                    &mut locked,
+                                    frame_ctx_opt.as_ref(),
                                         "(function() { const v = (globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null))).__kyvelix_last_result; const id = ++(globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null))).__kyvelix_next_handle; if (id > 8192) delete (globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null))).__kyvelix_handles[id - 8192]; (globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null))).__kyvelix_handles[id] = v; return ((v && v.nodeType === 1) ? 'node:' : 'plain:') + id; })()",
                                         "register-handle",
                                     )
@@ -3925,21 +4150,31 @@ impl Dispatcher {
                     Some(h) => json!({ "__kyvelix_handle_ref__": h }),
                     None => Value::Null,
                 };
+                // KYVELIX-W635A: the settle slot is a FRESH per-call object
+                // captured as `__st`; every write goes through it and the
+                // rejection flag is an explicit boolean (`failed`), so
+                // `Promise.reject(0|''|false|null)` still throws and a call
+                // that timed out can never settle a newer call's slot.
                 let wrapper = format!(
-                    r#"(globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null))).__kyvelix_eval = {{done: false, value: undefined, error: null}};
-(async () => {{
-    const __this = ({this_json} && {this_json}.__kyvelix_handle_ref__ !== undefined)
-        ? (globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null))).__kyvelix_handles[({this_json}).__kyvelix_handle_ref__]
-        : ({this_json});
-    const __args = ({args_json}).map(a => (a && a.__kyvelix_handle_ref__ !== undefined)
-        ? (globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null))).__kyvelix_handles[a.__kyvelix_handle_ref__]
-        : ((a && typeof a === 'object' && 'value' in a) ? a.value : undefined));
-    try {{
-        (globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null))).__kyvelix_eval.value = await ({function_declaration}).apply(__this, __args);
-    }} catch (e) {{
-        (globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null))).__kyvelix_eval.error = e;
-    }}
-    (globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null))).__kyvelix_eval.done = true;
+                    r#"(function() {{
+    var I = globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null));
+    var __st = I.__kyvelix_eval = {{tok: (I.__kyvelix_evalTok|0)+1, done: false, failed: false, value: undefined, error: undefined}};
+    I.__kyvelix_evalTok = __st.tok;
+    (async () => {{
+        const __this = ({this_json} && {this_json}.__kyvelix_handle_ref__ !== undefined)
+            ? I.__kyvelix_handles[({this_json}).__kyvelix_handle_ref__]
+            : ({this_json});
+        const __args = ({args_json}).map(a => (a && a.__kyvelix_handle_ref__ !== undefined)
+            ? I.__kyvelix_handles[a.__kyvelix_handle_ref__]
+            : ((a && typeof a === 'object' && 'value' in a) ? a.value : undefined));
+        try {{
+            __st.value = await ({function_declaration}).apply(__this, __args);
+        }} catch (e) {{
+            __st.error = e;
+            __st.failed = true;
+        }}
+        __st.done = true;
+    }})();
 }})();"#
                 );
                 // KYVELIX-W145A: JS lane (AOT shared world runtime) — taken before the world lock.
@@ -3989,153 +4224,35 @@ impl Dispatcher {
                 } else {
                     let _ = eval_wrapper(&mut *locked.context);
                 }
+                // KYVELIX-W630A: one shared settle loop (see
+                // `settle_eval_state`), bounded so a never-settling script
+                // cannot hang CDP. It pumps the shim timer queue, the
+                // microtask queue, every frame realm and the fetch-bridge
+                // notify each round.
                 let settle_deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
-                loop {
-                    let done = if let Some(fid) = frame_ctx_opt.as_ref() {
-                        let entry = {
-                            let map = locked.frame_contexts.lock().unwrap();
-                            map.get(fid).cloned()
-                        };
-                        match entry {
-                            Some(entry) => {
-                                match entry.lock() {
-                                    Ok(mut fctx) => fctx.eval("(globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null))).__kyvelix_eval ? (globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null))).__kyvelix_eval.done : true", "settle-check")
-                                        .ok()
-                                        .and_then(|h| h.to_json().as_bool())
-                                        .unwrap_or(true),
-                                    Err(_) => true,
-                                }
-                            }
-                            None => true,
-                        }
-                    } else {
-                        locked
-                            .context
-                            .eval("(globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null))).__kyvelix_eval ? (globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null))).__kyvelix_eval.done : true", "settle-check")
-                            .ok()
-                            .and_then(|h| h.to_json().as_bool())
-                            .unwrap_or(true)
-                    };
-                    if done || std::time::Instant::now() >= settle_deadline {
-                        break;
-                    }
-                    let _ = if let Some(fid) = frame_ctx_opt.as_ref() {
-                        let entry = {
-                            let map = locked.frame_contexts.lock().unwrap();
-                            map.get(fid).cloned()
-                        };
-                        match entry {
-                            Some(entry) => {
-                                match entry.lock() {
-                                    Ok(mut fctx) => fctx.eval(
-                                        "if ((globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null))).__kyvelix_pump_timers) (globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null))).__kyvelix_pump_timers();",
-                                        "pump-timers",
-                                    ),
-                                    Err(_) => locked.context.eval(
-                                        "if ((globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null))).__kyvelix_pump_timers) (globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null))).__kyvelix_pump_timers();",
-                                        "pump-timers",
-                                    ),
-                                }
-                            }
-                            None => locked.context.eval(
-                                "if ((globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null))).__kyvelix_pump_timers) (globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null))).__kyvelix_pump_timers();",
-                                "pump-timers",
-                            ),
-                        }
-                    } else {
-                        locked.context.eval(
-                            "if ((globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null))).__kyvelix_pump_timers) (globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null))).__kyvelix_pump_timers();",
-                            "pump-timers",
-                        )
-                    };
-                    let _ = if let Some(fid) = frame_ctx_opt.as_ref() {
-                        let entry = {
-                            let map = locked.frame_contexts.lock().unwrap();
-                            map.get(fid).cloned()
-                        };
-                        match entry {
-                            Some(entry) => {
-                                match entry.lock() {
-                                    Ok(mut fctx) => fctx.run_jobs(),
-                                    Err(_) => Ok(0),
-                                }
-                            }
-                            None => locked.context.run_jobs(),
-                        }
-                    } else {
-                        locked.context.run_jobs()
-                    };
-                    // KYVELIX-AGENTB (realms Phase 3 validation): frame realms
-                    // settle with the main one (see pump_frame_contexts).
-                    pump_frame_contexts(&locked.frame_shared);
-                    let _ = tokio::time::timeout(
-                        std::time::Duration::from_millis(2),
-                        ky_fetch_notify().notified(),
+                let settled = settle_eval_state(&mut locked, frame_ctx_opt.as_ref(), settle_deadline).await;
+                // KYVELIX-W630A: read the settled state (value, or re-throw
+                // the rejection) through the same realm-scoped helper.
+                // KYVELIX-W635A: an unsettled (timed-out) call is a TIMEOUT,
+                // not a silent `undefined`; the rejection test uses the
+                // explicit `failed` flag so falsy reasons still throw.
+                let outcome: Result<Box<dyn jsrt::engine::JsValueHandle>, JsError> = if !settled {
+                    Err(JsError::Timeout)
+                } else {
+                    let had_error = ky_eval_in_scope(
+                        &mut locked,
+                        frame_ctx_opt.as_ref(),
+                        KY_SETTLE_FAILED_JS,
+                        "error-check",
                     )
-                    .await;
-                }
-                let had_error = if let Some(fid) = frame_ctx_opt.as_ref() {
-                    let entry = {
-                        let map = locked.frame_contexts.lock().unwrap();
-                        map.get(fid).cloned()
-                    };
-                    match entry {
-                        Some(entry) => {
-                            match entry.lock() {
-                                Ok(mut fctx) => fctx.eval("(globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null))).__kyvelix_eval ? ((globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null))).__kyvelix_eval.error ? 1 : 0) : 0", "error-check")
-                                    .ok()
-                                    .and_then(|h| h.to_json().as_i64())
-                                    .unwrap_or(0)
-                                    == 1,
-                                Err(_) => false,
-                            }
-                        }
-                        None => false,
-                    }
-                } else {
-                    locked
-                        .context
-                        .eval("(globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null))).__kyvelix_eval ? ((globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null))).__kyvelix_eval.error ? 1 : 0) : 0", "error-check")
-                        .ok()
-                        .and_then(|h| h.to_json().as_i64())
-                        .unwrap_or(0)
-                        == 1
-                };
-                let outcome: Result<Box<dyn jsrt::engine::JsValueHandle>, JsError> = if had_error {
-                    if let Some(fid) = frame_ctx_opt.as_ref() {
-                        let entry = {
-                            let map = locked.frame_contexts.lock().unwrap();
-                            map.get(fid).cloned()
-                        };
-                        match entry {
-                            Some(entry) => {
-                                match entry.lock() {
-                                    Ok(mut fctx) => fctx.eval("throw (globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null))).__kyvelix_eval.error", "Runtime.callFunctionOn"),
-                                    Err(_) => locked.context.eval("throw (globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null))).__kyvelix_eval.error", "Runtime.callFunctionOn")
-                                }
-                            }
-                            None => locked.context.eval("throw (globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null))).__kyvelix_eval.error", "Runtime.callFunctionOn")
-                        }
+                    .ok()
+                    .and_then(|h| h.to_json().as_i64())
+                    .unwrap_or(0)
+                        == 1;
+                    if had_error {
+                        ky_eval_in_scope(&mut locked, frame_ctx_opt.as_ref(), KY_SETTLE_THROW_JS, "Runtime.callFunctionOn")
                     } else {
-                        locked.context.eval("throw (globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null))).__kyvelix_eval.error", "Runtime.callFunctionOn")
-                    }
-                } else {
-                    if let Some(fid) = frame_ctx_opt.as_ref() {
-                        let entry = {
-                            let map = locked.frame_contexts.lock().unwrap();
-                            map.get(fid).cloned()
-                        };
-                        match entry {
-                            Some(entry) => {
-                                match entry.lock() {
-                                    Ok(mut fctx) => fctx.eval("(globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null))).__kyvelix_eval.value", "Runtime.callFunctionOn"),
-                                    Err(_) => locked.context.eval("(globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null))).__kyvelix_eval.value", "Runtime.callFunctionOn")
-                                }
-                            }
-                            None => locked.context.eval("(globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null))).__kyvelix_eval.value", "Runtime.callFunctionOn")
-                        }
-                    } else {
-                        locked.context.eval("(globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null))).__kyvelix_eval.value", "Runtime.callFunctionOn")
+                        ky_eval_in_scope(&mut locked, frame_ctx_opt.as_ref(), KY_SETTLE_VALUE_JS, "Runtime.callFunctionOn")
                     }
                 };
                 let _ = locked.event_loop.pump();
@@ -4158,9 +4275,14 @@ impl Dispatcher {
                         if !return_by_value {
                             let tag = value_handle.type_tag();
                             if tag == "object" || tag == "function" {
-                                let reg = locked
-                                    .context
-                                    .eval(
+                                // KYVELIX-W635A: register the handle on the
+                                // realm the call ran in — a `frame.evaluate`
+                                // stashed its value in the FRAME realm, so the
+                                // main world's slot held a stale value and the
+                                // objectId resolved to the wrong object.
+                                let reg = ky_eval_in_scope(
+                                    &mut locked,
+                                    frame_ctx_opt.as_ref(),
                                         "(function() { const v = (globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null))).__kyvelix_eval.value; const id = ++(globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null))).__kyvelix_next_handle; if (id > 8192) delete (globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null))).__kyvelix_handles[id - 8192]; (globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null))).__kyvelix_handles[id] = v; return ((v && v.nodeType === 1) ? 'node:' : 'plain:') + id; })()",
                                         "register-handle",
                                     )
@@ -10817,6 +10939,24 @@ pub(crate) fn snippet_id_for(base: u64, source: &str) -> u64 {
     base ^ h.finish()
 }
 
+/// KYVELIX-W630A: the per-frame realm marker source, built (and hashed for
+/// the compiled-snippet cache) ONCE per process.
+///
+/// It depends only on the process-stable scrape flag set, so the ~1 KB
+/// `format!` + hash that ran on every iframe realm was pure per-frame cost.
+fn frame_realm_marker() -> (u64, &'static str) {
+    static MARKER: std::sync::OnceLock<(u64, String)> = std::sync::OnceLock::new();
+    let (id, js) = MARKER.get_or_init(|| {
+        let flags = crate::scrape_wire::scrape_flags();
+        let js = format!(
+            "(function(){{var I=globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null));I.__kyIsFrameRealm = true; {}}})();",
+            crate::scrape_wire::prelude_flags_js(&flags)
+        );
+        (snippet_id_for(SNIPPET_REALM_MARKER, &js), js)
+    });
+    (*id, js.as_str())
+}
+
 /// KYVELIX-W624A: per-frame realm bootstrap breakdown. Emitted on the same
 /// `KYVELIX_PRELUDE_TIMING=1` gate as the `[phase4] world#` line, but as a
 /// separate `[phase4] frame#` line so existing log parsing is unchanged.
@@ -11258,9 +11398,10 @@ fn install_preludes(
     bundle: &ShimBundle,
     t: &mut WorldTimings,
 ) -> Result<&'static str, String> {
-    timed(&mut t.console_us, || {
-        eval_and_pump(ctx, bundle.console_prelude, "console-prelude.js")
-    })?;
+    // KYVELIX-W630A: the console prelude is installed by each path below
+    // exactly once. It used to be evaluated here AND again by the bytecode /
+    // legacy branch, i.e. twice per world — twice per iframe realm.
+    let mut console_installed = false;
     // KYVELIX-W361A: the same lazy-unit install the main world takes (see
     // `get_or_create_js_runtime`). A per-frame realm that never touches a
     // gated global never compiles the ~4 MB dom prelude. Every non-JSC
@@ -11277,6 +11418,11 @@ fn install_preludes(
         unit_extras.push(vv);
     }
     if std::env::var_os("KYVELIX_JSC_LAZY_PRELUDE").is_some_and(|v| v == "1") {
+        // The unit's extras assume the console-prelude host-fn sweep ran.
+        timed(&mut t.console_us, || {
+            eval_and_pump(ctx, bundle.console_prelude, "console-prelude.js")
+        })?;
+        console_installed = true;
         match jsrt::install_lazy_prelude_unit(ctx, bundle.dom_prelude, &unit_extras) {
             Ok(n) => {
                 dbg_log!("[w361a] lazy dom prelude unit installed (frame realm): {n} gated globals");
@@ -11289,9 +11435,11 @@ fn install_preludes(
     }
     let Some(set) = bundle.bytecode.as_ref() else {
         // Legacy path: parse + compile + eval every prelude per world.
-        timed(&mut t.console_us, || {
-            eval_and_pump(ctx, bundle.console_prelude, "console-prelude.js")
-        })?;
+        if !console_installed {
+            timed(&mut t.console_us, || {
+                eval_and_pump(ctx, bundle.console_prelude, "console-prelude.js")
+            })?;
+        }
         // KYVELIX-W62-BC: the dom prelude still comes from the pre-compiled
         // blob shipped in the binary when it is the embedded source (the
         // env flag only disables the bytecode CACHE, not shipped code).
@@ -11310,9 +11458,13 @@ fn install_preludes(
         }
         return Ok("eval");
     };
-    let console = timed(&mut t.console_us, || {
-        js_engine.install_prelude(ctx, set.console.as_ref(), bundle.console_prelude)
-    })?;
+    let console = if console_installed {
+        jsrt::engine::InstallMode::Direct
+    } else {
+        timed(&mut t.console_us, || {
+            js_engine.install_prelude(ctx, set.console.as_ref(), bundle.console_prelude)
+        })?
+    };
     let dom = install_dom_prelude(
         js_engine,
         ctx,
@@ -11457,18 +11609,11 @@ fn install_shim_into_context(
     // (the generated source is process-stable, so every realm after the
     // first deserializes bytecode instead of parsing it).
     let marker_start = std::time::Instant::now();
-    let __scrape_flags = crate::scrape_wire::scrape_flags();
-    let __marker_js = format!(
-        "(function(){{var I=globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null));I.__kyIsFrameRealm = true; {}}})();",
-        crate::scrape_wire::prelude_flags_js(&__scrape_flags)
-    );
-    install_cached_snippet(
-        js_engine,
-        ctx,
-        snippet_id_for(SNIPPET_REALM_MARKER, &__marker_js),
-        &__marker_js,
-        "realm-marker",
-    )?;
+    // KYVELIX-W630A: build + hash the marker once per process
+    // (`frame_realm_marker`) instead of formatting ~1 KB and hashing it on
+    // every iframe realm.
+    let (marker_id, marker_js) = frame_realm_marker();
+    install_cached_snippet(js_engine, ctx, marker_id, marker_js, "realm-marker")?;
     ft.marker_us = marker_start.elapsed().as_micros();
     // KYVELIX-VIRTUAL-VIEWPORT (Agent B): frame realms get the SAME flag +
     // hydration stubs as the main realm. The flag must be set BEFORE the
@@ -11926,7 +12071,10 @@ fn create_frame_context(
     // real frame realm so fetch-destination-no-load-event (sendBeacon) works.
     // Reconstruct registration objects from serialized data (id, scope, scriptURL,
     // worker state) since JSON.stringify loses functions.
-    if let Some(data) = sw_regs_data {
+    // KYVELIX-W630A: nothing to propagate → skip the eval entirely. This was
+    // one extra parse+eval of a formatted script per iframe realm even when
+    // the parent had no service worker registrations (`[]`).
+    if let Some(data) = sw_regs_data.filter(|d| !d.is_empty() && d.as_str() != "[]") {
         let sw_t0 = std::time::Instant::now();
         let code = format!(r#"
             (function() {{
