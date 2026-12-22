@@ -47,24 +47,52 @@ jobs:
       - run: tar -xzf third_party/conformance-corpora.tar.gz -C third_party
       - run: cargo check --locked --workspace --all-targets
   build:
-    runs-on: ubuntu-latest
+    # W632A: build on the oldest supported LTS (glibc 2.35) so the artifact
+    # runs on Ubuntu 22.04/24.04 hosts. Tests stay on ubuntu-latest.
+    runs-on: ubuntu-22.04
     timeout-minutes: 90
     env:
       CARGO_BUILD_JOBS: 2
       CARGO_INCREMENTAL: 0
+      # glibc 2.39 (Ubuntu 24.04) is the compatibility floor we target.
+      MAX_GLIBC: "2.35"
     steps:
       - uses: actions/checkout@v6
-      - run: sudo apt-get update -qq && sudo apt-get install -y lld pkg-config libjavascriptcoregtk-4.1-dev cmake
+      - name: Install system libraries
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y lld pkg-config cmake
+          sudo apt-get install -y libjavascriptcoregtk-4.1-dev \
+            || sudo apt-get install -y libjavascriptcoregtk-4.0-dev
       - run: tar -xzf third_party/conformance-corpora.tar.gz -C third_party
-      - name: Build release
-        run: cargo build --locked --release -p kyvelix --bin kyvelix
+      - name: Build release (engine + testkit harness bins)
+        run: |
+          cargo build --locked --release -p kyvelix --bin kyvelix
+          cargo build --locked --release -p testkit --bins
+      - name: Verify glibc symbol floor
+        run: |
+          set -euo pipefail
+          rc=0
+          for b in kyvelix kyvelix-wpt kyvelix-gate-runner kyvelix-soak kyvelix-scrape kyvelix-replay; do
+            f="target/x86_64-unknown-linux-gnu/release/$b"
+            max=$(objdump -T "$f" | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -1 || true)
+            echo "$b: max ${max:-none}"
+            [ -n "${max:-}" ] || continue
+            if [ "$(printf '%s\n%s\n' "${max#GLIBC_}" "$MAX_GLIBC" | sort -V | tail -1)" != "$MAX_GLIBC" ]; then
+              echo "::error::$b requires $max > GLIBC_$MAX_GLIBC"; rc=1
+            fi
+          done
+          exit $rc
       - name: Package release
         run: |
           mkdir -p artifact
-          cp target/x86_64-unknown-linux-gnu/release/kyvelix artifact/
+          bins="kyvelix kyvelix-wpt kyvelix-gate-runner kyvelix-soak kyvelix-scrape kyvelix-replay"
+          for b in $bins; do cp "target/x86_64-unknown-linux-gnu/release/$b" artifact/; done
+          chmod +x artifact/*
           git rev-parse HEAD > artifact/source-commit.txt
           cd artifact
-          sha256sum kyvelix > kyvelix.sha256
+          sha256sum $bins > kyvelix.sha256
+          cat kyvelix.sha256
       - uses: actions/upload-artifact@v4
         with:
           name: kyvelix-linux-x64
