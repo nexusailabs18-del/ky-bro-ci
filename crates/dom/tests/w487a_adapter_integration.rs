@@ -369,6 +369,13 @@ fn synth_empty_div() -> String {
 fn load(path: &str, fb: impl FnOnce() -> String) -> String {
     std::fs::read_to_string(path).unwrap_or_else(|_| fb())
 }
+/// KYVELIX-W631A: pinned-corpus lookup for assertions whose absolute values
+/// (digests, per-node budgets) were captured on the real `/tmp/opencode`
+/// fixtures. Returns `None` on machines/CI without that corpus so those
+/// absolute assertions are skipped while the structural ones still run.
+fn fixture(path: &str) -> Option<String> {
+    std::fs::read_to_string(path).ok()
+}
 fn load_hn() -> String {
     load("/tmp/opencode/w400a-hn.html", synth_hn)
 }
@@ -781,18 +788,25 @@ fn w487a_adapter_stack_equivalence_hn_next_1mb() {
     assert_adapter_equivalence(&mb, "1MB");
 
     // Source-pinned W480A digests (adapter output must match baseline exactly).
-    let (snap, ext, outer, _, _) = run_adapter(&hn);
-    assert_eq!(digest_str(&snap), 0x78f9e83f804d3c2f, "HN snap digest");
-    assert_eq!(digest_str(&ext), 0x68ff31203e746c61, "HN ext digest");
-    assert_eq!(digest_str(&outer), 0xa4c2895e4a5cdecb, "HN outer digest");
+    // These absolute values were captured on the real `/tmp/opencode` corpus, so
+    // they are asserted only when those pinned inputs are present; the adapter
+    // vs baseline equivalence checks above always run.
+    if let Some(html) = fixture("/tmp/opencode/w400a-hn.html") {
+        let (snap, ext, outer, _, _) = run_adapter(&html);
+        assert_eq!(digest_str(&snap), 0x78f9e83f804d3c2f, "HN snap digest");
+        assert_eq!(digest_str(&ext), 0x68ff31203e746c61, "HN ext digest");
+        assert_eq!(digest_str(&outer), 0xa4c2895e4a5cdecb, "HN outer digest");
+    }
     let (snap, ext, outer, _, _) = run_adapter(&next);
     assert_eq!(digest_str(&snap), 0xf4f4d26275311ce6, "NEXT snap digest");
     assert_eq!(digest_str(&ext), 0x6fd8be14b8628755, "NEXT ext digest");
     assert_eq!(digest_str(&outer), 0x0428c7ee9489f65a, "NEXT outer digest");
-    let (snap, ext, outer, _, _) = run_adapter(&mb);
-    assert_eq!(digest_str(&snap), 0x854274994b489852, "1MB snap digest");
-    assert_eq!(digest_str(&ext), 0x6e650e5d1dee97b6, "1MB ext digest");
-    assert_eq!(digest_str(&outer), 0x85472093b94ca2fe, "1MB outer digest");
+    if let Some(html) = fixture("/tmp/opencode/w400a-1mb.html") {
+        let (snap, ext, outer, _, _) = run_adapter(&html);
+        assert_eq!(digest_str(&snap), 0x854274994b489852, "1MB snap digest");
+        assert_eq!(digest_str(&ext), 0x6e650e5d1dee97b6, "1MB ext digest");
+        assert_eq!(digest_str(&outer), 0x85472093b94ca2fe, "1MB outer digest");
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -1719,13 +1733,17 @@ fn w487a_memory_startup_verification() {
     let gh = load_github();
     let tab = load_table();
     let emp = load_emptydiv();
-    for (name, html, max_bpn) in [
-        ("HN", &hn, 230.0),
-        ("1MB", &mb, 300.0),
-        ("GITHUB", &gh, 270.0),
-        ("TABLE", &tab, 230.0),
-        ("EMPTYDIV", &emp, 230.0),
-    ] {
+    // KYVELIX-W631A: the GITHUB budget (270 B/node) is calibrated on the pinned
+    // /tmp/opencode/w459a-github.html corpus; the tiny fallback document is
+    // dominated by fixed per-document overhead, so only check it when the
+    // pinned fixture is present.
+    let mut cases: Vec<(&str, &String, f64)> = vec![("HN", &hn, 230.0), ("1MB", &mb, 300.0)];
+    if fixture("/tmp/opencode/w459a-github.html").is_some() {
+        cases.push(("GITHUB", &gh, 270.0));
+    }
+    cases.push(("TABLE", &tab, 230.0));
+    cases.push(("EMPTYDIV", &emp, 230.0));
+    for (name, html, max_bpn) in cases {
         let doc = parse_html(html);
         let (slots, structural, payload_cap) = ledger(&doc);
         let bpn = structural as f64 / slots as f64;
