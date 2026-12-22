@@ -328,11 +328,27 @@ impl Model {
     }
 }
 
+fn trace(msg: &str) {
+    use std::io::Write as _;
+    let mut err = std::io::stderr();
+    let _ = writeln!(err, "[W445A] {msg}");
+    let _ = err.flush();
+}
+
 #[test]
 fn w445a_randomized_equivalence_on_hn_fixture() {
+    // TEMPORARY diagnostic watchdog: if this test hangs, abort instead of
+    // stalling the CI job so the [W445A] trace identifies the stuck step.
+    std::thread::spawn(|| {
+        std::thread::sleep(std::time::Duration::from_secs(120));
+        trace("WATCHDOG: randomized equivalence exceeded 120s, aborting");
+        std::process::abort();
+    });
     let html = hn_html();
+    trace(&format!("parsed fixture ({} bytes)", html.len()));
     let mut doc_a = parse_html(&html);
     let mut doc_b = parse_html(&html);
+    trace("parsed docs");
 
     // Mint handles in identical id order on both docs (identical table state).
     let n_nodes = doc_a.arena.len() as u32;
@@ -358,6 +374,12 @@ fn w445a_randomized_equivalence_on_hn_fixture() {
     }
     let doc_el = doc_a.document_element().unwrap();
     let body = doc_a.body().unwrap();
+    trace(&format!(
+        "minted handles: {} live nodes, {} elements, {} text nodes",
+        all_ids.len(),
+        elements.len(),
+        text_nodes.len()
+    ));
 
     // Register identical MutationObservers before any mutation.
     let init = MutationObserverInit {
@@ -708,6 +730,7 @@ fn w445a_randomized_equivalence_on_hn_fixture() {
         }
 
         let outcome = doc_a.enqueue_op(op.clone()).expect("enqueued");
+        trace(&format!("step {step} kind {kind} op {op:?}"));
         assert!(
             matches!(outcome, EnqueueOutcome::Accepted { seq } if seq == ops.len() as u64 + 1),
             "step {step}: expected Accepted seq {}, got {outcome:?}",
@@ -722,8 +745,11 @@ fn w445a_randomized_equivalence_on_hn_fixture() {
         ops.push(op);
     }
 
+    trace("op generation loop done");
     assert_eq!(doc_a.journal_pending_len(), ops.len());
+    trace("pending len ok, draining");
     let stats = doc_a.journal_drain_apply();
+    trace("drained");
     assert_eq!(stats.ops, ops.len(), "ops drained");
     assert_eq!(stats.dropped_stale, 0, "no stale handles (strict handles)");
     assert_eq!(stats.failed, direct_errors, "DOM error parity");
@@ -732,7 +758,9 @@ fn w445a_randomized_equivalence_on_hn_fixture() {
     assert_eq!(stats.end_epoch, doc_b.mutation_epoch(), "final epoch matches direct");
     assert_eq!(doc_a.journal_pending_len(), 0, "journal empty after drain");
 
+    trace("stats checked, comparing docs");
     assert_docs_equivalent(&doc_a, &doc_b, "randomized HN");
+    trace("docs equivalent");
     let recs = observer_records(&doc_a);
     assert!(!recs.is_empty(), "observers recorded mutation records");
     assert!(recs.iter().any(|s| s.starts_with("Attributes|")), "attribute records present");
