@@ -1,13 +1,19 @@
 name: KY-BRO CI
 on:
   workflow_dispatch:
+    inputs:
+      build_only:
+        description: 'Skip test matrix and check; run only the release build'
+        type: boolean
+        default: false
   push:
-    branches: [main, "ci/**"]
+    branches: [main, "ci/**", "!ci/build-*"]
 permissions:
   contents: read
 jobs:
   test:
     name: test / ${{ matrix.package }}
+    if: ${{ !inputs.build_only }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
     strategy:
@@ -28,6 +34,7 @@ jobs:
       - name: Test package
         run: timeout --kill-after=15s 3600s cargo test --locked -p "${{ matrix.package }}" --tests -- --test-threads=1
   check:
+    if: ${{ !inputs.build_only }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
     env:
