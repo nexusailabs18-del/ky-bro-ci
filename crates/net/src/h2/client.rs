@@ -138,7 +138,21 @@ pub struct H2Conn {
     /// Our advertised connection receive window (default + preface WINDOW_UPDATE).
     conn_recv_window: i64,
     /// Our advertised per-stream receive window (SETTINGS_INITIAL_WINDOW_SIZE).
-    stream_recv_window: i64,
+    ///
+    /// KYVELIX-W747A: this is the TARGET each stream's window is replenished
+    /// to; the live per-stream windows live in `stream_recv`.
+    stream_target: i64,
+    /// KYVELIX-W747A: live per-stream receive windows, `(stream_id, remaining)`.
+    ///
+    /// A single shared counter (the pre-W747A `stream_recv_window`) credited
+    /// every replenishment to whichever stream the reader happened to be
+    /// reading, so a stream that never consumed data could have its window
+    /// inflated past 2^31 (the peer answers that with RST_STREAM /
+    /// FLOW_CONTROL_ERROR) while a stream that did consume was left to stall
+    /// at the initial window. In a batch the reader only ever sees its own
+    /// stream's DATA, so the accounting has to be per stream. Bounded (see
+    /// `account_recv`) and empty on a fresh connection.
+    stream_recv: Vec<(u32, i64)>,
     /// Requests sent on this connection; 0 means the next one is the navigation
     /// stream (Chrome gives it HIGHEST priority, later streams MEDIUM).
     requests_sent: u32,
@@ -284,7 +298,8 @@ impl H2Conn {
             preface_sent,
             peer_max_frame_size: 16384,
             conn_recv_window: conn_window,
-            stream_recv_window: stream_window,
+            stream_target: stream_window,
+            stream_recv: Vec::new(),
             requests_sent: 0,
             server_settings_seen: false,
             pending: VecDeque::new(),
@@ -426,6 +441,11 @@ impl H2Conn {
         }
         if self.active_streams.is_empty() && self.active_streams.capacity() > 0 {
             self.active_streams.shrink_to_fit();
+        }
+        // KYVELIX-W747A: per-stream receive windows are only meaningful while
+        // streams are in flight; an idle connection keeps none.
+        if self.active_streams.is_empty() && !self.stream_recv.is_empty() {
+            self.stream_recv.clear();
         }
         if self.batch_heads.is_empty() && self.batch_heads.capacity() > 0 {
             self.batch_heads.shrink_to_fit();
@@ -1394,11 +1414,12 @@ impl H2Conn {
 
     /// Track receive windows and replenish with WINDOW_UPDATE when half consumed,
     /// so large responses never stall on flow control.
+    ///
+    /// KYVELIX-W747A: the stream-level window is tracked PER STREAM (see the
+    /// `stream_recv` field). The connection-level window is unchanged.
     fn account_recv(&mut self, stream_id: u32, len: usize) {
         const CONN_TARGET: i64 = 15_728_640;
-        const STREAM_TARGET: i64 = 6_291_456;
         self.conn_recv_window -= len as i64;
-        self.stream_recv_window -= len as i64;
         if self.conn_recv_window <= CONN_TARGET / 2 {
             let inc = (CONN_TARGET - self.conn_recv_window) as u32;
             self.conn_recv_window = CONN_TARGET;
@@ -1415,9 +1436,36 @@ impl H2Conn {
             };
             let _ = f.write_to(&mut self.io);
         }
-        if self.stream_recv_window <= STREAM_TARGET / 2 {
-            let inc = (STREAM_TARGET - self.stream_recv_window) as u32;
-            self.stream_recv_window = STREAM_TARGET;
+        let target = self.stream_target;
+        // Find (or open) this stream's window entry.
+        let idx = match self.stream_recv.iter().position(|(s, _)| *s == stream_id) {
+            Some(i) => i,
+            None => {
+                // Bound the table: drop entries for streams that are no longer
+                // in flight (a finished stream's entry is dead weight), then
+                // the oldest entry if the table is still full. Dropping an
+                // entry only re-opens that stream's window at `target` on its
+                // next DATA frame, so the bound can never under-credit.
+                if self.stream_recv.len() >= 64 {
+                    let mut kept: Vec<(u32, i64)> = Vec::with_capacity(64);
+                    for (s, w) in std::mem::take(&mut self.stream_recv) {
+                        if s == stream_id || self.active_streams.contains(&s) {
+                            kept.push((s, w));
+                        }
+                    }
+                    self.stream_recv = kept;
+                    if self.stream_recv.len() >= 64 {
+                        self.stream_recv.remove(0);
+                    }
+                }
+                self.stream_recv.push((stream_id, target));
+                self.stream_recv.len() - 1
+            }
+        };
+        self.stream_recv[idx].1 -= len as i64;
+        if self.stream_recv[idx].1 <= target / 2 {
+            let inc = (target - self.stream_recv[idx].1) as u32;
+            self.stream_recv[idx].1 = target;
             let f = Frame {
                 header: FrameHeader {
                     length: 4,
@@ -2304,6 +2352,81 @@ mod tests {
         assert!(
             matches!(res, Err(NetError::ContentDecoding(_))),
             "expected ContentDecoding error, got {res:?}"
+        );
+    }
+
+    /// KYVELIX-W747A: the stream-level receive window is tracked PER STREAM.
+    /// Consuming on one stream must never replenish another, and a stream that
+    /// has consumed little must keep its window (the pre-W747A shared counter
+    /// credited every replenishment to whichever stream was being read).
+    #[test]
+    fn w747a_stream_receive_windows_are_per_stream() {
+        let io = Arc::new(Mutex::new(MockIo {
+            from_server: VecDeque::new(),
+            to_server: Vec::new(),
+        }));
+        // `preface_sent = true`: nothing is written up front, so every frame
+        // recorded below was caused by this test's `account_recv` calls.
+        let mut conn = H2Conn::new(
+            Box::new(SharedMock(Arc::clone(&io))),
+            H2Profile::chrome_131_windows(),
+            true,
+        )
+        .expect("conn builds");
+        // Every WINDOW_UPDATE written so far, as (stream_id, increment).
+        fn window_updates(io: &Arc<Mutex<MockIo>>) -> Vec<(u32, u32)> {
+            let g = io.lock().unwrap();
+            let bytes = &g.to_server;
+            let mut out = Vec::new();
+            let mut off = 0usize;
+            while off + 9 <= bytes.len() {
+                let len =
+                    u32::from_be_bytes([0, bytes[off], bytes[off + 1], bytes[off + 2]]) as usize;
+                let is_window_update = bytes[off + 3] == 0x8;
+                let sid = u32::from_be_bytes([
+                    bytes[off + 5],
+                    bytes[off + 6],
+                    bytes[off + 7],
+                    bytes[off + 8],
+                ]) & 0x7fff_ffff;
+                if is_window_update && off + 13 <= bytes.len() {
+                    let inc = u32::from_be_bytes([
+                        bytes[off + 9],
+                        bytes[off + 10],
+                        bytes[off + 11],
+                        bytes[off + 12],
+                    ]) & 0x7fff_ffff;
+                    out.push((sid, inc));
+                }
+                off += 9 + len;
+            }
+            out
+        }
+        // 1 MiB on stream 1 then 2.5 MiB on stream 3: both stay above half of
+        // the 6 MiB advertised window, so NEITHER may be replenished. (The old
+        // shared counter was at 2.79 MiB here and sent a WINDOW_UPDATE for
+        // stream 3 for bytes stream 1 had consumed.)
+        conn.account_recv(1, 1_000_000);
+        conn.account_recv(3, 2_500_000);
+        assert!(
+            window_updates(&io).is_empty(),
+            "no stream is half-consumed yet, got {:?}",
+            window_updates(&io)
+        );
+        // Stream 1 now crosses half of ITS window: exactly one update, on
+        // stream 1, restoring it to the advertised 6 MiB.
+        conn.account_recv(1, 3_000_000);
+        assert_eq!(
+            window_updates(&io),
+            vec![(1, 4_000_000)],
+            "only stream 1 is replenished, and only for its own consumption"
+        );
+        // Stream 3 has consumed 2.5 MiB of its own 6 MiB — still untouched.
+        conn.account_recv(3, 1_000);
+        assert_eq!(
+            window_updates(&io),
+            vec![(1, 4_000_000)],
+            "stream 3 keeps its window until it crosses half itself"
         );
     }
 }
