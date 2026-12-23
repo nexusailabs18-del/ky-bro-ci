@@ -96,6 +96,13 @@ impl CdpServer {
         )
     }
 
+    /// KYVELIX-W697A: the dispatcher behind this server (in-process tests
+    /// assert per-target map plateau on it without going through CDP).
+    #[doc(hidden)]
+    pub fn dispatcher(&self) -> Arc<Dispatcher> {
+        Arc::clone(&self.dispatcher)
+    }
+
     /// Spawn the listener; returns a handle kept alive by the caller.
     pub fn start(self: Arc<Self>) -> JoinHandle<()> {
         tokio::spawn(async move {
