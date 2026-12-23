@@ -319,6 +319,10 @@ fn host_fn_cache_put(function: ffi::JSObjectRef, gen: u64, data: *const HostFnDa
 /// QuickJS backend's `MAX_JSON_DEPTH`.
 const MAX_JSON_DEPTH: u32 = 4;
 
+/// Maximum array elements serialized by [`JsValueHandle::to_json`],
+/// mirroring the QuickJS backend's 10_000-element cap (KYVELIX-W669A).
+const MAX_JSON_ARRAY_ITEMS: usize = 10_000;
+
 // -------------------------------------------------------------------
 // Global context registry (the C trampolines' routing table).
 // -------------------------------------------------------------------
@@ -613,9 +617,11 @@ impl JsEngine for JscEngine {
         if !jsc_prelude_cache_enabled() {
             // Fallback to direct eval. KYVELIX-W432A: apply the fp-prelude
             // lazy-property failure fix before evaluating (no-op for the dom
-            // prelude / any non-fp source).
-            let fixed = crate::prelude_split::fix_fp_lazy_prop_source(source);
-            let source = fixed.as_deref().unwrap_or(source);
+            // prelude / any non-fp source). KYVELIX-W634A: the same funnel now
+            // also carries the dom-prelude compat trim, so the cache-off path
+            // evaluates exactly the source the cache-on path compiles.
+            let (_, effective) = resolve_prelude_source(source);
+            let source = effective.as_deref().unwrap_or(source);
             return ctx.eval_and_run_jobs(source, "prelude")
                 .map(|_| InstallMode::Direct)
                 .map_err(|e| e.to_string());
@@ -795,6 +801,22 @@ struct JscGroup {
     gc_calls: AtomicUsize,
     /// KYVELIX-W461A: closed worlds since the last teardown full GC.
     closed_since_gc: AtomicUsize,
+    /// KYVELIX-W745A: persistent per-group **GC anchor** context.
+    ///
+    /// A synchronous `JSGarbageCollect` needs a live context of the group.
+    /// When a world closed while it was the group's *last* live context,
+    /// teardown used to create a throw-away `JSGlobalContextCreateInGroup`
+    /// just to reach the VM and release it again — one extra
+    /// context-create/destroy pair per closed world. JSC's allocator
+    /// (bmalloc, which mmaps and never returns pages in a bare embedding)
+    /// keeps a high-water mark per context it has to build, so halving the
+    /// context churn is the cheapest way to cut the per-world floor.
+    ///
+    /// The anchor is created lazily on the first teardown that needs it,
+    /// has an empty global object (it never runs page JS), is not counted
+    /// in `live`/`CONTEXTS`, and is released in `JscGroup::drop`.
+    /// `KYVELIX_JSC_GC_ANCHOR=0` restores the throw-away-context path.
+    anchor: Mutex<Option<usize>>,
 }
 
 impl JscGroup {
@@ -808,7 +830,36 @@ impl JscGroup {
             live: AtomicUsize::new(0),
             gc_calls: AtomicUsize::new(0),
             closed_since_gc: AtomicUsize::new(0),
+            anchor: Mutex::new(None),
         }
+    }
+
+    /// The group's persistent GC anchor context, created on first use.
+    ///
+    /// Returns `null` when the anchor is disabled
+    /// (`KYVELIX_JSC_GC_ANCHOR=0`) or could not be created, so the caller
+    /// falls back to the throw-away context.
+    fn gc_anchor(&self) -> ffi::JSGlobalContextRef {
+        if !gc_anchor_enabled() || self.group.is_null() {
+            return std::ptr::null_mut();
+        }
+        let mut slot = match self.anchor.lock() {
+            Ok(g) => g,
+            Err(e) => e.into_inner(),
+        };
+        if let Some(raw) = *slot {
+            return raw as ffi::JSGlobalContextRef;
+        }
+        // SAFETY: the group is live (this `&self` is behind the `Arc` that
+        // owns it); the returned context is owned by this group and is
+        // released exactly once, in `JscGroup::drop`.
+        let ctx = unsafe { ffi::JSGlobalContextCreateInGroup(self.group, std::ptr::null_mut()) };
+        if ctx.is_null() {
+            return std::ptr::null_mut();
+        }
+        ANCHORS_CREATED.fetch_add(1, Ordering::Relaxed);
+        *slot = Some(ctx as usize);
+        ctx
     }
 
     /// The raw group pointer, for `JSGlobalContextCreateInGroup`.
@@ -875,6 +926,18 @@ impl JscGroup {
 
 impl Drop for JscGroup {
     fn drop(&mut self) {
+        // KYVELIX-W745A: release the persistent GC anchor first — it holds a
+        // reference on the group, so the group release below is the last one.
+        let anchor = match self.anchor.lock() {
+            Ok(mut g) => g.take(),
+            Err(e) => e.into_inner().take(),
+        };
+        if let Some(raw) = anchor {
+            // SAFETY: this group owns the anchor; nothing else ever got the
+            // pointer (it is only used inside `collect_group_after_release`,
+            // under this group's Arc, and never stored in `CONTEXTS`).
+            unsafe { ffi::JSGlobalContextRelease(raw as ffi::JSGlobalContextRef) };
+        }
         // SAFETY: this is the owning reference; every context in the group
         // has already been released (each holds an `Arc<JscGroup>` that
         // outlives its `JscShared::drop`), so nothing uses the group now.
@@ -1228,6 +1291,20 @@ impl JscShared {
         // reach the group's VM for the synchronous collection. It is
         // released immediately; the next world creation/teardown sweeps
         // its tiny dead surface.
+        //
+        // KYVELIX-W745A: the group keeps ONE persistent anchor context
+        // instead (created lazily, empty global, never runs page JS), so a
+        // create/close soak no longer pays an extra context create+destroy
+        // per closed world. `KYVELIX_JSC_GC_ANCHOR=0` restores the
+        // throw-away context (the W461A path) for A/B measurement.
+        let anchor = self.group.gc_anchor();
+        if !anchor.is_null() {
+            jsc_collect_sync(anchor);
+            if let Some(t) = t {
+                prof_add(&P_TEARDOWN_NS, &P_TEARDOWN_N, None, t.elapsed().as_nanos() as u64);
+            }
+            return;
+        }
         let temp = unsafe { ffi::JSGlobalContextCreateInGroup(group_raw, std::ptr::null_mut()) };
         if !temp.is_null() {
             jsc_collect_sync(temp);
@@ -2240,25 +2317,15 @@ impl JscContext {
         let settle_key = format!("__kySettle{seq}");
         let settle_for_fn = settle_key.clone();
         let unit_scan = std::sync::Arc::clone(&scan);
-        let large_names: Vec<String> = large.iter().map(|(name, _)| name.clone()).collect();
         let owned_extras: Vec<String> = extras.iter().map(|s| (*s).to_string()).collect();
+        // KYVELIX-W697A: one `Arc<str>` of deferred-unit source per process
+        // (memoized on the W345A scan) instead of rebuilding the ~4 MB
+        // string inside every world's unit host fn.
+        let unit_source: Arc<str> = unit_scan.lazy_unit_source();
         let unit_fn = move |ctx: &mut dyn crate::engine::JsContextHandle,
                             _args: &[Box<dyn crate::engine::JsValueHandle>]|
               -> Result<serde_json::Value, String> {
-            let mut unit = String::with_capacity(1 << 16);
-            for name in &large_names {
-                let initializer = unit_scan
-                    .assignments
-                    .iter()
-                    .find(|(n, _)| n == name)
-                    .map(|(_, init)| init.as_str())
-                    .unwrap_or("");
-                unit.push_str("globalThis.");
-                unit.push_str(name);
-                unit.push_str(" = (");
-                unit.push_str(initializer.trim_end_matches(';').trim());
-                unit.push_str(");\n");
-            }
+            let unit: &str = &unit_source;
             // KYVELIX-W454A: compile the unit through the process-wide
             // JSScript cache and evaluate the shared JSScript. W394A's
             // direct-eval fallback recompiled the ~4 MB unit in every world;
@@ -2271,9 +2338,9 @@ impl JscContext {
                 .ok_or_else(|| "jsc: lazy unit host fn not on a JSC context".to_string())?;
             let cache = JscPreludeCache::shared();
             let bc = cache
-                .get_or_compile(jc, &unit, "<jsc-lazy-unit>")
+                .get_or_compile(jc, unit, "<jsc-lazy-unit>")
                 .map_err(|e| format!("jsc: lazy prelude unit compile failed: {e}"))?;
-            bc.evaluate_script_with_source(jc, &unit)
+            bc.evaluate_script_with_source(jc, unit)
                 .map_err(|e| format!("jsc: lazy prelude unit evaluation failed: {e}"))?;
             // Collapse any gated name the initializer did not define to its
             // pre-lazy descriptor BEFORE extras run. fp's __kyWhenGlobal
@@ -2468,6 +2535,18 @@ impl JscContext {
         // JSC drains the microtask queue at API-call boundaries, so an
         // empty evaluation forces the boundary: jobs queued by the last
         // eval run here, before the caller reads any state.
+        //
+        // KYVELIX-W733A: this checkpoint is deliberately left UNBOUNDED here.
+        // Arming the group execution-time limit around the boundary eval
+        // (the shape the QuickJS drain's W716A budget has) was measured to
+        // STOP the microtask checkpoint from running in this JSC build: with
+        // the limit armed, `run_jobs` drained nothing, so testharness callbacks
+        // never fired and WPT html/dom/documents/dom-tree-accessors/
+        // nameditem-02.html reported "zero sub-tests" (Regression, 3/3
+        // deterministic, gone again with the budget disabled). The
+        // navigation deadline is therefore enforced on the JS LANES that cdp
+        // dispatches (every eval is routed through `eval_with_timeout(remaining)`
+        // — see `ky_nav_bounded_eval` in cdp), not inside this primitive.
         self.eval_inner("", "jsc-run-jobs.js")?;
         Ok(0)
     }
@@ -2682,6 +2761,41 @@ fn jsc_gc_on_teardown() -> bool {
     }
 }
 
+/// KYVELIX-W745A — persistent per-group GC anchor (default on).
+///
+/// `0` restores the pre-W745A behaviour: when a closed world was the last
+/// live context of its group, teardown created a throw-away
+/// `JSGlobalContextCreateInGroup` context to drive the synchronous
+/// `JSGarbageCollect` and released it immediately — one extra
+/// context-create/destroy pair per closed world, which a bare JSC
+/// embedding (bmalloc, no WebKit memory-pressure handler) pays for in
+/// never-returned heap high-water.
+pub const GC_ANCHOR_ENV: &str = "KYVELIX_JSC_GC_ANCHOR";
+
+fn gc_anchor_enabled() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| match std::env::var_os(GC_ANCHOR_ENV) {
+        None => true,
+        Some(value) => {
+            let value = value.to_string_lossy();
+            !(value.is_empty()
+                || value == "0"
+                || value.eq_ignore_ascii_case("false")
+                || value.eq_ignore_ascii_case("off")
+                || value.eq_ignore_ascii_case("no"))
+        }
+    })
+}
+
+/// KYVELIX-W745A — how many persistent GC anchors this process created
+/// (diagnostic: at most one per group in the pool).
+static ANCHORS_CREATED: AtomicUsize = AtomicUsize::new(0);
+
+/// KYVELIX-W745A — anchors created so far (diagnostic/tests).
+pub fn gc_anchor_count() -> usize {
+    ANCHORS_CREATED.load(Ordering::Relaxed)
+}
+
 /// KYVELIX-W461A — teardown full-GC batching interval (default 4).
 /// `1` restores the W404A collect-on-every-close behaviour; `0` is treated
 /// as `1`. Only applies while the group still has live worlds; the last
@@ -2838,7 +2952,10 @@ impl JsContextHandle for JscContext {
         >,
     ) -> Result<(), String> {
         let entry = Arc::new(HostFnEntry::Json(Arc::from(f)));
-        let key: Arc<str> = Arc::from(name);
+        // KYVELIX-W634A: the per-realm `host_fns` map key is interned — a page
+        // registers the same ~186 names in every realm, so the `Arc<str>` is
+        // shared instead of re-allocated per realm.
+        let key: Arc<str> = crate::function::intern_host_fn_arc(name);
         self.shared
             .host_fns
             .lock()
@@ -2859,7 +2976,8 @@ impl JsContextHandle for JscContext {
         >,
     ) -> Result<(), String> {
         let entry = Arc::new(HostFnEntry::Live(Arc::from(f)));
-        let key: Arc<str> = Arc::from(name);
+        // KYVELIX-W634A: interned per-realm map key (see `register_fn`).
+        let key: Arc<str> = crate::function::intern_host_fn_arc(name);
         self.shared
             .host_fns
             .lock()
@@ -3121,8 +3239,14 @@ fn value_to_json(
                     } else {
                         ffi::JSValueToNumber(ctx, length_value, std::ptr::null_mut()) as usize
                     };
-                    let mut items = Vec::with_capacity(length.min(4096));
-                    for index in 0..length {
+                    // KYVELIX-W669A: same element bound as the QuickJS
+                    // walker (`to_json_inner` caps at 10_000) so a
+                    // `returnByValue` array serializes to the IDENTICAL
+                    // shape on both backends and a pathological length can
+                    // never blow the response up.
+                    let count = length.min(MAX_JSON_ARRAY_ITEMS);
+                    let mut items = Vec::with_capacity(count);
+                    for index in 0..count {
                         let element = ffi::JSObjectGetPropertyAtIndex(
                             ctx,
                             object,
@@ -3846,7 +3970,8 @@ fn parse_disk_blob(raw: &[u8], key: &PreludeKey) -> Option<JscPreludeBytecode> {
     Some(JscPreludeBytecode::from_bytes(*key, bytes, filename, String::new()))
 }
 
-/// KYVELIX-W454A: per-source memo for the prelude key + fp-prelude fix.
+/// KYVELIX-W454A: per-source memo for the prelude key + the *effective*
+/// source (fp-prelude fix, and since W634A the dom-prelude compat trim).
 ///
 /// Every world calls `compile_prelude` for the same dom/fp/console sources.
 /// Recomputing `PreludeKey::of` (SipHash over the 4.1 MB dom prelude) and
@@ -3854,13 +3979,23 @@ fn parse_disk_blob(raw: &[u8], key: &PreludeKey) -> Option<JscPreludeBytecode> {
 /// fp prelude) on every world cost ~1.6 ms + 206 KB of churn per world. The
 /// memo keys on (pointer, length, sampled head/mid/tail bytes) so a recycled
 /// allocation with different content misses; identical content hits.
+///
+/// KYVELIX-W634A: `effective` now also carries the W634A compatibility-tail
+/// trim of the dom prelude (`prelude_split::compat_trim`), so the one-time
+/// 4.18 MB rewrite is paid once per process and every realm reuses the same
+/// `Arc<str>` — no per-realm rewrite, no per-realm copy.
 struct SourceMemo {
     ptr: usize,
     len: usize,
     sample: u64,
     key: PreludeKey,
-    fixed: Option<Arc<str>>,
+    effective: Option<Arc<str>>,
 }
+
+/// KYVELIX-W634A: only the dom prelude (4.18 MB) is large enough to pay the
+/// compatibility-tail rewrite. The fp prelude (206 KB) keeps the existing
+/// fp-only fix so its lazy-install semantics stay exactly as they are on JSC.
+const JSC_COMPAT_TRIM_MIN_LEN: usize = 1_000_000;
 
 static SOURCE_MEMO: LazyLock<Mutex<Vec<SourceMemo>>> = LazyLock::new(|| Mutex::new(Vec::new()));
 
@@ -3892,12 +4027,28 @@ fn resolve_prelude_source(source: &str) -> (PreludeKey, Option<Arc<str>>) {
             .iter()
             .find(|e| e.ptr == ptr && e.len == len && e.sample == sample)
         {
-            return (e.key, e.fixed.clone());
+            return (e.key, e.effective.clone());
         }
     }
-    let fixed = crate::prelude_split::fix_fp_lazy_prop_source(source).map(Arc::<str>::from);
-    let effective = fixed.as_deref().unwrap_or(source);
-    let key = PreludeKey::of(effective);
+    // KYVELIX-W432A: the fp prelude's lazy-property failure fix (a correctness
+    // fix; a no-op for the dom prelude and any non-fp source).
+    // KYVELIX-W634A: the dom prelude additionally takes the self-contained
+    // compatibility-tail trim — the same behaviour-neutral rewrite the QuickJS
+    // path has run since W385A/W392A, which this backend never applied, so
+    // every JSC world and every `<iframe>` realm executed the untrimmed tail
+    // (two full `globalThis` enumerations + 617 stub redefinitions).
+    // Fail-closed: `compat_trim` returns `None` on any anchor mismatch.
+    let effective = crate::prelude_split::fix_fp_lazy_prop_source(source)
+        .map(Arc::<str>::from)
+        .or_else(|| {
+            if len >= JSC_COMPAT_TRIM_MIN_LEN {
+                crate::prelude_split::compat_trim(source).map(Arc::<str>::from)
+            } else {
+                None
+            }
+        });
+    let effective_src = effective.as_deref().unwrap_or(source);
+    let key = PreludeKey::of(effective_src);
     if let Ok(mut guard) = SOURCE_MEMO.lock() {
         if guard.len() >= 16 {
             guard.remove(0);
@@ -3907,10 +4058,10 @@ fn resolve_prelude_source(source: &str) -> (PreludeKey, Option<Arc<str>>) {
             len,
             sample,
             key,
-            fixed: fixed.clone(),
+            effective: effective.clone(),
         });
     }
-    (key, fixed)
+    (key, effective)
 }
 
 /// KYVELIX-W541A: bounded in-memory JSC prelude cache (same entry/byte caps
@@ -3971,12 +4122,16 @@ impl JscPreludeCache {
 
     /// Look up compiled prelude for `source` without compiling.
     pub fn lookup(&self, source: &str) -> Option<Arc<JscPreludeBytecode>> {
-        // KYVELIX-W432A: JSC does not run the QuickJS split/trim pass, so the
+        // KYVELIX-W432A: JSC does not run the QuickJS table-lift pass, so the
         // fp-prelude lazy-property failure fix is applied here (fail-closed:
         // only the exact fp anchor is rewritten; every other source is used
         // verbatim). Key and compiled script both see the fixed source.
-        // KYVELIX-W454A: key + fix are memoized per source (see SOURCE_MEMO).
-        let (key, _fixed) = resolve_prelude_source(source);
+        // KYVELIX-W634A: the dom prelude additionally takes the
+        // compatibility-tail trim (`prelude_split::compat_trim`), so the key
+        // and the compiled script see the trimmed source.
+        // KYVELIX-W454A: key + effective source are memoized per source (see
+        // SOURCE_MEMO).
+        let (key, _effective) = resolve_prelude_source(source);
         if let Some(hit) = self.mem_lookup(&key) {
             self.bump(|s| s.memory_hits += 1);
             return Some(hit);
@@ -4014,10 +4169,13 @@ impl JscPreludeCache {
     ) -> Result<Arc<JscPreludeBytecode>, String> {
         // KYVELIX-W432A: same fp-prelude failure-branch fix as `lookup`; the
         // compiled script must see the fixed source, not the raw one.
-        // KYVELIX-W454A: resolve key + fixed source once (memoized) instead
-        // of hashing the 4.1 MB dom prelude twice per world.
-        let (key, fixed) = resolve_prelude_source(source);
-        let source = fixed.as_deref().unwrap_or(source);
+        // KYVELIX-W634A: and the dom prelude's compatibility-tail trim — the
+        // compiled JSScript is what every realm evaluates, so it must be the
+        // trimmed text.
+        // KYVELIX-W454A: resolve key + effective source once (memoized)
+        // instead of hashing the 4.1 MB dom prelude twice per world.
+        let (key, effective) = resolve_prelude_source(source);
+        let source = effective.as_deref().unwrap_or(source);
         if let Some(hit) = self.mem_lookup(&key) {
             if hit.is_executable() {
                 self.bump(|s| s.memory_hits += 1);
@@ -4156,8 +4314,11 @@ pub fn jsc_install_prelude(
     if !wrapper.0.is_executable() {
         // KYVELIX-W432A: the source fallback must evaluate the same fixed
         // fp-prelude source the compile path used (see JscPreludeCache).
-        let fixed = crate::prelude_split::fix_fp_lazy_prop_source(source);
-        let source = fixed.as_deref().unwrap_or(source);
+        // KYVELIX-W634A: the effective source also carries the dom-prelude
+        // compat trim, and `resolve_prelude_source` memoizes it — so this
+        // fallback can never install a different prelude than the cache path.
+        let (_, effective) = resolve_prelude_source(source);
+        let source = effective.as_deref().unwrap_or(source);
         let fallback = JscPreludeBytecode::from_source(
             wrapper.0.key,
             source.to_string(),
@@ -4167,8 +4328,8 @@ pub fn jsc_install_prelude(
     }
     // KYVELIX-W477A: the cache entry retains no source; pass the (fixed)
     // source so a group that has no compiled script yet can parse it.
-    let (_, fixed) = resolve_prelude_source(source);
-    let src = fixed.as_deref().unwrap_or(source);
+    let (_, effective) = resolve_prelude_source(source);
+    let src = effective.as_deref().unwrap_or(source);
     wrapper.0.install_with_source(jsc_ctx, src)
 }
 
