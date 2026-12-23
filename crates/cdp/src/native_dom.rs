@@ -526,6 +526,30 @@ struct DomScratch {
     payload: Vec<u8>,
     out: Vec<u8>,
     sel: Vec<(String, css::Selector)>,
+    /// KYVELIX-W745A: the [`SCRATCH_EPOCH`] value this thread's buffers were
+    /// last used under. A close of the last live target bumps the epoch, so
+    /// every worker thread drops its retained reply buffers (and the parsed
+    /// selector keys) the next time it touches the bridge — no cross-thread
+    /// access needed.
+    epoch: u64,
+}
+
+impl DomScratch {
+    /// Drop the retained buffers. `out` grows to the largest reply this
+    /// thread ever produced (`InnerHtml`/`OuterHtml`/`Bulk` on a big page =
+    /// hundreds of KB), so it is shrunk, not just cleared.
+    fn release(&mut self) {
+        self.payload.clear();
+        self.payload.shrink_to_fit();
+        self.out.clear();
+        if self.out.capacity() > 64 * 1024 {
+            self.out.shrink_to_fit();
+        }
+        // Hash-sized keys: 128 parsed selectors is the cap, but a
+        // pathological selector is long, so drop them wholesale.
+        self.sel.clear();
+        self.sel.shrink_to_fit();
+    }
 }
 
 thread_local! {
@@ -533,7 +557,42 @@ thread_local! {
         payload: Vec::with_capacity(128),
         out: Vec::with_capacity(256),
         sel: Vec::new(),
+        epoch: 0,
     });
+}
+
+/// KYVELIX-W745A: bumped when the **last** live target closes. Every
+/// thread's [`DOM_SCRATCH`] compares against it on next use and releases its
+/// retained buffers (W739A/W740A floor spec: the per-thread reply buffers and
+/// the 128 parsed selector keys outlived every closed world).
+static SCRATCH_EPOCH: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// KYVELIX-W745A: release this thread's retained DOM-bridge scratch.
+fn release_thread_scratch() {
+    DOM_SCRATCH.with(|cell| {
+        let mut sc = cell.borrow_mut();
+        sc.release();
+        sc.epoch = SCRATCH_EPOCH.load(std::sync::atomic::Ordering::Acquire);
+    });
+}
+
+/// KYVELIX-W745A: called by `Target.closeTarget` when it removed the last
+/// live page target. Drops this thread's scratch immediately and invalidates
+/// every other thread's on next use.
+pub fn note_last_target_closed() {
+    SCRATCH_EPOCH.fetch_add(1, std::sync::atomic::Ordering::AcqRel);
+    release_thread_scratch();
+    crate::vis_index::note_last_target_closed();
+}
+
+/// Release this thread's scratch if another thread saw the last target close.
+#[inline]
+fn refresh_scratch(sc: &mut DomScratch) {
+    let e = SCRATCH_EPOCH.load(std::sync::atomic::Ordering::Acquire);
+    if sc.epoch != e {
+        sc.epoch = e;
+        sc.release();
+    }
 }
 
 fn parse_sel_cached(sel: &str) -> Option<css::Selector> {
@@ -542,6 +601,7 @@ fn parse_sel_cached(sel: &str) -> Option<css::Selector> {
     }
     DOM_SCRATCH.with(|cell| {
         let mut sc = cell.borrow_mut();
+        refresh_scratch(&mut sc);
         if let Some((_, p)) = sc.sel.iter().find(|(k, _)| k == sel) {
             return Some(p.clone());
         }
@@ -582,6 +642,9 @@ pub fn register_dom_host_fns(
             let (reply, err) = DOM_SCRATCH.with(|cell| {
                 let mut sc = cell.borrow_mut();
                 let sc = &mut *sc;
+                // KYVELIX-W745A: release buffers retained across the last
+                // target close before this op reuses them.
+                refresh_scratch(sc);
                 let payload = &mut sc.payload;
                 let out = &mut sc.out;
                 build_payload_args(op, args, payload);
@@ -626,6 +689,9 @@ pub fn register_dom_host_fns(
             let (reply, err) = DOM_SCRATCH.with(|cell| {
                 let mut sc = cell.borrow_mut();
                 let sc = &mut *sc;
+                // KYVELIX-W745A: release buffers retained across the last
+                // target close before this op reuses them.
+                refresh_scratch(sc);
                 let payload = &mut sc.payload;
                 let out = &mut sc.out;
                 payload.clear();
@@ -882,6 +948,7 @@ pub const NATIVE_DOM_JS: &str = r##"(function(){
       throw e;
     }
     if (MUTATING[code] && csCache) csCache.clear();
+    if (MUTATING[code]) reflEpoch++;
     return r;
   }
   function unsupported(what) {
@@ -905,6 +972,11 @@ pub const NATIVE_DOM_JS: &str = r##"(function(){
   var docRef = null;
   var csCache = new Map();
   var csFn = null;
+  // KYVELIX-W710A: native mutation epoch for reflected-attribute memos
+  // (currently `translate`, whose value is derived by walking ancestors).
+  // Bumped by every mutating op and by metadata refresh, so a memo can only be
+  // stale inside a mutation-free window.
+  var reflEpoch = 0;
   function getWrapped(k) {
     var e = wrappers.get(k);
     if (e === undefined) return null;
@@ -1042,7 +1114,17 @@ pub const NATIVE_DOM_JS: &str = r##"(function(){
         if (d && d.set) { d.set.call(target, v); return true; }
         if (d && d.writable !== false) { target[k] = v; return true; }
         if (ALLOWED[k]) {
-          var pd = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(target), k);
+          // KYVELIX-W712A: walk the WHOLE prototype chain. Wrapper objects can
+          // now sit one level deeper (per-tag interface prototype ->
+          // ELEM_PROTO), and the old one-level lookup turned every
+          // `el.type = …` / `el.onclick = …` write into a fail-closed
+          // `unsupported` — the exact `element.type=` fallback measured on
+          // bbc.com.
+          var pr = Object.getPrototypeOf(target), pd = null;
+          while (pr && !pd) {
+            pd = Object.getOwnPropertyDescriptor(pr, k);
+            pr = Object.getPrototypeOf(pr);
+          }
           if (pd && pd.set) { pd.set.call(target, v); return true; }
           if (pd && pd.writable !== false) { target[k] = v; return true; }
         }
@@ -1216,6 +1298,7 @@ pub const NATIVE_DOM_JS: &str = r##"(function(){
     t._nextH = m.next || null;
     if (m.text !== undefined) t._text = m.text;
     bumpKids(t);
+    reflEpoch++;
   }
   function detachCacheOf(c) {
     if (c && c._parentH) {
@@ -1530,13 +1613,96 @@ pub const NATIVE_DOM_JS: &str = r##"(function(){
     function (v) { if (v) setAttrOf(this, 'disabled', ''); else removeAttrOf(this, 'disabled'); });
   def(ELEM_PROTO, 'checked', function () { return attrOf(this, 'checked') !== null; },
     function (v) { if (v) setAttrOf(this, 'checked', ''); else removeAttrOf(this, 'checked'); });
-  def(ELEM_PROTO, 'offsetWidth', function () { return 0; });
   def(ELEM_PROTO, 'offsetParent', function () { return null; });
-  def(ELEM_PROTO, 'offsetHeight', function () { return 0; });
-  def(ELEM_PROTO, 'clientWidth', function () { return 0; });
-  def(ELEM_PROTO, 'clientHeight', function () { return 0; });
-  def(ELEM_PROTO, 'scrollWidth', function () { return 0; });
-  def(ELEM_PROTO, 'scrollHeight', function () { return 0; });
+  // KYVELIX-W714A (W717A): DETERMINISTIC STUB GEOMETRY for the native realm.
+  // WHY: this used to be all zeros (`offsetWidth/Height/client*/scroll*
+  // = 0`, `getBoundingClientRect()` = a zero rect, `getClientRects()` = []).
+  // That was invisible while the native realm never survived a page load (any
+  // unknown property read fell back to the legacy shim, which serves the
+  // W668A per-tag stub box). W710A made the realm survive, so puppeteer's
+  // geometry contract started reading zeros: `boundingBox()` returns null when
+  // `getClientRects().length === 0`, hence `page.click` →
+  // "Node is either not clickable or not an Element",
+  // `elementHandle.screenshot()` → "not visible or not an HTMLElement"
+  // (measured: extraction+JSC puppeteer 34/35 → 30/35).
+  // The extraction-mode contract is a DETERMINISTIC per-tag box (no layout is
+  // run), so the native realm serves exactly that: inline `width`/`height` px
+  // win, otherwise a per-tag size inside a viewport-wide block box. Cached per
+  // wrapper per native mutation epoch (`reflEpoch`, bumped by every mutating
+  // op) so a read is one object lookup in a geometry loop.
+  var GEO_BLOCK = {
+    div: 1, p: 1, h1: 1, h2: 1, h3: 1, h4: 1, h5: 1, h6: 1, section: 1, article: 1,
+    main: 1, nav: 1, header: 1, footer: 1, aside: 1, ul: 1, ol: 1, li: 1, dl: 1,
+    dt: 1, dd: 1, table: 1, thead: 1, tbody: 1, tr: 1, td: 1, th: 1, form: 1,
+    fieldset: 1, figure: 1, blockquote: 1, pre: 1, body: 1, html: 1, center: 1,
+    details: 1, summary: 1, menu: 1, hr: 1, address: 1, dialog: 1, canvas: 1,
+  };
+  // Per-tag overrides: replaced/atomic boxes get a plausible default so their
+  // centre is inside the box (puppeteer clicks the centre of `getClientRects`).
+  var GEO_W = {
+    input: 200, textarea: 200, select: 120, button: 100, img: 300, video: 300,
+    audio: 300, iframe: 300, embed: 300, object: 300, svg: 300, canvas: 300,
+    table: 400, td: 100, th: 100, hr: 300,
+  };
+  var GEO_H = {
+    input: 20, textarea: 60, select: 20, button: 30, img: 150, video: 150,
+    audio: 30, iframe: 150, embed: 150, object: 150, svg: 150, canvas: 150,
+    h1: 40, h2: 32, h3: 26, p: 20, li: 20, td: 20, th: 20, tr: 20, hr: 2,
+  };
+  function geoViewportW() {
+    try {
+      var w = I.__kyViewportW;
+      if (typeof w === 'number' && w > 0) return w;
+    } catch (_) {}
+    // The prelude's window (`globalThis` here) carries the persona/emulated
+    // viewport width as a plain number.
+    try {
+      var iw = globalThis.innerWidth;
+      if (typeof iw === 'number' && iw > 0) return iw;
+    } catch (_) {}
+    return 1280;
+  }
+  function geoBox(el) {
+    if (!el || el.nodeType !== 1) return { x: 0, y: 0, w: 0, h: 0 };
+    var c = el._rc || (el._rc = Object.create(null));
+    var g = c.geo;
+    if (g && g.e === reflEpoch) return g.b;
+    var w = -1, h = -1, st = attrOf(el, 'style'), m = null;
+    if (st) {
+      m = /(?:^|;)\s*width\s*:\s*([0-9.]+)px/i.exec(st);
+      if (m) w = parseFloat(m[1]);
+      m = /(?:^|;)\s*height\s*:\s*([0-9.]+)px/i.exec(st);
+      if (m) h = parseFloat(m[1]);
+    }
+    var tag = String(el.localName || '').toLowerCase();
+    var vw = geoViewportW();
+    // A DECLARED `width:0px` stays 0 (a zero box reports no client rects, i.e.
+    // "not visible"); only an absent declaration takes the per-tag default.
+    // A block box spans the content width, capped so the box stays inside a
+    // narrow viewport too (puppeteer intersects the box with the frame
+    // viewport, and a box wider than the viewport would clip the click point).
+    if (w < 0) w = GEO_W[tag] || (GEO_BLOCK[tag] ? Math.min(vw - 16, 800) : 100);
+    if (h < 0) h = GEO_H[tag] || (GEO_BLOCK[tag] ? 20 : 16);
+    if (w > vw - 8) w = vw - 8;
+    if (!(w >= 0)) w = 0;
+    if (!(h >= 0)) h = 0;
+    var b = { x: 8, y: 8, w: w, h: h };
+    c.geo = { e: reflEpoch, b: b };
+    return b;
+  }
+  def(ELEM_PROTO, 'offsetWidth', function () { return geoBox(this).w; });
+  def(ELEM_PROTO, 'offsetHeight', function () { return geoBox(this).h; });
+  // KYVELIX-W710A: the remaining geometry IDL attributes follow the same
+  // deterministic stub-geometry contract as offsetWidth/offsetHeight, so
+  // `el.offsetTop` / `el.clientTop` reads no longer fail the native load.
+  def(ELEM_PROTO, 'offsetTop', function () { return 0; });
+  def(ELEM_PROTO, 'offsetLeft', function () { return 0; });
+  def(ELEM_PROTO, 'clientTop', function () { return 0; });
+  def(ELEM_PROTO, 'clientLeft', function () { return 0; });
+  def(ELEM_PROTO, 'clientWidth', function () { return geoBox(this).w; });
+  def(ELEM_PROTO, 'clientHeight', function () { return geoBox(this).h; });
+  def(ELEM_PROTO, 'scrollWidth', function () { return geoBox(this).w; });
+  def(ELEM_PROTO, 'scrollHeight', function () { return geoBox(this).h; });
   def(ELEM_PROTO, 'scrollTop', function () { return this._scrollTop || 0; }, function (v) { this._scrollTop = v; });
   def(ELEM_PROTO, 'scrollLeft', function () { return this._scrollLeft || 0; }, function (v) { this._scrollLeft = v; });
   ELEM_PROTO.getAttribute = function (n) { return attrOf(this, n); };
@@ -1729,11 +1895,80 @@ pub const NATIVE_DOM_JS: &str = r##"(function(){
   ELEM_PROTO.removeEventListener = function (ty, cb, o) { remEvOf(this, ty, cb, o); };
   ELEM_PROTO.dispatchEvent = function (ev) { return dispatchEvOf(this, ev); };
   ELEM_PROTO.click = function () { return dispatchEvOf(this, new globalThis.Event('click', { bubbles: true, cancelable: true })); };
-  ELEM_PROTO.focus = function () {};
-  ELEM_PROTO.blur = function () {};
+  // KYVELIX-W714A (W717A): FOCUS. `focus()`/`blur()` were no-ops and the
+  // document's `activeElement` was a fixed `null`, so puppeteer's
+  // page.focus/page.type (which focus through the ISOLATED realm) never moved
+  // focus and cdp's `Input.insertText`/`dispatchKeyEvent` text delivery
+  // (`document.activeElement.value = (…||'') + text`) wrote nothing:
+  // `page.type`/`page.keyboard.type` returned "" — extraction+JSC puppeteer
+  // 30/35 vs 34/35 with the legacy shim. The adapter serves every world of a
+  // target from one JS realm (verified: a `Page.createIsolatedWorld` context
+  // sees the same `document`/window + `I.__kyNativeDomActive`), so keeping the
+  // state on the document object is cross-world correct, exactly like the
+  // prelude's `doc.activeElement = el` in the legacy shim.
+  // Events: the html "focus update steps" fire blur/focusout on the old
+  // element and focus/focusin on the new one. The native dispatcher carries
+  // them to the Rust listener registry (non-bubbling focus/blur, bubbling
+  // focusin/focusout) — a throwing listener must never break the update, so
+  // every dispatch is guarded.
+  function focusFire(el, type, bubbles) {
+    if (!el || el.nodeType !== 1) return;
+    try {
+      var C = globalThis.FocusEvent || globalThis.Event;
+      var ev = new C(type, { bubbles: !!bubbles, cancelable: false, composed: true });
+      dispatchEvOf(el, ev);
+    } catch (_) {}
+  }
+  function docOf(el) {
+    // The adapter's own document (`docRef`) is authoritative — `ownerDocument`
+    // on a wrapper is itself a wrapper, and the focus state must live on the
+    // object `document.activeElement` reads.
+    if (docRef) return docRef;
+    try { return (el && (el.ownerDocument || el._ownerDoc)) || null; } catch (_) { return null; }
+  }
+  function setActive(el) {
+    var doc = docOf(el);
+    if (!doc) return;
+    var prev = doc._kyActiveEl || null;
+    if (prev === el) {
+      // Refocus on the already-focused element: no blur/focusout, focus and
+      // focusin still fire (html focus update steps, `refocus`).
+      focusFire(el, 'focus', false);
+      focusFire(el, 'focusin', true);
+      return;
+    }
+    if (prev && prev.nodeType === 1) {
+      focusFire(prev, 'blur', false);
+      focusFire(prev, 'focusout', true);
+    }
+    doc._kyActiveEl = (el && el.nodeType === 1) ? el : null;
+    if (doc._kyActiveEl) {
+      focusFire(el, 'focus', false);
+      focusFire(el, 'focusin', true);
+    }
+  }
+  ELEM_PROTO.focus = function () { setActive(this); };
+  ELEM_PROTO.blur = function () {
+    var doc = docOf(this);
+    if (!doc) return;
+    if ((doc._kyActiveEl || null) !== this) return;
+    doc._kyActiveEl = null;
+    focusFire(this, 'blur', false);
+    focusFire(this, 'focusout', true);
+  };
   ELEM_PROTO.scrollIntoView = function () {};
-  ELEM_PROTO.getBoundingClientRect = function () { return { x: 0, y: 0, top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0 }; };
-  ELEM_PROTO.getClientRects = function () { return []; };
+  // Deterministic stub box (see geoBox): puppeteer's `boundingBox()` returns
+  // null when `getClientRects().length === 0` and `elementHandle.screenshot()`
+  // reports "not visible" when the offset size is 0, so both must reflect the
+  // same box the offset/client sizes report.
+  ELEM_PROTO.getBoundingClientRect = function () {
+    var b = geoBox(this);
+    return { x: b.x, y: b.y, width: b.w, height: b.h, top: b.y, left: b.x, right: b.x + b.w, bottom: b.y + b.h };
+  };
+  ELEM_PROTO.getClientRects = function () {
+    var b = geoBox(this);
+    return (b.w > 0 && b.h > 0) ? [ELEM_PROTO.getBoundingClientRect.call(this)] : [];
+  };
   ELEM_PROTO.normalize = function () {};
   ELEM_PROTO._removeKid = function (hh) { removeKidOf(this, hh); };
   ELEM_PROTO._refresh = function () { refreshOf(this); };
@@ -1742,15 +1977,395 @@ pub const NATIVE_DOM_JS: &str = r##"(function(){
     'childNodes','children','firstChild','lastChild','nextSibling','previousSibling','firstElementChild',
     'lastElementChild','nextElementSibling','previousElementSibling','childElementCount','textContent','innerText',
     'innerHTML','outerHTML','id','className','classList','style','attributes','dataset','isConnected','hidden','contentEditable',
-    'title','href','src','rel','type','name','value','disabled','checked','offsetWidth','offsetParent','offsetHeight','clientWidth',
+    'title','href','src','rel','type','name','value','disabled','checked','offsetWidth','offsetParent','offsetHeight','offsetTop','offsetLeft','clientTop','clientLeft','clientWidth',
     'clientHeight','scrollWidth','scrollHeight','scrollTop','scrollLeft','getAttribute','setAttribute','removeAttribute',
     'hasAttribute','getAttributeNames','hasAttributes','getAttributeNode','removeAttributeNode','setAttributeNode','toggleAttribute','querySelector','querySelectorAll','getElementsByTagName',
     'getElementsByClassName','matches','closest','appendChild','insertBefore','removeChild','replaceChild','remove',
     'append','prepend','replaceChildren','insertAdjacentHTML','hasChildNodes','contains','getRootNode','addEventListener','removeEventListener',
     'dispatchEvent','click','focus','blur','scrollIntoView','getBoundingClientRect','getClientRects','normalize']);
+  // ---- KYVELIX-W710A: reflected IDL attributes on the native prototype -----
+  // Before this, the ONLY reflected attributes the native realm served were the
+  // hand-written id/className/title/hidden/style/dataset/... above. Every other
+  // one (`el.lang`, `el.dir`, `el.tabIndex`, `el.translate`, `typeof
+  // el.getContext`, ...) hit the fail-closed handler, threw
+  // `native-dom unsupported` while `__kyNativeDomLoading` was set and made
+  // `nativeLoad` return `__KY_NATIVE_FALLBACK__` -- i.e. the ENTIRE native realm
+  // was discarded and the legacy shim rebuilt the world: measured on the W706A
+  // mirror page, DCL 90-113 ms -> 421-571 ms and +40 MB RSS, pin-identical and
+  // engine-side (page-side `performance.now()` around `.lang` = 0.0 ms).
+  // Fix shape:
+  //  * getters are BORROWED from the prelude's element class
+  //    (`I.__kyvelix_kel_proto`, the single source of truth for reflection) so
+  //    the native realm returns exactly the values the legacy shim would;
+  //  * installed ONCE per realm on the shared prototype -- no per-tag interface
+  //    synthesis and no per-instance descriptor work on access (reflected
+  //    attributes are tag-independent: they read the wrap-metadata `_attrs`);
+  //  * ancestor/style-derived values (`translate`) are memoized per wrapper per
+  //    native mutation epoch instead of re-walking the tree on every read;
+  //  * setters route through the native set/remove-attribute ops so the Rust
+  //    document stays in sync (the prelude setters write `_attrs` directly,
+  //    which is right for its own nodes and wrong for a native wrapper).
+  var REFL_KEL = [
+    ['lang', 's'], ['dir', 's'], ['translate', 't'], ['tabIndex', 'l'],
+    ['accessKey', 's'], ['accessKeyLabel', 'g'], ['draggable', 'b'],
+    ['spellcheck', 'b'], ['inert', 'b'], ['autofocus', 'b'], ['slot', 'a'],
+    ['nonce', 'n'], ['role', 'a'],
+    // ARIA string reflection (aria-* content attributes). The prelude installs
+    // these from a data table whose setter goes through setAttribute /
+    // removeAttribute, so the borrowed setter is exact for native wrappers.
+    ['ariaBrailleLabel', 'a'], ['ariaBrailleRoleDescription', 'a'],
+    ['ariaColCount', 'a'], ['ariaColIndex', 'a'], ['ariaColIndexText', 'a'],
+    ['ariaColSpan', 'a'], ['ariaDescription', 'a'], ['ariaKeyShortcuts', 'a'],
+    ['ariaLabel', 'a'], ['ariaLevel', 'a'], ['ariaPlaceholder', 'a'],
+    ['ariaPosInSet', 'a'], ['ariaRelevant', 'a'], ['ariaRoleDescription', 'a'],
+    ['ariaRowCount', 'a'], ['ariaRowIndex', 'a'], ['ariaRowIndexText', 'a'],
+    ['ariaRowSpan', 'a'], ['ariaSetSize', 'a'], ['ariaValueMax', 'a'],
+    ['ariaValueMin', 'a'], ['ariaValueNow', 'a'], ['ariaValueText', 'a']
+  ];
+  function reflAttrName(idl) {
+    if (idl.indexOf('aria') !== 0) return idl.toLowerCase();
+    return 'aria-' + idl.slice(4).toLowerCase();
+  }
+  // Assignment to a name the native realm only serves as a capability probe
+  // (or not at all, for this tag) must keep pre-W710A behaviour: the handler's
+  // set trap used to create an own expando. Defining an own property here does
+  // the same without the trap falling through to a getter-only inherited
+  // accessor (which throws a TypeError from inside the shim's strict code).
+  function shadowProp(t, name, v) {
+    try {
+      Object.defineProperty(t, name, { value: v, writable: true, configurable: true, enumerable: true });
+    } catch (_) {}
+  }
+  function installReflectedAttrs() {
+    var kel = null;
+    try { kel = I.__kyvelix_kel_proto || null; } catch (_) { kel = null; }
+    if (!kel) return;
+    var names = [];
+    for (var i = 0; i < REFL_KEL.length; i++) {
+      (function (idl, kind) {
+        if (Object.prototype.hasOwnProperty.call(ELEM_PROTO, idl)) return;
+        var d = null;
+        try { d = Object.getOwnPropertyDescriptor(kel, idl); } catch (_) { d = null; }
+        // Fail closed: a name the prelude does not reflect stays unsupported
+        // (it keeps triggering the legacy fallback, exactly as before).
+        if (!d || typeof d.get !== 'function') return;
+        var attr = reflAttrName(idl);
+        var rawGet = d.get;
+        var getter = rawGet;
+        if (kind === 't') {
+          getter = function () {
+            var c = this._rc || (this._rc = Object.create(null));
+            var e = c.translate;
+            if (e && e.e === reflEpoch) return e.v;
+            var v = rawGet.call(this);
+            c.translate = { e: reflEpoch, v: v };
+            return v;
+          };
+        }
+        var setter;
+        if (kind === 's') setter = function (v) { setAttrOf(this, attr, v); };
+        else if (kind === 'b') setter = function (v) {
+          if (v) setAttrOf(this, attr, '');
+          else removeAttrOf(this, attr);
+        };
+        else if (kind === 'l') setter = function (v) {
+          var n = parseInt(String(v), 10);
+          if (n !== n) removeAttrOf(this, attr);
+          else setAttrOf(this, attr, String(n));
+        };
+        else if (kind === 't') setter = function (v) {
+          if (v) removeAttrOf(this, attr);
+          else setAttrOf(this, attr, 'no');
+        };
+        else if (kind === 'n') setter = function (v) { this._nonceValue = String(v); };
+        else if (kind === 'g') setter = function (v) { shadowProp(this, idl, v); };
+        else if (kind === 'a' && typeof d.set === 'function') setter = d.set;
+        try {
+          Object.defineProperty(ELEM_PROTO, idl, {
+            get: getter,
+            set: setter || undefined,
+            configurable: true,
+            // Match the prelude's own descriptors: class-body accessors are
+            // non-enumerable, the table-installed ones (ARIA/role) enumerable.
+            enumerable: !!d.enumerable
+          });
+          names.push(idl);
+        } catch (_) {}
+      })(REFL_KEL[i][0], REFL_KEL[i][1]);
+    }
+    allow(names);
+  }
+  try { installReflectedAttrs(); } catch (_) {}
+  // KYVELIX-W712A: the long tail of the prelude's element class (styleSheet,
+  // sheet, part, exportParts, popover, shadowRoot, htmlFor, sandbox, sizes,
+  // relList, outerText, ...). Same borrowed-getter / mirrored-setter
+  // machinery; a getter that cannot run on a native wrapper still fails
+  // closed. `styleSheet` was the bbc.com fallback trigger measured in W712A.
+  try {
+    var kelTail = I.__kyvelix_kel_proto || null;
+    if (kelTail) copyIfaceAccessors(kelTail, ELEM_PROTO, 'element');
+  } catch (_) {}
+  // ---- KYVELIX-W710A: canvas capability probes ----------------------------
+  // `typeof el.getContext` was the most expensive swept read (520-646 ms) for
+  // the same reason: the fail-closed handler nuked the native realm. Chrome
+  // exposes these methods only on <canvas>, so serve the METHOD SHAPE from the
+  // tag -- on every other tag the property simply does not exist (Chrome
+  // answers `undefined`, so that is the correct value, not a fallback) -- and
+  // keep fail-closed semantics for the call itself: invoking one throws
+  // `unsupported`, so real 2D/WebGL work still takes the legacy shim exactly
+  // as today.
+  var CANVAS_METHODS = ['getContext', 'toDataURL', 'toBlob'];
+  // Exactly the handler's own fail-closed rule for an unserved name: throw
+  // during the native load attempt (=> legacy fallback), read as undefined
+  // afterwards. Used where a sibling tag really does have the property.
+  function missingProp(kind, k) {
+    if (!I.__kyNativeDomLoading) {
+      try { I.__kyNativeDomUnsupported = kind + '.' + k; } catch (_) {}
+      return undefined;
+    }
+    unsupported(kind + '.' + k);
+  }
+  function tagOf(t) { return String(t._tag).toLowerCase(); }
+  for (var cmi = 0; cmi < CANVAS_METHODS.length; cmi++) {
+    (function (m) {
+      def(ELEM_PROTO, m, function () {
+        if (tagOf(this) !== 'canvas') return undefined;
+        return function () { unsupported('canvas.' + m); };
+      }, function (v) { shadowProp(this, m, v); });
+      ALLOWED[m] = 1;
+    })(CANVAS_METHODS[cmi]);
+  }
+  // canvas.width / canvas.height (REFL_TABLE "U" with dv 300/150): the
+  // fingerprint-relevant pair, served from `_attrs` like the rest. Other tags
+  // that really do have width/height IDL (img/video/iframe/…) keep the
+  // fail-closed fallback so the legacy shim answers them; the rest answer
+  // undefined exactly like Chrome.
+  // ---- KYVELIX-W712A: per-tag reflected IDL surface -------------------------
+  // W710A stopped the *global* reflected attributes from discarding the realm.
+  // Profiling real sites (W712A) found the same fail-closed kill on the PER-TAG
+  // reflected attributes, and it is the single most expensive defect measured
+  // in extraction mode: `document.createElement('script').async = true` (an
+  // ordinary pattern in every analytics loader) is `element.async=` ->
+  // unsupported -> the whole native realm is discarded and the LEGACY JS
+  // parser re-parses the page in JS. Measured (QJS, extraction, pin c4cde60d):
+  // amazon.com js_load=46,016 ms / DCL 47,145 ms and bbc.com js_load=16,389 ms
+  // / DCL 16,567 ms, both with exactly one reason line
+  // `native-dom unsupported: element.async=`. Same page on the native path is
+  // a Rust parse of the same HTML (84 ms on amazon's 1.39 MB).
+  //
+  // Fix shape (data-driven, no duplicated reflection table, no per-instance
+  // work): build ONE prototype per tag, lazily, from the prelude's own
+  // per-tag interface class (`I.HTML<Interface>Element`, the class the
+  // prelude installs its REFL_TABLE onto):
+  //   * reads borrow the prelude getter verbatim (identical values to the
+  //     legacy shim, including URL resolution and enumerated defaults);
+  //   * writes call the prelude setter (correct boolean/enumerated/URL
+  //     semantics) and then MIRROR the `_attrs` diff into the native
+  //     set/remove-attribute ops, so Rust stays in sync without duplicating
+  //     any per-attribute rule;
+  //   * a borrowed getter that throws on a native wrapper falls back to the
+  //     fail-closed path, so an unserved case can never silently return a
+  //     wrong value;
+  //   * per-instance cost is unchanged: `Object.create(<cached tag proto>)`
+  //     instead of `Object.create(ELEM_PROTO)`.
+  var TAG2IFACE = {
+    a: 'Anchor', area: 'Area', audio: 'Audio', base: 'Base', blockquote: 'Quote',
+    body: 'Body', br: 'BR', button: 'Button', canvas: 'Canvas', caption: 'TableCaption',
+    col: 'TableCol', colgroup: 'TableCol', data: 'Data', datalist: 'DataList',
+    del: 'Mod', details: 'Details', dialog: 'Dialog', div: 'Div', dl: 'DList',
+    embed: 'Embed', fieldset: 'FieldSet', form: 'Form', h1: 'Heading', h2: 'Heading',
+    h3: 'Heading', h4: 'Heading', h5: 'Heading', h6: 'Heading', head: 'Head',
+    hr: 'HR', html: 'Html', iframe: 'IFrame', img: 'Image', input: 'Input',
+    ins: 'Mod', label: 'Label', legend: 'Legend', li: 'LI', link: 'Link',
+    map: 'Map', menu: 'Menu', meta: 'Meta', meter: 'Meter', object: 'Object',
+    ol: 'OList', optgroup: 'OptGroup', option: 'Option', output: 'Output',
+    p: 'Paragraph', param: 'Param', picture: 'Picture', pre: 'Pre',
+    progress: 'Progress', q: 'Quote', script: 'Script', select: 'Select',
+    slot: 'Slot', source: 'Source', span: 'Span', style: 'Style', table: 'Table',
+    tbody: 'TableSection', td: 'TableCell', template: 'Template',
+    textarea: 'TextArea', tfoot: 'TableSection', th: 'TableCell',
+    thead: 'TableSection', time: 'Time', title: 'Title', tr: 'TableRow',
+    track: 'Track', ul: 'UList', video: 'Video'
+  };
+  var TAG_PROTO = Object.create(null);
+  function ifaceProtoOf(tag) {
+    var cap = TAG2IFACE[tag];
+    if (!cap) return null;
+    var nm = 'HTML' + cap + 'Element';
+    var c = null;
+    try {
+      c = (typeof globalThis[nm] === 'function') ? globalThis[nm] : (I[nm] || null);
+    } catch (_) { c = null; }
+    return (c && c.prototype) ? c.prototype : null;
+  }
+  // Mirror the `_attrs` change a prelude setter made into the native ops.
+  function mirrorAttrs(t, prev) {
+    var cur = t._attrs, k;
+    for (k in cur) {
+      if (cur[k] !== prev[k]) { try { setAttrOf(t, k, cur[k]); } catch (_) {} }
+    }
+    for (k in prev) {
+      if (!(k in cur)) { try { removeAttrOf(t, k); } catch (_) {} }
+    }
+  }
+  // Copy the accessor descriptors of a prelude interface prototype onto a
+  // native prototype, mirroring writes into the native ops. Data-driven: the
+  // prelude stays the single source of truth for reflection semantics, and a
+  // borrowed getter that cannot run on a native wrapper falls back to the
+  // fail-closed path instead of returning a wrong value.
+  function copyIfaceAccessors(src, dst, kind) {
+    var names = null;
+    try { names = Object.getOwnPropertyNames(src); } catch (_) { names = null; }
+    if (!names) return 0;
+    var added = 0;
+    for (var i = 0; i < names.length; i++) {
+      (function (nm) {
+        if (nm === 'constructor' || nm === 'then' || nm.charCodeAt(0) === 95) return;
+        // Never overwrite an existing own property, and for a per-tag proto
+        // keep ELEM_PROTO's hand-written hot accessors authoritative.
+        if (Object.prototype.hasOwnProperty.call(dst, nm)) return;
+        if (dst !== ELEM_PROTO && Object.prototype.hasOwnProperty.call(ELEM_PROTO, nm)) return;
+        var d = null;
+        try { d = Object.getOwnPropertyDescriptor(src, nm); } catch (_) { d = null; }
+        if (!d || typeof d.get !== 'function') return;
+        var rawGet = d.get, rawSet = (typeof d.set === 'function') ? d.set : null;
+        var getter = function () {
+          try { return rawGet.call(this); } catch (_) { return missingProp(kind, nm); }
+        };
+        var setter;
+        if (rawSet) {
+          setter = function (v) {
+            var prev = {}, k;
+            var cur = this._attrs;
+            for (k in cur) prev[k] = cur[k];
+            rawSet.call(this, v);          // prelude semantics (bool/enum/URL/...)
+            mirrorAttrs(this, prev);       // ...then push the result to Rust
+          };
+        } else {
+          setter = function (v) { shadowProp(this, nm, v); };
+        }
+        try {
+          Object.defineProperty(dst, nm, {
+            get: getter, set: setter, configurable: true, enumerable: !!d.enumerable
+          });
+          ALLOWED[nm] = 1;
+          added++;
+        } catch (_) {}
+      })(names[i]);
+    }
+    return added;
+  }
+  function buildTagProto(tag) {
+    var src = ifaceProtoOf(tag);
+    if (!src) return ELEM_PROTO;
+    var p = Object.create(ELEM_PROTO);
+    var added = copyIfaceAccessors(src, p, 'element');
+    if (added === 0) return ELEM_PROTO;
+    return p;
+  }
+  // Tag-specific IDL the prelude does not reflect at all.
+  var SVG_TAGS = {
+    svg: 1, g: 1, path: 1, rect: 1, circle: 1, ellipse: 1, line: 1, polyline: 1,
+    polygon: 1, text: 1, tspan: 1, textpath: 1, defs: 1, use: 1, symbol: 1,
+    marker: 1, pattern: 1, clippath: 1, mask: 1, lineargradient: 1,
+    radialgradient: 1, stop: 1, filter: 1, foreignobject: 1, image: 1,
+    switch: 1, view: 1, desc: 1, metadata: 1, animate: 1,
+    animatetransform: 1, animatemotion: 1, set: 1, mpath: 1, glyph: 1
+  };
+  // Minimal, Chrome-shaped SVG geometry surface. The prelude defines NONE of
+  // these (grep: 0 hits), so today a page that probes them (`typeof
+  // svg.createSVGRect` — the classic fingerprintjs SVG check) discarded the
+  // native realm and re-parsed the document in JS (amazon.com: 12.1 s of
+  // js_load for one probe). The values are the deterministic zero geometry the
+  // engine already reports for every stub box.
+  function svgMatrix() {
+    return { a: 1, b: 0, c: 0, d: 1, e: 0, f: 0, inverse: function () { return svgMatrix(); },
+      multiply: function () { return svgMatrix(); }, translate: function () { return svgMatrix(); },
+      scale: function () { return svgMatrix(); }, scaleNonUniform: function () { return svgMatrix(); },
+      rotate: function () { return svgMatrix(); }, flipX: function () { return svgMatrix(); },
+      flipY: function () { return svgMatrix(); }, skewX: function () { return svgMatrix(); },
+      skewY: function () { return svgMatrix(); } };
+  }
+  var SVG_EXTRAS = [
+    ['createSVGRect', function () { return { x: 0, y: 0, width: 0, height: 0 }; }],
+    ['createSVGPoint', function () { return { x: 0, y: 0, matrixTransform: function () { return { x: 0, y: 0 }; } }; }],
+    ['createSVGMatrix', svgMatrix],
+    ['createSVGTransform', function () { return { type: 1, matrix: svgMatrix(), angle: 0, setMatrix: function () {}, setTranslate: function () {}, setScale: function () {}, setRotate: function () {} }; }],
+    ['createSVGTransformFromMatrix', function () { return { type: 1, matrix: svgMatrix(), angle: 0, setMatrix: function () {} }; }],
+    ['getBBox', function () { return { x: 0, y: 0, width: 0, height: 0 }; }],
+    ['getCTM', svgMatrix],
+    ['getScreenCTM', svgMatrix],
+    ['getTotalLength', function () { return 0; }],
+    ['getPointAtLength', function () { return { x: 0, y: 0 }; }],
+    ['getComputedTextLength', function () { return 0; }],
+    ['getNumberOfChars', function () { return 0; }],
+    ['getSubStringLength', function () { return 0; }],
+    ['getStartPositionOfChar', function () { return { x: 0, y: 0 }; }],
+    ['getEndPositionOfChar', function () { return { x: 0, y: 0 }; }],
+    ['getExtentOfChar', function () { return { x: 0, y: 0, width: 0, height: 0 }; }],
+    ['getRotationOfChar', function () { return 0; }],
+    ['getCharNumAtPosition', function () { return -1; }]
+  ];
+  function installTagExtras(tag, p) {
+    if (p === ELEM_PROTO) return;
+    // script.async (html spec): the force-async flag is NOT a plain reflection
+    // in the prelude (it has no `async` accessor anywhere), yet every
+    // analytics/loader snippet assigns it — the exact W712A fallback trigger.
+    if (tag === 'script' && !Object.prototype.hasOwnProperty.call(p, 'async')) {
+      try {
+        def(p, 'async', function () { return this._attrs['async'] !== undefined; },
+          function (v) {
+            if (v) setAttrOf(this, 'async', '');
+            else removeAttrOf(this, 'async');
+          });
+        ALLOWED['async'] = 1;
+      } catch (_) {}
+    }
+    if (SVG_TAGS[tag]) {
+      for (var i = 0; i < SVG_EXTRAS.length; i++) {
+        (function (nm, fn) {
+          if (Object.prototype.hasOwnProperty.call(p, nm)) return;
+          try {
+            def(p, nm, function () { return fn; });
+            ALLOWED[nm] = 1;
+          } catch (_) {}
+        })(SVG_EXTRAS[i][0], SVG_EXTRAS[i][1]);
+      }
+    }
+    // Media capability probe (`video.canPlayType(...)` — the other classic
+    // fingerprint/anti-bot check). The prelude method is a pure function of
+    // the type string (it asks the media host fn), so borrowing it verbatim
+    // keeps the native realm's codec answer identical to the legacy shim
+    // (hard constraint 3) instead of discarding the realm.
+    if (tag === 'video' || tag === 'audio') {
+      var cp = null;
+      try { var mp = ifaceProtoOf(tag); cp = mp ? mp.canPlayType : null; } catch (_) { cp = null; }
+      if (typeof cp === 'function' && !Object.prototype.hasOwnProperty.call(p, 'canPlayType')) {
+        try {
+          def(p, 'canPlayType', function () { return cp; });
+          ALLOWED['canPlayType'] = 1;
+        } catch (_) {}
+      }
+    }
+  }
+  function tagProtoOf(tag) {
+    tag = String(tag || '').toLowerCase();
+    var p = TAG_PROTO[tag];
+    if (p) return p;
+    p = ELEM_PROTO;
+    try { p = buildTagProto(tag); } catch (_) { p = ELEM_PROTO; }
+    // Tags with no dedicated interface class of their own still need a
+    // wrapper proto when they carry extras (SVG geometry surface, script.async).
+    if (p === ELEM_PROTO && (tag === 'script' || SVG_TAGS[tag] === 1)) p = Object.create(ELEM_PROTO);
+    try { installTagExtras(tag, p); } catch (_) {}
+    TAG_PROTO[tag] = p;
+    return p;
+  }
   defHandlerProps(ELEM_PROTO);
   function makeElement(h, meta) {
-    var t = Object.create(ELEM_PROTO);
+    // KYVELIX-W712A: the per-tag interface prototype (cached per tag, built
+    // once from the prelude's own class) — falls back to ELEM_PROTO.
+    var t = Object.create(tagProtoOf(meta.tag));
     t._h = h; t._nt = 1;
     t._tag = meta.tag || '';
     t._attrs = attrsFromFlat(meta.attrs);
@@ -1958,8 +2573,9 @@ pub const NATIVE_DOM_JS: &str = r##"(function(){
   // The reliable "actively parsing" signal is `I.__kyNativeDomLoading`, set
   // only while nativeLoad runs the page's scripts — a later `page.setContent`
   // runs OUTSIDE it. Behaviour:
-  //   * during parse: open() is a no-op, write() appends at the end of <body>
-  //     (never clears), close() flushes nothing and never replaces the doc;
+  //   * during parse: open() is a no-op (never clears), write() FAILS CLOSED
+  //     so the whole attempt falls back to the legacy shim (W653A), close()
+  //     flushes nothing and never replaces the doc;
   //   * after load : open() clears (explicit re-open, sets readyState), write()
   //     buffers + inserts, close() hands the buffer to the setContent commit
   //     so scripts re-run (main doc only; frame realms never stash).
@@ -1983,11 +2599,23 @@ pub const NATIVE_DOM_JS: &str = r##"(function(){
     var s = '';
     for (var i = 0; i < arguments.length; i++) s += String(arguments[i]);
     if (I.__kyNativeDomLoading) {
-      // Actively parsing: append at the current point (end of <body>); NEVER
-      // clear and never route through open().
-      var t0 = this.body || this.documentElement;
-      if (t0 && s) { try { t0.insertAdjacentHTML('beforeend', s); } catch (_) {} }
-      return undefined;
+      // KYVELIX-W653A: document.write() during parsing inserts its text into
+      // the parser's INPUT STREAM (html spec): the tokenizer re-processes it,
+      // so markup split across calls, entity references and a script written
+      // by a script only work through that splice. The native arena loader has
+      // no such sink — W615A's stopgap (`insertAdjacentHTML('beforeend', s)`)
+      // merely appends already-parsed markup, which leaves the page half-native
+      // with WRONG written content and keeps __kyNativeDomActive on. The
+      // faithful emulation is the legacy shim's `_parserWriteSink` splice, so
+      // fail closed BEFORE any observable mutation (no insert, no buffer, no
+      // implicit open): `unsupported()` records I.__kyNativeDomUnsupported,
+      // which makes runScript() throw even when the PAGE CATCHES the host-fn
+      // error (W537A caught-unsupported contract) → nativeLoad() returns
+      // __KY_NATIVE_FALLBACK__ → cdp discards this realm and re-runs the page
+      // exactly ONCE in a fresh legacy realm (W512A). W615A #13 stays fixed:
+      // the discarded attempt's DOM dies with the realm, so the page is never
+      // wiped and the legacy write splices correctly.
+      unsupported('document.write');
     }
     if (!this._kyOpen) this.open();
     this._kyWriteBuf = (this._kyWriteBuf || '') + s;
@@ -2002,8 +2630,9 @@ pub const NATIVE_DOM_JS: &str = r##"(function(){
   };
   DOC_PROTO.close = function () {
     if (I.__kyNativeDomLoading) {
-      // Actively parsing: write() already appended in place — there is nothing
-      // to flush and the document must not be replaced.
+      // Actively parsing: there is nothing to flush — write() fails closed
+      // (W653A), so no buffer was ever accumulated here, and the document must
+      // not be replaced.
       this._kyOpen = false;
       this._kyWriteBuf = '';
       return undefined;
@@ -2067,7 +2696,14 @@ pub const NATIVE_DOM_JS: &str = r##"(function(){
     own(d, 'documentMode', undefined);
     own(d, 'visibilityState', 'visible');
     own(d, 'hidden', false);
-    own(d, 'activeElement', null);
+    // KYVELIX-W714A (W717A): `activeElement` is the live focus target (body
+    // when nothing is focused, like every browser) — see setActive() above.
+    Object.defineProperty(d, 'activeElement', {
+      configurable: true,
+      enumerable: true,
+      get: function () { return d._kyActiveEl || d.body || null; },
+      set: function (v) { d._kyActiveEl = (v && v.nodeType === 1) ? v : null; },
+    });
     own(d, 'styleSheets', []);
     own(d, 'adoptedStyleSheets', []);
     own(d, 'fonts', { ready: Promise.resolve(), status: 'loaded', addEventListener: function () {}, removeEventListener: function () {} });
