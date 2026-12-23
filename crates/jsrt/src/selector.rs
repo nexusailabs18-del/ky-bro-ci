@@ -55,6 +55,58 @@
 //! default ([`BackendSelector::default_backend`]) is unchanged, so
 //! measurement harnesses that pin `--js-backend jsc` and all non-extraction
 //! runs keep JSC.
+//!
+//! KYVELIX-W728A (auto engine for JS-heavy pages): the extraction-mode
+//! QuickJS default is leanest on *light/static* pages (W713A/W726A:
+//! 6.34 MB/tab, 24 ms boot) but the interpreter runs 24–32× behind JSC on
+//! JS-heavy SPA/SSR pages (react.dev 4,249 ms vs 3,090 ms, usa.gov
+//! 23,303 ms vs 7,417 ms — W726A). The selector therefore accepts
+//! [`SelectionHints`] (HTML weight measured from the fetched document) and
+//! routes a *heavy* document to JSC. Both engines remain: QuickJS is the
+//! default for light pages, scale/soak and the always-built fallback; JSC is
+//! the speed backend the hint selects. The rule is availability-gated like
+//! every other automatic override (a build without `backend-jsc` stays on
+//! QuickJS with one warning) and never touches fingerprint identity — the
+//! persona/TLS/UA document is engine-independent (see the hook spec below).
+//!
+//! Precedence for the hint-aware entry points (first match wins):
+//! `force_backend` (explicit `--js-backend`) → `--backend-map` → workload
+//! profile → WASM origin / Node / Bun origin hints → code detectors →
+//! **heavy-JS hints → JSC** → default/ExtractionMode. Sticky *fallback*
+//! records are still honoured; ordinary stickiness is skipped on the hint
+//! path so a later heavy document on a previously-light origin can still
+//! escalate (script weight is per-document, not per-origin).
+//!
+//! ## CDP hook spec (KYVELIX-W728A — implement in `crates/cdp`, not here)
+//!
+//! The hints must be computed from the *fetched document*, so the hint-aware
+//! selection cannot run in `prepare_navigation` (that runs before the body is
+//! in hand). Instead:
+//!
+//! 1. `commit_navigation` (`crates/cdp/src/dispatch.rs`) receives the decoded
+//!    document `html: &str`. At its very top (after `let _ = loader_id;`,
+//!    **before** `spawn_preconnect_for_document` and before the world block
+//!    that reads `js_runtimes`), scan `html` once for script weight:
+//!    `script_count` / `script_bytes` / `inline_js_bytes` / `has_module`
+//!    (`<script type="module">`) / `is_spa_shell` (e.g. a root `<div id>`
+//!    with near-empty visible text and one or more bundles).
+//! 2. Ask the selector with the hint-aware API:
+//!    `BackendSelector::global().select_for_url_with_hints(final_url, &hints)`.
+//! 3. Apply the decision exactly like `select_backend_for_navigation` does:
+//!    record the override / remove it, and if the *active* engine for the
+//!    target differs (`Arc::ptr_eq`), retire the live world (remove from
+//!    `js_runtimes`, defer the runtime drop off the request path) so the next
+//!    `get_or_create_js_runtime` rebuilds on the hinted engine. `commit_navigation`
+//!    holds no world lock at that point, so retirement is safe; the world is
+//!    re-created lazily at the first `Runtime.evaluate` / deferred-script lane.
+//! 4. Identity: pass only the *engine* through — never derive persona, UA,
+//!    TLS or header templates from the engine decision (constraint #3). Log
+//!    the pair `engine + persona key` so a trace can prove the fingerprint
+//!    stayed profile-consistent across an engine switch (W722A showed
+//!    `date.subtype` is the only cross-engine surface difference).
+//!
+//! This crate owns the decision model only; wiring it into dispatch is a
+//! follow-up cdp wave (see the W728A report).
 
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
@@ -221,6 +273,149 @@ impl WorkloadProfile {
         }
     }
 }
+
+/// KYVELIX-W728A — HTML-weight hints used to auto-select the JS engine for
+/// JS-heavy pages.
+///
+/// Measured by the host (the CDP commit path) from the *fetched document*,
+/// then passed to [`BackendSelector::select_for_url_with_hints`] (or the
+/// `for_url_*_with_hints` siblings) before the JS world is created.
+///
+/// The fields are deliberately engine-agnostic counts/sizes — nothing here
+/// leaks a JS-engine type across the seam, and nothing here is used to
+/// derive fingerprint identity.
+///
+/// W713A/W726A evidence behind the heuristic: on light/static pages QuickJS
+/// is leanest (6.34 MB/tab, 24 ms boot) and wins TTE, but on JS-heavy
+/// SPA/SSR pages the QuickJS interpreter trails JSC by 1.4–3.2× (react.dev,
+/// usa.gov) because JSC has a baseline/DFG JIT and QuickJS does not.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct SelectionHints {
+    /// Number of `<script>` elements (inline + external) in the document.
+    pub script_count: u64,
+    /// Total inline + referenced script bytes the document will execute.
+    /// Use the encoded body sizes of the `<script src>` resources the parser
+    /// saw plus the inline `<script>` text length.
+    pub script_bytes: u64,
+    /// Inline `<script>` text bytes (a subset of `script_bytes`); used to
+    /// catch bundle-light documents that still carry a lot of inline JS.
+    pub inline_js_bytes: u64,
+    /// Any `<script type="module">` (ES-module entry) present.
+    pub has_module: bool,
+    /// The document looks like an SPA shell: a root mount element with
+    /// little/no visible text and a hydration bundle (nextjs.org / react
+    /// style). QuickJS fails to extract these whereas JSC hydrates them.
+    pub is_spa_shell: bool,
+}
+
+/// KYVELIX-W728A — thresholds for the heavy-JS auto-switch (QuickJS → JSC).
+///
+/// Defaults: `>= 200 KiB` of script bytes **or** `>= 20 scripts` (the
+/// W726A/W713A heavy-page envelope), plus the SPA-shell signal. All three
+/// are overridable from the environment so a deployment can tune without a
+/// rebuild:
+///
+/// * `KYVELIX_HEAVY_JS` — `0`/`false`/`off`/`no` disables the switch (the
+///   extraction-mode QuickJS default is then unconditional); any other
+///   value (or unset) keeps it enabled.
+/// * `KYVELIX_HEAVY_JS_BYTES` — script-bytes threshold (default 204800).
+/// * `KYVELIX_HEAVY_JS_SCRIPTS` — script-count threshold (default 20).
+///
+/// The switch is only ever *routing*: it never changes an engine's
+/// behaviour, and the target (JSC) is availability-gated by the selector, so
+/// a build without `backend-jsc` simply stays on QuickJS.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct HeavyJsThresholds {
+    /// Master switch for the heuristic.
+    pub enabled: bool,
+    /// Script-byte threshold (default [`Self::DEFAULT_BYTES`]).
+    pub min_script_bytes: u64,
+    /// Script-count threshold (default [`Self::DEFAULT_SCRIPTS`]).
+    pub min_script_count: u64,
+    /// Minimum script count for the SPA-shell rule to fire (default 1, so an
+    /// empty shell with no JS never escalates).
+    pub spa_min_scripts: u64,
+}
+
+impl HeavyJsThresholds {
+    /// Default script-byte threshold: 200 KiB.
+    pub const DEFAULT_BYTES: u64 = 200 * 1024;
+    /// Default script-count threshold: 20 scripts.
+    pub const DEFAULT_SCRIPTS: u64 = 20;
+
+    /// The heuristic is **enabled** with the 200 KiB / 20-script thresholds.
+    pub fn is_heavy_default() -> bool {
+        true
+    }
+
+    /// Merge environment overrides on top of `self` (read once at selector
+    /// construction; env does not change mid-process in normal operation).
+    ///
+    /// Unknown / unparsable values are ignored (the existing threshold is
+    /// kept) so a malformed env var can never silently disable the switch.
+    pub fn with_env_overrides(mut self) -> Self {
+        if let Some(v) = std::env::var_os(HEAVY_JS_ENV) {
+            let v = v.to_string_lossy();
+            let disabled = v.is_empty()
+                || v == "0"
+                || v.eq_ignore_ascii_case("false")
+                || v.eq_ignore_ascii_case("off")
+                || v.eq_ignore_ascii_case("no");
+            // A truthy value leaves it enabled (the default); only the
+            // documented "off" spellings disable it.
+            if disabled && !v.is_empty() {
+                self.enabled = false;
+            }
+        }
+        if let Some(v) = std::env::var_os(HEAVY_JS_BYTES_ENV) {
+            if let Ok(n) = v.to_string_lossy().trim().parse::<u64>() {
+                self.min_script_bytes = n;
+            }
+        }
+        if let Some(v) = std::env::var_os(HEAVY_JS_SCRIPTS_ENV) {
+            if let Ok(n) = v.to_string_lossy().trim().parse::<u64>() {
+                self.min_script_count = n;
+            }
+        }
+        self
+    }
+
+    /// Is this document heavy enough to prefer the JIT engine (JSC)?
+    ///
+    /// True when the heuristic is enabled and any of:
+    /// * `max(script_bytes, inline_js_bytes) >= min_script_bytes`, or
+    /// * `script_count >= min_script_count`, or
+    /// * `is_spa_shell && has_module && script_count >= spa_min_scripts`.
+    pub fn is_heavy(&self, hints: &SelectionHints) -> bool {
+        if !self.enabled {
+            return false;
+        }
+        let bytes = hints.script_bytes.max(hints.inline_js_bytes);
+        bytes >= self.min_script_bytes
+            || hints.script_count >= self.min_script_count
+            || (hints.is_spa_shell
+                && hints.has_module
+                && hints.script_count >= self.spa_min_scripts)
+    }
+}
+
+impl Default for HeavyJsThresholds {
+    fn default() -> Self {
+        Self {
+            enabled: Self::is_heavy_default(),
+            min_script_bytes: Self::DEFAULT_BYTES,
+            min_script_count: Self::DEFAULT_SCRIPTS,
+            spa_min_scripts: 1,
+        }
+    }
+}
+
+/// KYVELIX-W728A — master switch for the heavy-JS auto engine switch.
+pub const HEAVY_JS_ENV: &str = "KYVELIX_HEAVY_JS";
+/// KYVELIX-W728A — script-byte threshold for the heavy-JS auto switch.
+pub const HEAVY_JS_BYTES_ENV: &str = "KYVELIX_HEAVY_JS_BYTES";
+/// KYVELIX-W728A — script-count threshold for the heavy-JS auto switch.
+pub const HEAVY_JS_SCRIPTS_ENV: &str = "KYVELIX_HEAVY_JS_SCRIPTS";
 
 /// Hard-failure classification for runtime fallback (KYVELIX-W127A).
 ///
@@ -729,6 +924,10 @@ pub enum SelectionReason {
     /// bytecode when `KYVELIX_EXTRACTION_MODE` is truthy and JSC is not
     /// explicitly opted in. See [`EXTRACTION_MODE_ENV`].
     ExtractionMode,
+    /// KYVELIX-W728A: HTML-weight hints exceeded the heavy-JS threshold, so
+    /// the document is routed to JSC (the JIT speed backend). See
+    /// [`SelectionHints`] / [`HeavyJsThresholds`].
+    HeavyJs,
     /// Fallback after QuickJS failure.
     Fallback,
 }
