@@ -882,6 +882,7 @@ pub const NATIVE_DOM_JS: &str = r##"(function(){
       throw e;
     }
     if (MUTATING[code] && csCache) csCache.clear();
+    if (MUTATING[code]) reflEpoch++;
     return r;
   }
   function unsupported(what) {
@@ -905,6 +906,11 @@ pub const NATIVE_DOM_JS: &str = r##"(function(){
   var docRef = null;
   var csCache = new Map();
   var csFn = null;
+  // KYVELIX-W710A: native mutation epoch for reflected-attribute memos
+  // (currently `translate`, whose value is derived by walking ancestors).
+  // Bumped by every mutating op and by metadata refresh, so a memo can only be
+  // stale inside a mutation-free window.
+  var reflEpoch = 0;
   function getWrapped(k) {
     var e = wrappers.get(k);
     if (e === undefined) return null;
@@ -1216,6 +1222,7 @@ pub const NATIVE_DOM_JS: &str = r##"(function(){
     t._nextH = m.next || null;
     if (m.text !== undefined) t._text = m.text;
     bumpKids(t);
+    reflEpoch++;
   }
   function detachCacheOf(c) {
     if (c && c._parentH) {
@@ -1533,6 +1540,13 @@ pub const NATIVE_DOM_JS: &str = r##"(function(){
   def(ELEM_PROTO, 'offsetWidth', function () { return 0; });
   def(ELEM_PROTO, 'offsetParent', function () { return null; });
   def(ELEM_PROTO, 'offsetHeight', function () { return 0; });
+  // KYVELIX-W710A: the remaining geometry IDL attributes follow the same
+  // deterministic stub-geometry contract as offsetWidth/offsetHeight (0), so
+  // `el.offsetTop` / `el.clientTop` reads no longer fail the native load.
+  def(ELEM_PROTO, 'offsetTop', function () { return 0; });
+  def(ELEM_PROTO, 'offsetLeft', function () { return 0; });
+  def(ELEM_PROTO, 'clientTop', function () { return 0; });
+  def(ELEM_PROTO, 'clientLeft', function () { return 0; });
   def(ELEM_PROTO, 'clientWidth', function () { return 0; });
   def(ELEM_PROTO, 'clientHeight', function () { return 0; });
   def(ELEM_PROTO, 'scrollWidth', function () { return 0; });
@@ -1742,12 +1756,179 @@ pub const NATIVE_DOM_JS: &str = r##"(function(){
     'childNodes','children','firstChild','lastChild','nextSibling','previousSibling','firstElementChild',
     'lastElementChild','nextElementSibling','previousElementSibling','childElementCount','textContent','innerText',
     'innerHTML','outerHTML','id','className','classList','style','attributes','dataset','isConnected','hidden','contentEditable',
-    'title','href','src','rel','type','name','value','disabled','checked','offsetWidth','offsetParent','offsetHeight','clientWidth',
+    'title','href','src','rel','type','name','value','disabled','checked','offsetWidth','offsetParent','offsetHeight','offsetTop','offsetLeft','clientTop','clientLeft','clientWidth',
     'clientHeight','scrollWidth','scrollHeight','scrollTop','scrollLeft','getAttribute','setAttribute','removeAttribute',
     'hasAttribute','getAttributeNames','hasAttributes','getAttributeNode','removeAttributeNode','setAttributeNode','toggleAttribute','querySelector','querySelectorAll','getElementsByTagName',
     'getElementsByClassName','matches','closest','appendChild','insertBefore','removeChild','replaceChild','remove',
     'append','prepend','replaceChildren','insertAdjacentHTML','hasChildNodes','contains','getRootNode','addEventListener','removeEventListener',
     'dispatchEvent','click','focus','blur','scrollIntoView','getBoundingClientRect','getClientRects','normalize']);
+  // ---- KYVELIX-W710A: reflected IDL attributes on the native prototype -----
+  // Before this, the ONLY reflected attributes the native realm served were the
+  // hand-written id/className/title/hidden/style/dataset/... above. Every other
+  // one (`el.lang`, `el.dir`, `el.tabIndex`, `el.translate`, `typeof
+  // el.getContext`, ...) hit the fail-closed handler, threw
+  // `native-dom unsupported` while `__kyNativeDomLoading` was set and made
+  // `nativeLoad` return `__KY_NATIVE_FALLBACK__` -- i.e. the ENTIRE native realm
+  // was discarded and the legacy shim rebuilt the world: measured on the W706A
+  // mirror page, DCL 90-113 ms -> 421-571 ms and +40 MB RSS, pin-identical and
+  // engine-side (page-side `performance.now()` around `.lang` = 0.0 ms).
+  // Fix shape:
+  //  * getters are BORROWED from the prelude's element class
+  //    (`I.__kyvelix_kel_proto`, the single source of truth for reflection) so
+  //    the native realm returns exactly the values the legacy shim would;
+  //  * installed ONCE per realm on the shared prototype -- no per-tag interface
+  //    synthesis and no per-instance descriptor work on access (reflected
+  //    attributes are tag-independent: they read the wrap-metadata `_attrs`);
+  //  * ancestor/style-derived values (`translate`) are memoized per wrapper per
+  //    native mutation epoch instead of re-walking the tree on every read;
+  //  * setters route through the native set/remove-attribute ops so the Rust
+  //    document stays in sync (the prelude setters write `_attrs` directly,
+  //    which is right for its own nodes and wrong for a native wrapper).
+  var REFL_KEL = [
+    ['lang', 's'], ['dir', 's'], ['translate', 't'], ['tabIndex', 'l'],
+    ['accessKey', 's'], ['accessKeyLabel', 'g'], ['draggable', 'b'],
+    ['spellcheck', 'b'], ['inert', 'b'], ['autofocus', 'b'], ['slot', 'a'],
+    ['nonce', 'n'], ['role', 'a'],
+    // ARIA string reflection (aria-* content attributes). The prelude installs
+    // these from a data table whose setter goes through setAttribute /
+    // removeAttribute, so the borrowed setter is exact for native wrappers.
+    ['ariaBrailleLabel', 'a'], ['ariaBrailleRoleDescription', 'a'],
+    ['ariaColCount', 'a'], ['ariaColIndex', 'a'], ['ariaColIndexText', 'a'],
+    ['ariaColSpan', 'a'], ['ariaDescription', 'a'], ['ariaKeyShortcuts', 'a'],
+    ['ariaLabel', 'a'], ['ariaLevel', 'a'], ['ariaPlaceholder', 'a'],
+    ['ariaPosInSet', 'a'], ['ariaRelevant', 'a'], ['ariaRoleDescription', 'a'],
+    ['ariaRowCount', 'a'], ['ariaRowIndex', 'a'], ['ariaRowIndexText', 'a'],
+    ['ariaRowSpan', 'a'], ['ariaSetSize', 'a'], ['ariaValueMax', 'a'],
+    ['ariaValueMin', 'a'], ['ariaValueNow', 'a'], ['ariaValueText', 'a']
+  ];
+  function reflAttrName(idl) {
+    if (idl.indexOf('aria') !== 0) return idl.toLowerCase();
+    return 'aria-' + idl.slice(4).toLowerCase();
+  }
+  // Assignment to a name the native realm only serves as a capability probe
+  // (or not at all, for this tag) must keep pre-W710A behaviour: the handler's
+  // set trap used to create an own expando. Defining an own property here does
+  // the same without the trap falling through to a getter-only inherited
+  // accessor (which throws a TypeError from inside the shim's strict code).
+  function shadowProp(t, name, v) {
+    try {
+      Object.defineProperty(t, name, { value: v, writable: true, configurable: true, enumerable: true });
+    } catch (_) {}
+  }
+  function installReflectedAttrs() {
+    var kel = null;
+    try { kel = I.__kyvelix_kel_proto || null; } catch (_) { kel = null; }
+    if (!kel) return;
+    var names = [];
+    for (var i = 0; i < REFL_KEL.length; i++) {
+      (function (idl, kind) {
+        if (Object.prototype.hasOwnProperty.call(ELEM_PROTO, idl)) return;
+        var d = null;
+        try { d = Object.getOwnPropertyDescriptor(kel, idl); } catch (_) { d = null; }
+        // Fail closed: a name the prelude does not reflect stays unsupported
+        // (it keeps triggering the legacy fallback, exactly as before).
+        if (!d || typeof d.get !== 'function') return;
+        var attr = reflAttrName(idl);
+        var rawGet = d.get;
+        var getter = rawGet;
+        if (kind === 't') {
+          getter = function () {
+            var c = this._rc || (this._rc = Object.create(null));
+            var e = c.translate;
+            if (e && e.e === reflEpoch) return e.v;
+            var v = rawGet.call(this);
+            c.translate = { e: reflEpoch, v: v };
+            return v;
+          };
+        }
+        var setter;
+        if (kind === 's') setter = function (v) { setAttrOf(this, attr, v); };
+        else if (kind === 'b') setter = function (v) {
+          if (v) setAttrOf(this, attr, '');
+          else removeAttrOf(this, attr);
+        };
+        else if (kind === 'l') setter = function (v) {
+          var n = parseInt(String(v), 10);
+          if (n !== n) removeAttrOf(this, attr);
+          else setAttrOf(this, attr, String(n));
+        };
+        else if (kind === 't') setter = function (v) {
+          if (v) removeAttrOf(this, attr);
+          else setAttrOf(this, attr, 'no');
+        };
+        else if (kind === 'n') setter = function (v) { this._nonceValue = String(v); };
+        else if (kind === 'g') setter = function (v) { shadowProp(this, idl, v); };
+        else if (kind === 'a' && typeof d.set === 'function') setter = d.set;
+        try {
+          Object.defineProperty(ELEM_PROTO, idl, {
+            get: getter,
+            set: setter || undefined,
+            configurable: true,
+            // Match the prelude's own descriptors: class-body accessors are
+            // non-enumerable, the table-installed ones (ARIA/role) enumerable.
+            enumerable: !!d.enumerable
+          });
+          names.push(idl);
+        } catch (_) {}
+      })(REFL_KEL[i][0], REFL_KEL[i][1]);
+    }
+    allow(names);
+  }
+  try { installReflectedAttrs(); } catch (_) {}
+  // ---- KYVELIX-W710A: canvas capability probes ----------------------------
+  // `typeof el.getContext` was the most expensive swept read (520-646 ms) for
+  // the same reason: the fail-closed handler nuked the native realm. Chrome
+  // exposes these methods only on <canvas>, so serve the METHOD SHAPE from the
+  // tag -- on every other tag the property simply does not exist (Chrome
+  // answers `undefined`, so that is the correct value, not a fallback) -- and
+  // keep fail-closed semantics for the call itself: invoking one throws
+  // `unsupported`, so real 2D/WebGL work still takes the legacy shim exactly
+  // as today.
+  var CANVAS_METHODS = ['getContext', 'toDataURL', 'toBlob'];
+  // Exactly the handler's own fail-closed rule for an unserved name: throw
+  // during the native load attempt (=> legacy fallback), read as undefined
+  // afterwards. Used where a sibling tag really does have the property.
+  function missingProp(kind, k) {
+    if (!I.__kyNativeDomLoading) {
+      try { I.__kyNativeDomUnsupported = kind + '.' + k; } catch (_) {}
+      return undefined;
+    }
+    unsupported(kind + '.' + k);
+  }
+  function tagOf(t) { return String(t._tag).toLowerCase(); }
+  for (var cmi = 0; cmi < CANVAS_METHODS.length; cmi++) {
+    (function (m) {
+      def(ELEM_PROTO, m, function () {
+        if (tagOf(this) !== 'canvas') return undefined;
+        return function () { unsupported('canvas.' + m); };
+      }, function (v) { shadowProp(this, m, v); });
+      ALLOWED[m] = 1;
+    })(CANVAS_METHODS[cmi]);
+  }
+  // canvas.width / canvas.height (REFL_TABLE "U" with dv 300/150): the
+  // fingerprint-relevant pair, served from `_attrs` like the rest. Other tags
+  // that really do have width/height IDL (img/video/iframe/…) keep the
+  // fail-closed fallback so the legacy shim answers them; the rest answer
+  // undefined exactly like Chrome.
+  var CANVAS_DIMS = [['width', 300], ['height', 150]];
+  var DIM_TAGS = { img: 1, video: 1, iframe: 1, embed: 1, object: 1, table: 1, td: 1, th: 1 };
+  for (var cdi = 0; cdi < CANVAS_DIMS.length; cdi++) {
+    (function (nm, dv) {
+      def(ELEM_PROTO, nm, function () {
+        var tg = tagOf(this);
+        if (tg !== 'canvas') return DIM_TAGS[tg] ? missingProp('element', nm) : undefined;
+        var v = this._attrs[nm];
+        if (v === undefined) return dv;
+        var n = parseInt(String(v), 10);
+        return (n !== n || n < 0) ? dv : n;
+      }, function (v) {
+        if (tagOf(this) !== 'canvas') { shadowProp(this, nm, v); return; }
+        var n = parseInt(String(v), 10);
+        setAttrOf(this, nm, String(n !== n ? 0 : n));
+      });
+      ALLOWED[nm] = 1;
+    })(CANVAS_DIMS[cdi][0], CANVAS_DIMS[cdi][1]);
+  }
   defHandlerProps(ELEM_PROTO);
   function makeElement(h, meta) {
     var t = Object.create(ELEM_PROTO);
@@ -1958,8 +2139,9 @@ pub const NATIVE_DOM_JS: &str = r##"(function(){
   // The reliable "actively parsing" signal is `I.__kyNativeDomLoading`, set
   // only while nativeLoad runs the page's scripts — a later `page.setContent`
   // runs OUTSIDE it. Behaviour:
-  //   * during parse: open() is a no-op, write() appends at the end of <body>
-  //     (never clears), close() flushes nothing and never replaces the doc;
+  //   * during parse: open() is a no-op (never clears), write() FAILS CLOSED
+  //     so the whole attempt falls back to the legacy shim (W653A), close()
+  //     flushes nothing and never replaces the doc;
   //   * after load : open() clears (explicit re-open, sets readyState), write()
   //     buffers + inserts, close() hands the buffer to the setContent commit
   //     so scripts re-run (main doc only; frame realms never stash).
@@ -1983,11 +2165,23 @@ pub const NATIVE_DOM_JS: &str = r##"(function(){
     var s = '';
     for (var i = 0; i < arguments.length; i++) s += String(arguments[i]);
     if (I.__kyNativeDomLoading) {
-      // Actively parsing: append at the current point (end of <body>); NEVER
-      // clear and never route through open().
-      var t0 = this.body || this.documentElement;
-      if (t0 && s) { try { t0.insertAdjacentHTML('beforeend', s); } catch (_) {} }
-      return undefined;
+      // KYVELIX-W653A: document.write() during parsing inserts its text into
+      // the parser's INPUT STREAM (html spec): the tokenizer re-processes it,
+      // so markup split across calls, entity references and a script written
+      // by a script only work through that splice. The native arena loader has
+      // no such sink — W615A's stopgap (`insertAdjacentHTML('beforeend', s)`)
+      // merely appends already-parsed markup, which leaves the page half-native
+      // with WRONG written content and keeps __kyNativeDomActive on. The
+      // faithful emulation is the legacy shim's `_parserWriteSink` splice, so
+      // fail closed BEFORE any observable mutation (no insert, no buffer, no
+      // implicit open): `unsupported()` records I.__kyNativeDomUnsupported,
+      // which makes runScript() throw even when the PAGE CATCHES the host-fn
+      // error (W537A caught-unsupported contract) → nativeLoad() returns
+      // __KY_NATIVE_FALLBACK__ → cdp discards this realm and re-runs the page
+      // exactly ONCE in a fresh legacy realm (W512A). W615A #13 stays fixed:
+      // the discarded attempt's DOM dies with the realm, so the page is never
+      // wiped and the legacy write splices correctly.
+      unsupported('document.write');
     }
     if (!this._kyOpen) this.open();
     this._kyWriteBuf = (this._kyWriteBuf || '') + s;
@@ -2002,8 +2196,9 @@ pub const NATIVE_DOM_JS: &str = r##"(function(){
   };
   DOC_PROTO.close = function () {
     if (I.__kyNativeDomLoading) {
-      // Actively parsing: write() already appended in place — there is nothing
-      // to flush and the document must not be replaced.
+      // Actively parsing: there is nothing to flush — write() fails closed
+      // (W653A), so no buffer was ever accumulated here, and the document must
+      // not be replaced.
       this._kyOpen = false;
       this._kyWriteBuf = '';
       return undefined;
