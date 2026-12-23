@@ -220,6 +220,59 @@ pub struct LazyPreludeScan {
     /// gates **these** names: the first access to any of them runs the
     /// deferred unit, which defines them all.
     pub triggers: Vec<String>,
+    /// KYVELIX-W697A: the deferred-unit source — one
+    /// `globalThis.NAME = (EXPR);` line per assignment whose initializer is
+    /// at least [`LAZY_UNIT_MIN_INITIALIZER`] bytes — built **once per
+    /// process** and shared as an `Arc<str>`.
+    ///
+    /// Before this, every world rebuilt it: the QuickJS installer cloned the
+    /// 4 MB monolithic `Event` initializer (`Vec<(String, String)>`) and then
+    /// grew a fresh `String` from 64 KiB to ~4 MB through repeated
+    /// `realloc`, and the JSC installer rebuilt the same 4 MB string inside
+    /// the unit host fn. That is ~8 MB of pure transient garbage per world
+    /// (W427A measured "4 MB initializer string clone/world"), and a
+    /// create/close soak paid it once per tab — the dominant source of the
+    /// large-chunk churn that fragmented the process allocator. The source
+    /// is page- and persona-stable, so one memoized `Arc<str>` serves every
+    /// world on every thread.
+    unit_source: std::sync::OnceLock<std::sync::Arc<str>>,
+}
+
+/// KYVELIX-W697A: smallest initializer that is deferred into the lazy unit
+/// instead of installed per-assignment. Shared by both backends so they
+/// agree on which source the [`LazyPreludeScan::lazy_unit_source`] memo
+/// holds.
+pub const LAZY_UNIT_MIN_INITIALIZER: usize = 32_768;
+
+impl LazyPreludeScan {
+    /// `(name, initializer)` pairs whose initializer is large enough to be
+    /// deferred as one unit, in prelude order.
+    pub fn large_assignments(&self) -> impl Iterator<Item = (&str, &str)> {
+        self.assignments
+            .iter()
+            .filter(|(_, initializer)| initializer.len() >= LAZY_UNIT_MIN_INITIALIZER)
+            .map(|(name, initializer)| (name.as_str(), initializer.as_str()))
+    }
+
+    /// The memoized deferred-unit source (`Arc<str>`, process-shared).
+    ///
+    /// Empty when the prelude has no large initializer (the caller then
+    /// fails closed to the eager install, exactly as before).
+    pub fn lazy_unit_source(&self) -> std::sync::Arc<str> {
+        std::sync::Arc::clone(
+            self.unit_source.get_or_init(|| {
+                let mut unit = String::with_capacity(1 << 16);
+                for (name, initializer) in self.large_assignments() {
+                    unit.push_str("globalThis.");
+                    unit.push_str(name);
+                    unit.push_str(" = (");
+                    unit.push_str(initializer.trim_end_matches(';').trim());
+                    unit.push_str(");\n");
+                }
+                std::sync::Arc::from(unit)
+            }),
+        )
+    }
 }
 
 static LAZY_PRELUDE_SCANS: std::sync::OnceLock<
@@ -269,6 +322,19 @@ pub fn lazy_prelude_scan_is_cached(source: &str) -> bool {
         .contains_key(&prelude_source_hash(source))
 }
 
+/// KYVELIX-W697A: number of memoized lazy-prelude scans.
+///
+/// The memo is keyed by prelude *content*, so it must stay at the number of
+/// distinct preludes the process has seen (dom, fp, worker, …) — never grow
+/// with worlds or tabs. Paired with [`LazyPreludeScan::lazy_unit_source`]
+/// (one `Arc<str>` per scan, not per world) this is the plateau invariant for
+/// the per-world prelude path: a create/close soak that grows this count
+/// leaked a per-world prelude source.
+#[doc(hidden)]
+pub fn lazy_prelude_scan_cache_len() -> usize {
+    lazy_prelude_scans().read().map(|g| g.len()).unwrap_or(0)
+}
+
 /// The memoized scan of `source`: the first call runs
 /// [`scan_lazy_assignments`] (+ the referenced-globals check) once, and
 /// every call after it — for any world, any thread — is a hash + memo
@@ -299,6 +365,7 @@ pub fn lazy_prelude_scan(source: &str) -> std::sync::Arc<LazyPreludeScan> {
         assignments,
         body,
         reject_reason,
+        unit_source: std::sync::OnceLock::new(),
     });
     lazy_prelude_scans()
         .write()
