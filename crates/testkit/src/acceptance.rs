@@ -88,9 +88,14 @@ pub const STRUCTURED_EXPR: &str = "(() => { try { \
       for (let i = 0; i < as.length; i++) { if (as[i].getAttribute && as[i].getAttribute('href') != null) n++; } \
       links = n; } catch (e2) {} \
   } \
+  let status = 0; \
+  try { const nav = (typeof performance !== 'undefined' && performance.getEntriesByType) \
+      ? (performance.getEntriesByType('navigation') || [])[0] : null; \
+    if (nav && nav.responseStatus) status = nav.responseStatus | 0; } catch (e3) {} \
   return JSON.stringify({ title: t, links: links, text_len: norm.length, raw_len: body.length, \
-           text_sha: ('00000000' + h.toString(16)).slice(-8) }); \
-} catch (e) { return JSON.stringify({ error: String(e), title: '', links: -1, text_len: -1, raw_len: -1, text_sha: '' }); } })()";
+           text_sha: ('00000000' + h.toString(16)).slice(-8), status: status, \
+           sample: norm.slice(0, 2000).toLowerCase() }); \
+} catch (e) { return JSON.stringify({ error: String(e), title: '', links: -1, text_len: -1, raw_len: -1, text_sha: '', status: 0, sample: '' }); } })()";
 
 /// One structured extraction. `error` is `Some` only when the expression
 /// itself threw; a thrown expression is never treated as a content match.
@@ -101,17 +106,58 @@ pub struct Structured {
     pub text_len: i64,
     pub raw_len: i64,
     pub text_sha: String,
+    /// KYVELIX-W711A: `PerformanceNavigationTiming.responseStatus` (0 = n/a).
+    #[serde(default)]
+    pub status: i64,
+    /// KYVELIX-W711A: lower-cased leading text used for block keyword
+    /// scanning (never part of the cross-engine parity compare).
+    #[serde(default)]
+    pub sample: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
 }
 
 impl Structured {
+    /// The extracted page as block-detection facts (link/heading/script counts
+    /// not sampled here are 0; status, title and the text sample are enough to
+    /// recognise a throttle/challenge/consent shape).
+    pub fn page_facts(&self) -> crate::scrape::PageFacts {
+        crate::scrape::PageFacts {
+            title: self.title.clone(),
+            text_len: self.text_len.max(0) as usize,
+            links: self.links.max(0) as usize,
+            headings: 0,
+            scripts: 0,
+            captcha_hits: 0,
+            challenge_hits: 0,
+            status: self.status.clamp(0, u16::MAX as i64) as u16,
+            sample: self.sample.clone(),
+            error: self.error.clone(),
+        }
+    }
+
+    /// KYVELIX-W711A: `None` unless the page is a known block/interstitial.
+    pub fn block_reason(&self) -> Option<String> {
+        if self.error.is_some() {
+            return None;
+        }
+        crate::scrape::detect_block(&self.page_facts())
+    }
+
+    pub fn blocked(&self) -> bool {
+        self.block_reason().is_some()
+    }
+
     /// The predicate for "the scraper's data is present": a non-empty title
-    /// and body text, with no expression error. Link count may legitimately
-    /// be `-1` on an engine missing `querySelectorAll`, so it is reported but
-    /// not required for readiness.
+    /// and body text, with no expression error, and NOT a known
+    /// block/interstitial page (a "Server Busy" page has a title and text but
+    /// contains no scraped data). Link count may legitimately be `-1` on an
+    /// engine missing `querySelectorAll`, so it is reported but not required.
     pub fn ready(&self) -> bool {
-        self.error.is_none() && !self.title.is_empty() && self.text_len > 0
+        self.error.is_none()
+            && !self.title.is_empty()
+            && self.text_len > 0
+            && !self.blocked()
     }
 }
 
@@ -140,6 +186,12 @@ pub fn parse_structured_response(resp: &Value) -> Option<Structured> {
         raw_len: get_i64("raw_len"),
         text_sha: value
             .get("text_sha")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string(),
+        status: value.get("status").and_then(Value::as_i64).unwrap_or(0),
+        sample: value
+            .get("sample")
             .and_then(Value::as_str)
             .unwrap_or("")
             .to_string(),
@@ -632,6 +684,58 @@ mod tests {
     fn parse_structured_rejects_non_object_values() {
         assert!(parse_structured_response(&json!({"result": {"value": 42}})).is_none());
         assert!(parse_structured_response(&json!({})).is_none());
+    }
+
+    // ------------------------------------------------------------------
+    // KYVELIX-W711A: block/interstitial pages are not "ready" data
+    // ------------------------------------------------------------------
+
+    #[test]
+    fn structured_throttle_page_is_blocked_not_ready() {
+        // W709A: Amazon "Server Busy" — title + 813 B text, 2.86 KB body.
+        let resp = json!({
+            "result": { "value": {
+                "title": "Server Busy", "links": 1, "text_len": 813,
+                "raw_len": 860, "text_sha": "deadbeef",
+                "status": 200,
+                "sample": "sorry something went wrong on our end. click the button below to continue shopping"
+            }}
+        });
+        let s = parse_structured_response(&resp).unwrap();
+        assert!(s.blocked(), "a throttle page is a block, not data");
+        assert_eq!(s.block_reason().as_deref(), Some("title-keyword:server busy"));
+        assert!(!s.ready(), "a block page is never a readiness match");
+
+        // With the HTTP status exposed, the refusal is classified first.
+        let resp = json!({
+            "result": { "value": {
+                "title": "Request blocked", "links": 0, "text_len": 120,
+                "raw_len": 120, "text_sha": "x", "status": 429, "sample": ""
+            }}
+        });
+        let s = parse_structured_response(&resp).unwrap();
+        assert_eq!(s.block_reason().as_deref(), Some("http-status-429"));
+    }
+
+    #[test]
+    fn structured_genuine_page_and_expression_error_are_unchanged() {
+        let good = parse_structured_response(&json!({
+            "result": { "value": {
+                "title": "Hacker News", "links": 240, "text_len": 9000,
+                "raw_len": 9100, "text_sha": "cafef00d", "status": 200,
+                "sample": "hacker news new past comments ask show jobs"
+            }}
+        }))
+        .unwrap();
+        assert!(!good.blocked());
+        assert!(good.ready());
+        // The old contract still holds for a thrown expression.
+        let bad = parse_structured_response(&json!({
+            "result": { "value": "{\"error\":\"boom\",\"title\":\"\",\"links\":-1,\"text_len\":-1,\"raw_len\":-1,\"text_sha\":\"\"}" }
+        }))
+        .unwrap();
+        assert!(!bad.ready());
+        assert!(!bad.blocked());
     }
 
     #[test]
