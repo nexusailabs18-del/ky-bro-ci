@@ -1958,8 +1958,9 @@ pub const NATIVE_DOM_JS: &str = r##"(function(){
   // The reliable "actively parsing" signal is `I.__kyNativeDomLoading`, set
   // only while nativeLoad runs the page's scripts — a later `page.setContent`
   // runs OUTSIDE it. Behaviour:
-  //   * during parse: open() is a no-op, write() appends at the end of <body>
-  //     (never clears), close() flushes nothing and never replaces the doc;
+  //   * during parse: open() is a no-op (never clears), write() FAILS CLOSED
+  //     so the whole attempt falls back to the legacy shim (W653A), close()
+  //     flushes nothing and never replaces the doc;
   //   * after load : open() clears (explicit re-open, sets readyState), write()
   //     buffers + inserts, close() hands the buffer to the setContent commit
   //     so scripts re-run (main doc only; frame realms never stash).
@@ -1983,11 +1984,23 @@ pub const NATIVE_DOM_JS: &str = r##"(function(){
     var s = '';
     for (var i = 0; i < arguments.length; i++) s += String(arguments[i]);
     if (I.__kyNativeDomLoading) {
-      // Actively parsing: append at the current point (end of <body>); NEVER
-      // clear and never route through open().
-      var t0 = this.body || this.documentElement;
-      if (t0 && s) { try { t0.insertAdjacentHTML('beforeend', s); } catch (_) {} }
-      return undefined;
+      // KYVELIX-W653A: document.write() during parsing inserts its text into
+      // the parser's INPUT STREAM (html spec): the tokenizer re-processes it,
+      // so markup split across calls, entity references and a script written
+      // by a script only work through that splice. The native arena loader has
+      // no such sink — W615A's stopgap (`insertAdjacentHTML('beforeend', s)`)
+      // merely appends already-parsed markup, which leaves the page half-native
+      // with WRONG written content and keeps __kyNativeDomActive on. The
+      // faithful emulation is the legacy shim's `_parserWriteSink` splice, so
+      // fail closed BEFORE any observable mutation (no insert, no buffer, no
+      // implicit open): `unsupported()` records I.__kyNativeDomUnsupported,
+      // which makes runScript() throw even when the PAGE CATCHES the host-fn
+      // error (W537A caught-unsupported contract) → nativeLoad() returns
+      // __KY_NATIVE_FALLBACK__ → cdp discards this realm and re-runs the page
+      // exactly ONCE in a fresh legacy realm (W512A). W615A #13 stays fixed:
+      // the discarded attempt's DOM dies with the realm, so the page is never
+      // wiped and the legacy write splices correctly.
+      unsupported('document.write');
     }
     if (!this._kyOpen) this.open();
     this._kyWriteBuf = (this._kyWriteBuf || '') + s;
@@ -2002,8 +2015,9 @@ pub const NATIVE_DOM_JS: &str = r##"(function(){
   };
   DOC_PROTO.close = function () {
     if (I.__kyNativeDomLoading) {
-      // Actively parsing: write() already appended in place — there is nothing
-      // to flush and the document must not be replaced.
+      // Actively parsing: there is nothing to flush — write() fails closed
+      // (W653A), so no buffer was ever accumulated here, and the document must
+      // not be replaced.
       this._kyOpen = false;
       this._kyWriteBuf = '';
       return undefined;

@@ -19461,9 +19461,73 @@ function __kyCssIsRendered(el) {
         // KYVELIX-W416A: per-innerText-call inline-visibility map from the
         // W410A Rust hook (null unless the lazy-CSS gate is pending).
         let __kyItInlineVis = null;
-        // The element's own cascaded declarations (undefined when absent).
+        // ---- KYVELIX-W674A: pass-local style cache --------------------------
+        // WHY: innerText used to re-derive an element's style decisions on
+        // every visit, and the table helpers re-walked whole subtrees with one
+        // cascade per node, so a single pass was O(n^2) (W666A F3: 505/1,005
+        // element docs 2.3 s / 9.5 s QJS; a 100-row table 0.6 s and a 500-row
+        // one never finished).
+        // FIX: ONE context per innerText call. `d` memoizes the cascaded
+        // declarations per element, `p` the used `display` (the table helpers
+        // ask for it per sibling), and `inlineOnly` says the lazy-CSS gate is
+        // still pending — in that state every sheet is a deferred shell with
+        // no rules, so the cascade result IS the inline result and
+        // `__kyCssCascadeDecls` (a per-element sheet + shadow walk) is pure
+        // overhead.
+        let __kyItCx = null;
+        // Shared read-only empty declaration map (no inline style at all).
+        const __KY_IT_EMPTY_DECLS = Object.create(null);
+        function __kyItNewCx() {
+            let inlineOnly = false;
+            try { inlineOnly = __kyScrapeLazyCssOn(); } catch (_) { inlineOnly = false; }
+            return { d: new Map(), p: new Map(), inlineOnly: inlineOnly };
+        }
+        // The element's own inline declarations, built exactly like the tail of
+        // `__kyCssCascadeDecls` (url()-resolved mirror wins over the raw
+        // serialization) but with no sheet walk at all.
+        function __kyItInlineDecls(el) {
+            const decls = Object.create(null);
+            try {
+                const at = el._attrs;
+                if (at && typeof at === 'object' && !at['style']) return __KY_IT_EMPTY_DECLS;
+            } catch (_) {}
+            try {
+                const inline = el.style;
+                if (inline) {
+                    const raw = inline.__declStore ? inline.__declStore() : inline;
+                    let res = null;
+                    try { res = inline.__declResolved ? inline.__declResolved() : null; } catch (_) {}
+                    for (const k of Object.keys(raw)) {
+                        const v = raw[k];
+                        if (typeof v !== 'string') continue;
+                        decls[k] = (res && typeof res[k] === 'string') ? res[k] : v;
+                    }
+                }
+            } catch (_) {}
+            return decls;
+        }
+        // The element's own cascaded declarations (undefined when absent),
+        // memoized for the duration of one innerText pass.
         function __kyItDecls(el) {
-            try { return __kyCssCascadeDecls(el) || Object.create(null); } catch (_) { return Object.create(null); }
+            const cx = __kyItCx;
+            if (cx) { const hit = cx.d.get(el); if (hit !== undefined) return hit; }
+            let d = null;
+            try {
+                if (cx && cx.inlineOnly) d = __kyItInlineDecls(el);
+                else d = __kyCssCascadeDecls(el);
+            } catch (_) { d = null; }
+            if (!d) d = __KY_IT_EMPTY_DECLS;
+            if (cx) { try { cx.d.set(el, d); } catch (_) {} }
+            return d;
+        }
+        // The element's used `display` (own declaration else UA default),
+        // memoized for the pass — the table helpers ask per sibling.
+        function __kyItDispOf(el) {
+            const cx = __kyItCx;
+            if (cx) { const hit = cx.p.get(el); if (hit !== undefined) return hit; }
+            const v = __kyItDisplay(el, __kyItDecls(el), __kyItTag(el));
+            if (cx) { try { cx.p.set(el, v); } catch (_) {} }
+            return v;
         }
         // The nearest ancestor-or-self cascaded value of an INHERITED
         // property. innerText's rendered-text collection steps read the
@@ -19476,7 +19540,7 @@ function __kyCssIsRendered(el) {
             let n = el;
             while (n && n.nodeType === 1) {
                 let d = null;
-                try { d = __kyCssCascadeDecls(n); } catch (_) { d = null; }
+                try { d = __kyItDecls(n); } catch (_) { d = null; }
                 if (d && d[prop] !== undefined) return d[prop];
                 n = n.parentNode;
             }
@@ -19555,48 +19619,55 @@ function __kyCssIsRendered(el) {
             if (insideSvg && __KY_IT_SVG_NOBOX[tag]) return false;
             return true;
         }
-        // The table-cell boxes that share `el`'s enclosing table-row box.
-        function __kyItCellsInRow(el) {
+        // KYVELIX-W674A: the cell separator TAB is emitted for every
+        // table-cell box but the LAST in its row, and the row separator LF for
+        // every table-row box but the last in its table. Both used to be
+        // answered by re-walking the row / the WHOLE table subtree (one
+        // cascade per node) for every cell and row — O(rows^2) per pass.
+        // A forward scan in tree order finds the next box immediately (cells
+        // and rows are adjacent siblings), so the whole pass stays linear.
+        function __kyItCellHasNext(el) {
             const p = el.parentNode;
-            if (!p || p.nodeType !== 1) return [el];
+            if (!p || p.nodeType !== 1) return false;
             const ptag = __kyItTag(p);
-            const pd = __kyItDisplay(p, __kyItDecls(p), ptag);
-            if (ptag === 'tr' || pd === 'table-row' || pd === 'table' || pd === 'inline-table') {
-                const cells = [];
-                for (const c of p.childNodes) {
-                    if (c.nodeType !== 1) continue;
-                    if (c === el) { cells.push(c); continue; }
-                    const ct = __kyItTag(c);
-                    if (__kyItDisplay(c, __kyItDecls(c), ct) === 'table-cell') cells.push(c);
-                }
-                return cells;
+            const pd = __kyItDispOf(p);
+            if (!(ptag === 'tr' || pd === 'table-row' || pd === 'table' || pd === 'inline-table')) return false;
+            let s = el.nextSibling;
+            while (s) {
+                if (s.nodeType === 1 && __kyItDispOf(s) === 'table-cell') return true;
+                s = s.nextSibling;
             }
-            return [el];
+            return false;
         }
-        // The table-row boxes of the nearest ancestor table box (nested
-        // tables excluded).
-        function __kyItRowsInTable(row) {
-            let t = row.parentNode;
-            while (t && t.nodeType === 1) {
-                const tt = __kyItTag(t);
-                if (__kyItDisplay(t, __kyItDecls(t), tt) === 'table' ||
-                    __kyItDisplay(t, __kyItDecls(t), tt) === 'inline-table') break;
-                t = t.parentNode;
+        // Does the box `n` contain a table-row box? (a nested table is its own
+        // table box — html spec: rows of a nested table do not join the outer
+        // one).
+        function __kyItRowInside(n) {
+            const d = __kyItDispOf(n);
+            if (d === 'table' || d === 'inline-table') return false;
+            if (d === 'table-row') return true;
+            const kids = n.childNodes || [];
+            for (let i = 0; i < kids.length; i++) {
+                if (kids[i].nodeType === 1 && __kyItRowInside(kids[i])) return true;
             }
-            if (!t || t.nodeType !== 1) return [row];
-            const rows = [];
-            const walk = (n) => {
-                for (const c of n.childNodes) {
-                    if (c.nodeType !== 1) continue;
-                    const ct = __kyItTag(c);
-                    const d = __kyItDisplay(c, __kyItDecls(c), ct);
-                    if (d === 'table' || d === 'inline-table') continue;
-                    if (d === 'table-row') rows.push(c);
-                    walk(c);
+            return false;
+        }
+        // Is there a table-row box after `row` inside the same table box?
+        function __kyItRowHasNext(row) {
+            let n = row;
+            while (n && n.nodeType === 1) {
+                let s = n.nextSibling;
+                while (s) {
+                    if (s.nodeType === 1 && __kyItRowInside(s)) return true;
+                    s = s.nextSibling;
                 }
-            };
-            walk(t);
-            return rows.length ? rows : [row];
+                const p = n.parentNode;
+                if (!p || p.nodeType !== 1) return false;
+                const pd = __kyItDispOf(p);
+                if (pd === 'table' || pd === 'inline-table') return false;
+                n = p;
+            }
+            return false;
         }
         // A CSS length that computes to zero (`0`, `0px`, `0%`, …).
         function __kyItZeroLen(v) {
@@ -19756,16 +19827,17 @@ function __kyCssIsRendered(el) {
                 }
             }
             const asStart = out.length;
-            // A replaced element's descendants generate no CSS boxes.
-            if (!__KY_IT_REPLACED[tag]) {
-                for (const c of kids) __kyItCollect(c, sub, out);
-            }
             // Everything below only applies to a VISIBLE, rendered box (spec
-            // steps 2 and 3 return the children's items untouched).
-            if (vis !== 'visible' || !rendered) return;
+            // steps 2 and 3 return the children's items untouched). It is
+            // decided BEFORE the walk: the box's own display/float/position do
+            // not depend on its children, so the required-line-break items can
+            // be emitted in place. (KYVELIX-W674A: they used to be spliced in
+            // at `asStart` AFTER the subtree was collected, which shifted every
+            // item of the subtree — O(n*depth) per pass.)
+            const emit = (vis === 'visible' && rendered) &&
+                !(inSel && tag !== 'optgroup' && tag !== 'option');
             const used = sub.blockify ? __kyItBlockify(disp) : disp;
-            if (inSel && tag !== 'optgroup' && tag !== 'option') return;
-            const atomic = __kyItAtomic(used, tag);
+            const atomic = emit && __kyItAtomic(used, tag);
             // css-display: a float or an absolutely-positioned box is
             // block-level (html spec note under the rendered text collection
             // steps: "Floats and absolutely-positioned elements fall into
@@ -19773,16 +19845,21 @@ function __kyCssIsRendered(el) {
             // the element's own declarations matter.
             const fl = decls['float'] !== undefined ? __kyItNorm(decls['float']) : '';
             const pos = decls['position'] !== undefined ? __kyItNorm(decls['position']) : '';
-            const blockish = __kyItBlockLevel(used) ||
-                (fl !== '' && fl !== 'none') || pos === 'absolute' || pos === 'fixed';
+            const blockish = emit && (__kyItBlockLevel(used) ||
+                (fl !== '' && fl !== 'none') || pos === 'absolute' || pos === 'fixed');
             // A <p> always contributes 2 line breaks, any other block-level
-            // box 1 — appended at BOTH the beginning and the end of items
+            // box 1 — emitted at BOTH the beginning and the end of items
             // (html spec rendered text collection steps).
-            const lead = (tag === 'p') ? { k: 'rlc', n: 2 }
+            const lead = !emit ? null : (tag === 'p') ? { k: 'rlc', n: 2 }
                 : (blockish) ? { k: 'rlc', n: 1 } : null;
-            const trail = lead;
+            if (lead) out.push(lead);
+            if (atomic) out.push({ k: 'as' });
+            // A replaced element's descendants generate no CSS boxes.
+            if (!__KY_IT_REPLACED[tag]) {
+                for (const c of kids) __kyItCollect(c, sub, out);
+            }
+            if (!emit) return;
             if (atomic) {
-                out.splice(asStart, 0, { k: 'as' });
                 // An atomic inline box establishes its own formatting context,
                 // so its own leading/trailing collapsible whitespace is at a
                 // line edge and is removed (WPT getter-tests.js "Leading/
@@ -19798,22 +19875,18 @@ function __kyCssIsRendered(el) {
                     out[last].trailTrim = true;
                 }
             }
-            if (lead) out.splice(asStart, 0, lead);
             // css-tables: a table-cell box is separated from the next cell in
             // its row by a TAB and a table-row box from the next row by a LF,
             // APPENDED to the box's items (html spec rendered text collection
             // steps — unlike <p>/block-level, these are not also prepended).
-            // `__kyItCellsInRow` / `__kyItRowsInTable` return the sibling
-            // boxes so the LAST one in each group contributes nothing.
+            // The LAST box in each group contributes nothing.
             if (used === 'table-cell') {
-                const cells = __kyItCellsInRow(el);
-                if (cells.length && cells[cells.length - 1] !== el) out.push({ k: 'tab' });
+                if (__kyItCellHasNext(el)) out.push({ k: 'tab' });
             } else if (used === 'table-row') {
-                const rows = __kyItRowsInTable(el);
-                if (rows.length && rows[rows.length - 1] !== el) out.push({ k: 'lf' });
+                if (__kyItRowHasNext(el)) out.push({ k: 'lf' });
             }
             if (atomic) out.push({ k: 'ae' });
-            if (trail) out.push(trail);
+            if (lead) out.push(lead);
         }
         // html spec "get the text steps" flattening: drop empty strings, drop
         // leading/trailing runs of required line break counts, and replace each
@@ -19919,6 +19992,18 @@ function __kyCssIsRendered(el) {
             // innerText / outerText are not supported on SVG or MathML
             // elements (WPT getter-tests.js "Support on non-HTML elements").
             if (el.namespaceURI === SVG_NS || el.namespaceURI === MATH_NS) return undefined;
+            // KYVELIX-W674A: one pass-local style/visibility context for the
+            // whole call (memoized cascade + used display, inline-only when the
+            // lazy-CSS gate is still pending). Reset in the finally so a throw
+            // can never leak it into the next call.
+            __kyItCx = __kyItNewCx();
+            try {
+                return __kyItTextIn(el);
+            } finally {
+                __kyItCx = null;
+            }
+        }
+        function __kyItTextIn(el) {
             // KYVELIX-W416A: when lazy CSS is pending (no sheet materialized),
             // innerText uses the DOM-only inline visibility hook instead of
             // forcing the full CSS cascade. Does NOT escalate the lazy gate.
@@ -51751,15 +51836,38 @@ __kyInt.__kyvelix_dcl = function() {
                 const t = n.nodeType;
                 if (t === 1) {
                     const rec = { t: 1, n: String(n.localName || n.tagName || 'div').toLowerCase(), a: {}, c: [] };
-                    try {
-                        const list = __kyAttrsOf(n);
-                        for (const a of (list || [])) {
-                            if (!a || a.name === 'style') continue;
-                            rec.a[a.name] = (a.value === undefined || a.value === null) ? '' : String(a.value);
-                        }
-                    } catch (_) {}
+                    // KYVELIX-W674A: read the attribute STORE directly when it
+                    // is present. `__kyAttrsOf` materializes (and caches) a live
+                    // Attr object for every attribute of every element, which
+                    // this batch only needs as name/value strings — it was the
+                    // bulk of a first innerText call (≈185 µs/element plus the
+                    // Attr objects' RSS).
+                    let rawAt = null;
+                    try { const at = n._attrs; if (at && typeof at === 'object') rawAt = at; } catch (_) {}
+                    if (rawAt) {
+                        try {
+                            for (const k of Object.keys(rawAt)) {
+                                if (k === 'style') continue;
+                                const v = rawAt[k];
+                                const z = k.indexOf('\u0000');
+                                rec.a[z >= 0 ? k.slice(z + 1) : k] = (v === undefined || v === null) ? '' : String(v);
+                            }
+                        } catch (_) {}
+                    } else {
+                        try {
+                            const list = __kyAttrsOf(n);
+                            for (const a of (list || [])) {
+                                if (!a || a.name === 'style') continue;
+                                rec.a[a.name] = (a.value === undefined || a.value === null) ? '' : String(a.value);
+                            }
+                        } catch (_) {}
+                    }
                     let inline = '';
-                    try { inline = (n.style && typeof n.style.cssText === 'string') ? n.style.cssText : ''; } catch (_) {}
+                    if (rawAt) {
+                        try { inline = rawAt['style'] ? String(rawAt['style']) : ''; } catch (_) {}
+                    } else {
+                        try { inline = (n.style && typeof n.style.cssText === 'string') ? n.style.cssText : ''; } catch (_) {}
+                    }
                     if (!inline) { try { inline = n._attrs ? String(n._attrs['style'] || '') : ''; } catch (_) {} }
                     if (inline) rec.s = inline;
                     try {
@@ -51833,10 +51941,292 @@ __kyInt.__kyvelix_dcl = function() {
                 } catch (_) { return null; }
             };
         } catch (_) {}
+        // ---- KYVELIX-W668A: O(1) deterministic stub geometry (extraction) ----
+        // WHY: in extraction mode the LEGACY JS-shim DOM path answered every
+        // geometry probe by serializing the WHOLE live DOM to the Rust stub
+        // provider (`__kyOffsetFlatten` + `JSON.stringify`, 78 ms per read at
+        // ~1k nodes — and `__kyStubLayoutTree` paid that cost PER NODE, i.e.
+        // O(n²) per hit test). A page-JS "write DOM, then read geometry" loop
+        // (the Amazon pattern) therefore burned 75–201 ms per read and starved
+        // the QuickJS lane: CDP silent > 30 s, 0/5 runs (W664A/W666A).
+        //
+        // FIX: when extraction + the stub-geometry gate are on (and the native
+        // DOM is not answering directly), geometry is the DETERMINISTIC
+        // per-tag box the VIRTUAL-VIEWPORT mode installs — same numbers, same
+        // determinism — computed in JS with NO document serialization and
+        // memoized per element, so repeated reads are O(1). The Rust stub is
+        // still available (`KYVELIX_SCRAPE_STUB_FAST=0`) and stays the
+        // authority for the native-DOM path.
+        //
+        // Visibility in this fast path is resolved from the per-element cascade
+        // (memoized under a cheap class/id/inline-style signature, so a DOM
+        // append does not force a recompute) plus an ancestor walk — a class
+        // or ancestor `display:none` still reports a zero box, exactly as the
+        // Rust stub did.
+        const __KY_W668_MEDIA = {
+            img: 1, video: 1, iframe: 1, embed: 1, object: 1, canvas: 1,
+            svg: 1, picture: 1, audio: 1, source: 1,
+        };
+        const __KY_W668_CONTROL = {
+            input: 1, button: 1, select: 1, textarea: 1, meter: 1,
+            progress: 1, fieldset: 1,
+        };
+        const __KY_W668_INLINE = {
+            a: 1, span: 1, b: 1, i: 1, u: 1, s: 1, em: 1, strong: 1,
+            small: 1, code: 1, kbd: 1, samp: 1, var: 1, abbr: 1, cite: 1,
+            q: 1, time: 1, mark: 1, bdi: 1, wbr: 1, del: 1, ins: 1,
+            label: 1, output: 1,
+        };
+        function __kyW668FastOn() {
+            const I = __kyInt;
+            if (!I) return false;
+            if (I.__kyScrapeGeometry !== true) return false;
+            if (I.__kyScrapeStubFast === false) return false;
+            // The native DOM answers layout-exact geometry itself (no shim
+            // walk), so never shadow it. A native-DOM fallback clears this
+            // flag, which is exactly when the fast stub takes over.
+            if (I.__kyNativeDomActive === true) return false;
+            return true;
+        }
+        function __kyW668Box(el) {
+            const tag = String(el.localName || el.tagName || '').toLowerCase();
+            const vw = __KY_VIEWPORT_W, vh = __KY_VIEWPORT_H;
+            if (tag === 'html' || tag === 'head') return [0, 0, vw, vh];
+            if (tag === 'body') {
+                return [8, 8, Math.max(0, vw - 16), Math.max(0, vh - 16)];
+            }
+            if (__KY_W668_MEDIA[tag]) return [240, 60, 800, 600];
+            if (__KY_W668_CONTROL[tag]) return [40, 120, 240, 40];
+            if (tag === 'li') return [80, 120, 1120, 40];
+            if (__KY_W668_INLINE[tag]) return [40, 40, 240, 20];
+            return [40, 80, 1200, 100];
+        }
+        // Visibility: `hidden`, UA no-box tags and the INLINE style are always
+        // checked (cheap, exact). Class/ancestor CSS hiding is resolved from
+        // (a) the already-cached W410A inline-visibility map when the
+        // extraction text pass built it, else (b) the per-element cascade —
+        // but only when stylesheets are parsed EAGERLY, because in extraction
+        // (lazy deferred shells) a cascade costs a document-wide sheet walk
+        // per mutation and would return no rules at all.
+        // Every record is memoized per element under a CHEAP signature
+        // (class / id / inline style / hidden attr) rather than under a global
+        // epoch: a global epoch is bumped by every DOM append, which would
+        // recompute the answer per read and re-create the very cost this fix
+        // removes.
+        function __kyW668SheetCount(doc) {
+            try { return (doc && doc.styleSheets) ? doc.styleSheets.length : 0; } catch (_) { return 0; }
+        }
+        // The per-element cascade is only worth its (document-wide) cost when
+        // sheets are parsed eagerly. In extraction mode stylesheets are LAZY
+        // deferred shells: `__kyDecls` would run a document-wide sheet walk per
+        // mutation for no rules at all — measured 16.6 ms per write→read cycle
+        // on a 1.7k-node document, i.e. exactly the cost this fix removes. So
+        // the cascade is skipped there and class visibility comes from the
+        // (already cached) W410A inline-visibility map when the extraction
+        // text pass has built it; otherwise inline/attr visibility decides.
+        function __kyW668UseCascade() {
+            try {
+                if (typeof __kyScrapeLazyCssOn === 'function') return !__kyScrapeLazyCssOn();
+            } catch (_) {}
+            try {
+                // Deferred sheets are in force only while the lazy gate is on
+                // AND the escalation has not run yet.
+                return !(__kyInt.__kyScrapeLazyCss === true
+                    && __kyInt.__kyCssLazyDone !== true);
+            } catch (_) { return true; }
+        }
+        function __kyW668Sig(el, ns, anc) {
+            let cls = '', id = '', st = '', hd = 0;
+            try { cls = (el.className === undefined || el.className === null) ? '' : String(el.className); } catch (_) {}
+            try { id = (el.id === undefined || el.id === null) ? '' : String(el.id); } catch (_) {}
+            try { st = (el.style && typeof el.style.cssText === 'string') ? el.style.cssText : ''; } catch (_) {}
+            try { hd = (el.hasAttribute && el.hasAttribute('hidden')) ? 1 : 0; } catch (_) {}
+            if (anc) return cls + '\u0001' + id + '\u0001' + st + '\u0001' + hd + '\u0001' + ns + '\u0002' + anc;
+            return cls + '\u0001' + id + '\u0001' + st + '\u0001' + hd + '\u0001' + ns;
+        }
+        // KYVELIX-W691A: the ancestor half of a cascade-dependent answer.
+        // `#a .b{display:none}` / `.hid .b{...}` make an element's OWN cascade
+        // depend on an ancestor, so the per-element memo key has to carry the
+        // ancestor chain's class/id state. Without it, classing (or
+        // un-classing) a parent after a lazy-CSS escalation left every
+        // descendant's memo answering stale — e.g. a honeypot that hides a
+        // subtree by classing the parent still reported a non-zero box.
+        // (Sibling-combinator / `:has()` answers stay approximated exactly as
+        // before: the chain covers ANCESTORS only.)
+        function __kyW668ChainSig(el) {
+            let cls = '', id = '';
+            try { cls = (el.className === undefined || el.className === null) ? '' : String(el.className); } catch (_) {}
+            try { id = (el.id === undefined || el.id === null) ? '' : String(el.id); } catch (_) {}
+            return cls + '\u0001' + id + '\u0003';
+        }
+        // { d: this element generates no box, v: its DECLARED visibility }
+        let __kyW668VisBusy = false;
+        function __kyW668OwnVis(el, ns, cascade, anc) {
+            const tag = String(el.localName || el.tagName || '').toLowerCase();
+            if (__KY_OFF_NOBOX[tag]) return { d: true, v: null };
+            const sig = __kyW668Sig(el, cascade ? ns : 0, cascade ? anc : '');
+            let c = null;
+            try { c = el._kyW668H; } catch (_) { c = null; }
+            if (c && c.sig === sig) return c;
+            let d = false, v = null;
+            try { if (el.hasAttribute && el.hasAttribute('hidden')) d = true; } catch (_) {}
+            if (!d || v === null) {
+                // Inline style is always cheap and exact (no cascade).
+                let inline = null;
+                try { inline = __kyStyleObj(el); } catch (_) { inline = null; }
+                if (inline) {
+                    const idisp = inline['display'];
+                    if (idisp !== undefined && String(idisp).trim().toLowerCase() === 'none') d = true;
+                    const ivis = inline['visibility'];
+                    if (ivis !== undefined) {
+                        const ivs = String(ivis).trim().toLowerCase();
+                        if (ivs) v = ivs;
+                    }
+                }
+            }
+            // A cascade can re-enter geometry (the computed-style builder asks
+            // the offset bridge for insets); leave the answer un-hidden rather
+            // than recurse — the caller's next read resolves it.
+            if (cascade && !__kyW668VisBusy) {
+                __kyW668VisBusy = true;
+                try {
+                    const decls = __kyDecls(el);
+                    if (decls) {
+                        const disp = decls['display'];
+                        if (disp !== undefined && String(disp).trim().toLowerCase() === 'none') d = true;
+                        const vis = decls['visibility'];
+                        if (vis !== undefined) {
+                            const vs = String(vis).trim().toLowerCase();
+                            if (vs) v = vs;
+                        }
+                    }
+                } catch (_) {
+                } finally {
+                    __kyW668VisBusy = false;
+                }
+            }
+            const rec = { sig: sig, d: d, v: v };
+            if (!__kyW668VisBusy) { try { el._kyW668H = rec; } catch (_) {} }
+            return rec;
+        }
+        // The W410A inline-visibility map, used as a "definitely HIDDEN"
+        // ORACLE — never to assert an element is visible. It is built by the
+        // extraction text pass (W463A, one batch per document); when it is
+        // present it is authoritative for class/ancestor/@media hiding
+        // (W455A/W468A), and it is ALSO consulted after its epochs moved (e.g.
+        // right after a lazy-CSS escalation): a stale "hidden" answer only
+        // makes the stub box zero, which is the safe direction for scraping —
+        // while a stale "visible" answer never overrides the fresh fallback.
+        // It is NEVER built here: a batch serializes the whole DOM, exactly the
+        // cost this fix removes.
+        function __kyW668VisMap(el) {
+            try {
+                if (__kyInt.__kyScrapeInlineVis !== true) return null;
+                const doc = el.ownerDocument || globalThis.document;
+                const c = __kyW463InlineVisCache.get(doc);
+                if (c && typeof c.fn === 'function') return c.fn;
+            } catch (_) {}
+            return null;
+        }
+        function __kyW668Hidden(el) {
+            const map = __kyW668VisMap(el);
+            if (map) {
+                let f = null;
+                try { f = map(el); } catch (_) { f = null; }
+                if (f) {
+                    if (f.display_none === true || f.visibility_hidden === true
+                        || f.hidden_subtree === true) return true;
+                    if (f.visible === false) return true;
+                }
+            }
+            // NOTE: `document.styleSheets` is itself a cached document-wide
+            // walk that ANY child-list mutation invalidates (measured 18.5 ms
+            // right after an append on a 1.7k-node document), so it is only
+            // read when the cascade is actually going to be used.
+            const cascade = __kyW668UseCascade();
+            const ns = cascade
+                ? __kyW668SheetCount(el.ownerDocument || globalThis.document)
+                : 0;
+            if (!cascade) {
+                // No cascade in force (extraction's deferred-sheet hot path):
+                // the answer cannot depend on an ancestor rule, so the cheap
+                // own-signature memo key is exact and the walk stays one-pass.
+                let n = el, vis = null;
+                for (let i = 0; n && n.nodeType === 1 && i < 512; i++) {
+                    const r = __kyW668OwnVis(n, 0, false, '');
+                    if (r.d) return true;
+                    if (vis === null && r.v !== null) vis = r.v;
+                    n = n.parentNode;
+                }
+                return vis === 'hidden' || vis === 'collapse';
+            }
+            // KYVELIX-W691A: with the cascade live (`#a .b{display:none}`,
+            // `.hid .b{...}`) an element's own answer depends on its
+            // ANCESTORS. Collect the chain innermost-first (bounded, like the
+            // walk it replaces), precompute each level's ancestor signature
+            // from the ROOT down, then answer innermost-first so the
+            // declared-visibility precedence is unchanged — and a parent class
+            // change now invalidates every descendant's memo.
+            const chain = [];
+            for (let n = el; n && n.nodeType === 1 && chain.length < 512; n = n.parentNode) {
+                chain.push(n);
+            }
+            const ancs = new Array(chain.length);
+            let acc = '';
+            for (let i = chain.length - 1; i >= 0; i--) {
+                ancs[i] = acc;
+                acc += __kyW668ChainSig(chain[i]);
+            }
+            let vis = null;
+            for (let i = 0; i < chain.length; i++) {
+                const r = __kyW668OwnVis(chain[i], ns, true, ancs[i]);
+                if (r.d) return true;
+                if (vis === null && r.v !== null) vis = r.v;
+            }
+            return vis === 'hidden' || vis === 'collapse';
+        }
+        // The bridge-shaped stub reply for `el`, memoized per element on the
+        // RESOLVED visibility (the box itself is a pure function of the tag and
+        // the viewport), so a repeated read is a cache hit + an O(depth) run of
+        // cheap visibility-signature checks — no serialization, no layout.
+        function __kyW668StubGeom(el) {
+            const hidden = __kyW668Hidden(el);
+            let par = null;
+            try { par = el.parentElement || null; } catch (_) { par = null; }
+            if (par && par.nodeType !== 1) par = null;
+            let c = null;
+            try { c = el._kyW668G; } catch (_) { c = null; }
+            // KYVELIX-W691A: the key must include the viewport HEIGHT too —
+            // `html`/`body` boxes are vh-dependent, so an
+            // `Emulation.setDeviceMetricsOverride` that changes only the height
+            // used to leave a stale `gBCR.height` for every cached element.
+            if (c && c.h === hidden && c.p === par && c.vw === __KY_VIEWPORT_W
+                && c.vh === __KY_VIEWPORT_H) return c.r;
+            const box = hidden ? [0, 0, 0, 0] : __kyW668Box(el);
+            const x = box[0], y = box[1], w = box[2], h = box[3];
+            const r = {
+                ok: true,
+                op: null,
+                opel: hidden ? null : par,
+                l: x, t: y, w: w, h: h,
+                cl: 0, ct: 0, cw: w, ch: h, sw: w, sh: h,
+                rx: x, ry: y, rw: w, rh: h,
+                mx: null, my: null,
+            };
+            try { el._kyW668G = { h: hidden, p: par, vw: __KY_VIEWPORT_W, vh: __KY_VIEWPORT_H, r: r }; } catch (_) {}
+            return r;
+        }
         // Ask the bridge for the geometry of `el`. Returns the reply object
         // (`{ok:true, op, l, t, w, h, cl, ct, cw, ch, sw, sh, rx, ry, rw, rh}`)
         // or null when the bridge cannot answer.
         function __kyOffsetGeom(el) {
+            // KYVELIX-W668A: extraction stub geometry never serializes the
+            // document — every offset*/client*/scroll*/gBCR read and every
+            // hit-test box comes from here, O(1) per node.
+            if (el && el.nodeType === 1 && __kyW668FastOn()) {
+                const __w668g = __kyW668StubGeom(el);
+                if (__w668g) return __w668g;
+            }
             const fn = __kyOffsetHostFn();
             if (!fn || !el || el.nodeType !== 1) return null;
             let flat = null;
@@ -51889,7 +52279,15 @@ __kyInt.__kyvelix_dcl = function() {
         // the first non-element node, so offsetParent resolved to the wrong
         // element (or null) whenever a text/comment node preceded it.
         function __kyOffsetParentEl(el, reply) {
-            if (!reply || reply.op === null || reply.op === undefined) return null;
+            if (!reply || reply.op === null || reply.op === undefined) {
+                // KYVELIX-W668A: the extraction fast stub carries the
+                // offsetParent ELEMENT directly (there is no serialized flat
+                // index to resolve), so honour it before reporting null —
+                // `offsetParent !== null` is the classic "is rendered" probe
+                // (jQuery 1.x, Bootstrap) and must not read as hidden.
+                if (reply && reply.opel && reply.opel.nodeType === 1) return reply.opel;
+                return null;
+            }
             const want = reply.op;
             let seen = -1;
             let found = null;
@@ -52925,6 +53323,10 @@ __kyInt.__kyvelix_dcl = function() {
         function __kyStubLayoutTree(doc) {
             const boxes = [];
             let order = 0;
+            // KYVELIX-W668A: with the O(1) fast stub the boxes carry no
+            // positioning layer — skip the per-node cascade lookup that made a
+            // hit test O(n) cascades (and the old per-node bridge call O(n²)).
+            const __w668 = __kyW668FastOn();
             const visit = function (n, depth) {
                 if (!n) return;
                 if (n.nodeType === 1) {
@@ -52938,11 +53340,13 @@ __kyInt.__kyvelix_dcl = function() {
                         if (isFinite(x) && isFinite(y) && isFinite(w) && isFinite(h)
                             && w >= 0 && h >= 0 && (w > 0 || h > 0)) {
                             let lay = 0;
-                            try {
-                                const pd = __kyDecls(n)['position'];
-                                const ps = String(pd === undefined ? '' : pd).trim().toLowerCase();
-                                if (ps === 'absolute' || ps === 'fixed' || ps === 'relative' || ps === 'sticky') lay = 1;
-                            } catch (_) {}
+                            if (!__w668) {
+                                try {
+                                    const pd = __kyDecls(n)['position'];
+                                    const ps = String(pd === undefined ? '' : pd).trim().toLowerCase();
+                                    if (ps === 'absolute' || ps === 'fixed' || ps === 'relative' || ps === 'sticky') lay = 1;
+                                } catch (_) {}
+                            }
                             boxes.push({ el: n, x: x, y: y, w: w, h: h, depth: depth, order: order++, layer: lay });
                         }
                     }
@@ -53522,6 +53926,22 @@ __kyInt.__kyvelix_dcl = function() {
             if (!el || el.nodeType !== 1) return null;
             const doc = el.ownerDocument || globalThis.document;
             if (!doc || doc.nodeType !== 9) return null;
+            // KYVELIX-W668A: extraction stub geometry — a FRESH rect straight
+            // from the O(1) fast stub. Skips __kyIsRendered (its ancestor
+            // cascade walk) and the flow/bridge path entirely: this is the read
+            // that used to cost 75–201 ms (whole-document serialization).
+            if (__kyW668FastOn()) {
+                const __w668r = __kyW668StubGeom(el);
+                if (__w668r) {
+                    // Fresh object per call: callers are allowed to mutate the
+                    // returned rect (same contract as the VV stub).
+                    return {
+                        x: __w668r.rx, y: __w668r.ry, top: __w668r.ry, left: __w668r.rx,
+                        right: __w668r.rx + __w668r.rw, bottom: __w668r.ry + __w668r.rh,
+                        width: __w668r.rw, height: __w668r.rh,
+                    };
+                }
+            }
             // KYVELIX-W75A: not-rendered elements report a zero rect even
             // when the layout walk produced a box for them (shadow fallback
             // / unslotted content) or none (display:none host's shadow).
