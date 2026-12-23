@@ -164,6 +164,426 @@ pub fn evaluate_paint_number(resp: &Value) -> Option<f64> {
         .and_then(Value::as_f64)
 }
 
+// ===========================================================================
+// KYVELIX-W711A: block/interstitial-aware extraction predicate
+// ===========================================================================
+//
+// W709A evidence: an Amazon "Server Busy" page (3,312 B encoded / 2,860 B
+// decoded, 32 nodes, 0 scripts, 813 B text) was scored `found = true` because
+// a scrape of a site with `marker: ""` reduced the predicate to
+// `indexOf('') >= 0`, which is **always true**. Interstitials then entered the
+// TTE medians (JSC 829 ms was a throttle page, not an extraction).
+//
+// Two independent guards now exist:
+//
+// 1. **Empty marker is not a wildcard.** `predicate_mode` routes an empty
+//    marker to the gated predicate below instead of the marker predicate.
+// 2. **Block detection.** Every run samples DOM facts (`page_facts_expr`) and
+//    `detect_block` classifies known throttle / challenge / captcha /
+//    consent-only shapes. A blocked page is reported as `blocked` with a
+//    `block_reason` and never counts as extracted.
+//
+// Explicit markers are untouched: `extraction_expr_for("KaTeX")` still emits
+// exactly the old title/body `indexOf` predicate (KaTeX fixtures and every
+// marker corpus keep their behaviour).
+
+/// Minimum visible-text length (chars) for an empty-marker page to count as
+/// having content when it also has at least one link or heading. `example.com`
+/// (190 chars, 1 link) must pass; an SPA shell (tens of chars, no links) must
+/// not. The throttle shape is caught by [`detect_block`], not by this length.
+pub const EMPTY_MARKER_MIN_TEXT_LEN: usize = 120;
+
+/// Visible-text length that is sufficient on its own (no link/heading
+/// required): a long text-only article body.
+pub const EMPTY_MARKER_TEXT_ONLY_MIN_LEN: usize = 1000;
+
+/// Characters of visible text kept for keyword scanning (lower-cased).
+pub const BLOCK_SAMPLE_CHARS: usize = 2000;
+
+/// HTTP statuses that are, by definition, a refusal rather than content.
+pub const BLOCK_HTTP_STATUSES: &[u16] = &[403, 429, 451, 503];
+
+/// Title keywords of known throttle / bot-wall shapes (lower-case).
+pub const BLOCK_TITLE_KEYWORDS: &[&str] = &[
+    "server busy",
+    "too many requests",
+    "rate limit",
+    "access denied",
+    "request blocked",
+    "unusual traffic",
+    "are you a robot",
+    "robot check",
+    "verify you are human",
+    "checking your browser",
+    "just a moment",
+    "attention required",
+    "captcha",
+    "security check",
+    "pardon our interruption",
+    "why have i been blocked",
+    "access to this page has been denied",
+];
+
+/// Visible-text keywords of known throttle / bot-wall shapes (lower-case).
+/// Deliberately phrase-level: bare words like "busy" or "blocked" are common
+/// in real articles.
+pub const BLOCK_TEXT_KEYWORDS: &[&str] = &[
+    "server busy",
+    "too many requests",
+    "unusual traffic from your computer",
+    "enter the characters you see",
+    "type the characters you see",
+    "press and hold",
+    "press & hold",
+    "verify you are human",
+    "checking if the site connection is secure",
+    "enable javascript and cookies to continue",
+    "please verify you are a human",
+    "complete the security check",
+    "ddos protection by",
+    "request unsuccessful",
+    "incapsula incident id",
+];
+
+/// Strong consent-wall phrases only ("we use cookies" is a footer on real
+/// pages and would false-positive; it is deliberately absent).
+pub const CONSENT_KEYWORDS: &[&str] = &[
+    "before you continue to",
+    "manage your cookies",
+    "manage cookie preferences",
+    "consent to the use of cookies",
+    "we and our partners store and/or access",
+];
+
+/// A consent-only interstitial is small and link-poor; a real article that
+/// happens to contain a consent phrase is not.
+pub const CONSENT_MAX_TEXT_LEN: usize = 1200;
+pub const CONSENT_MAX_LINKS: usize = 5;
+
+/// Lower-case + whitespace-collapse, so keyword matching is stable across
+/// engines and line endings.
+fn folded(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut in_ws = false;
+    for ch in s.chars() {
+        if ch.is_whitespace() || ch == '\u{feff}' || ch == '\u{a0}' {
+            if !in_ws && !out.is_empty() {
+                out.push(' ');
+                in_ws = true;
+            }
+        } else {
+            in_ws = false;
+            for lc in ch.to_lowercase() {
+                out.push(lc);
+            }
+        }
+    }
+    out.trim_end().to_string()
+}
+
+/// DOM facts sampled once per run and classified in Rust (single source of
+/// truth: JSC, QuickJS and Chrome all feed the same [`classify_page`]).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct PageFacts {
+    pub title: String,
+    /// Visible text length. On the cheap path (raw `body.textContent` shorter
+    /// than [`EMPTY_MARKER_MIN_TEXT_LEN`]) this is the raw length, which is a
+    /// lower bound on the visible length — the ready decision is unaffected
+    /// and the expensive visible walk is skipped.
+    pub text_len: usize,
+    pub links: usize,
+    pub headings: usize,
+    pub scripts: usize,
+    pub captcha_hits: usize,
+    pub challenge_hits: usize,
+    /// `PerformanceNavigationTiming.responseStatus` (0 = engine does not
+    /// expose it).
+    pub status: u16,
+    /// Lower-cased visible-text sample used for block keyword scanning.
+    pub sample: String,
+    /// Set when the probe expression itself threw (never treated as blocked).
+    pub error: Option<String>,
+}
+
+/// Block classification of one page.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct PageVerdict {
+    pub blocked: bool,
+    pub block_reason: Option<String>,
+    pub ready: bool,
+}
+
+/// `"http-status-503"`, `"challenge-dom"`, `"captcha-dom"`,
+/// `"title-keyword:<kw>"`, `"text-keyword:<kw>"`, `"consent-only:<kw>"`.
+pub fn detect_block(f: &PageFacts) -> Option<String> {
+    if f.error.is_some() {
+        return None;
+    }
+    if BLOCK_HTTP_STATUSES.contains(&f.status) {
+        return Some(format!("http-status-{}", f.status));
+    }
+    if f.challenge_hits > 0 {
+        return Some("challenge-dom".to_string());
+    }
+    if f.captcha_hits > 0 {
+        return Some("captcha-dom".to_string());
+    }
+    let title = folded(&f.title);
+    for kw in BLOCK_TITLE_KEYWORDS {
+        if title.contains(kw) {
+            return Some(format!("title-keyword:{}", kw));
+        }
+    }
+    let sample = folded(&f.sample);
+    for kw in BLOCK_TEXT_KEYWORDS {
+        if sample.contains(kw) {
+            return Some(format!("text-keyword:{}", kw));
+        }
+    }
+    for kw in CONSENT_KEYWORDS {
+        if sample.contains(kw)
+            && f.text_len <= CONSENT_MAX_TEXT_LEN
+            && f.links <= CONSENT_MAX_LINKS
+        {
+            return Some(format!("consent-only:{}", kw));
+        }
+    }
+    None
+}
+
+/// The empty-marker content gate: not blocked, a non-empty title, and real
+/// content evidence (≥1 link/heading with [`EMPTY_MARKER_MIN_TEXT_LEN`] text,
+/// or [`EMPTY_MARKER_TEXT_ONLY_MIN_LEN`] text on its own).
+pub fn empty_marker_ready(f: &PageFacts) -> bool {
+    if f.error.is_some() || detect_block(f).is_some() {
+        return false;
+    }
+    if f.title.trim().is_empty() {
+        return false;
+    }
+    if f.text_len >= EMPTY_MARKER_TEXT_ONLY_MIN_LEN {
+        return true;
+    }
+    f.text_len >= EMPTY_MARKER_MIN_TEXT_LEN && (f.links >= 1 || f.headings >= 1)
+}
+
+/// One call: block classification + empty-marker readiness.
+pub fn classify_page(f: &PageFacts) -> PageVerdict {
+    let reason = detect_block(f);
+    PageVerdict {
+        blocked: reason.is_some(),
+        block_reason: reason,
+        ready: empty_marker_ready(f),
+    }
+}
+
+/// JS expression returning [`PageFacts`] as JSON. Cheap first stage: when raw
+/// `textContent` is already shorter than the gate, skip the visible walk (a
+/// small page polled for 30 s must not re-walk the DOM every 2 ms).
+pub fn page_facts_expr() -> String {
+    let walk = crate::async_ready::visible_walk_js(true, false);
+    format!(
+        r#"(() => {{ try {{
+  const body = document.body || document.documentElement || null;
+  const rawNode = body ? (body.textContent || '') : '';
+  const title = (typeof document.title === 'string') ? document.title : '';
+  const fold = (s) => String(s || '').replace(/[\s\uFEFF\u00A0]+/g, ' ').trim();
+  let links = 0, headings = 0, scripts = 0, captcha = 0, challenge = 0;
+  try {{ links = document.querySelectorAll('a[href]').length; }} catch (e) {{ links = -1; }}
+  try {{ headings = document.querySelectorAll('h1,h2,h3').length; }} catch (e) {{ headings = -1; }}
+  try {{ scripts = document.querySelectorAll('script').length; }} catch (e) {{ scripts = -1; }}
+  try {{ captcha = document.querySelectorAll('[id*=captcha],[class*=captcha],[id*=Captcha],[class*=Captcha],iframe[src*=recaptcha],iframe[src*=hcaptcha],iframe[src*=turnstile]').length; }} catch (e) {{ captcha = 0; }}
+  try {{ challenge = document.querySelectorAll('#challenge-form,#challenge-running,#challenge-body-text,[id*=px-captcha],[class*=px-captcha],script[src*=challenge],script[src*=captcha]').length; }} catch (e) {{ challenge = 0; }}
+  let status = 0;
+  try {{
+    const nav = (typeof performance !== 'undefined' && performance.getEntriesByType)
+      ? (performance.getEntriesByType('navigation') || [])[0] : null;
+    if (nav && nav.responseStatus) status = nav.responseStatus | 0;
+  }} catch (e) {{}}
+  const sample = fold(rawNode).slice(0, {sample_chars}).toLowerCase();
+  const rawLen = rawNode.length;
+  if (rawLen < {min_text}) {{
+    return JSON.stringify({{ title: title, text_len: rawLen, raw_len: rawLen, cheap: true,
+      links: links, headings: headings, scripts: scripts,
+      captcha_hits: captcha, challenge_hits: challenge, status: status, sample: sample }});
+  }}
+  {walk}
+  const parts = [];
+  __kyWalk(body || document.documentElement, parts);
+  const text = fold(parts.join(' '));
+  return JSON.stringify({{ title: title, text_len: text.length, raw_len: rawLen, cheap: false,
+    links: links, headings: headings, scripts: scripts,
+    captcha_hits: captcha, challenge_hits: challenge, status: status, sample: sample }});
+}} catch (e) {{ return JSON.stringify({{ error: String(e) }}); }} }})()"#,
+        sample_chars = BLOCK_SAMPLE_CHARS,
+        min_text = EMPTY_MARKER_MIN_TEXT_LEN,
+        walk = walk,
+    )
+}
+
+/// Parse a `Runtime.evaluate` (`returnByValue`) reply of [`page_facts_expr`].
+/// Accepts the raw JSON string (returned by the expression) or an object.
+pub fn parse_page_facts(resp: &Value) -> Option<PageFacts> {
+    if resp.get("exceptionDetails").is_some() {
+        return None;
+    }
+    let value = resp.get("result")?.get("value")?;
+    let value = match value.as_str() {
+        Some(s) => serde_json::from_str::<Value>(s).ok()?,
+        None => value.clone(),
+    };
+    if !value.is_object() {
+        return None;
+    }
+    let num = |k: &str| value.get(k).and_then(Value::as_i64).unwrap_or(0);
+    let non_neg = |k: &str| -> usize { num(k).max(0) as usize };
+    Some(PageFacts {
+        title: value
+            .get("title")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string(),
+        text_len: non_neg("text_len"),
+        links: non_neg("links"),
+        headings: non_neg("headings"),
+        scripts: non_neg("scripts"),
+        captcha_hits: non_neg("captcha_hits"),
+        challenge_hits: non_neg("challenge_hits"),
+        status: num("status").clamp(0, u16::MAX as i64) as u16,
+        sample: value
+            .get("sample")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string(),
+        error: value
+            .get("error")
+            .and_then(Value::as_str)
+            .map(ToString::to_string),
+    })
+}
+
+/// Sample the page facts once (cheap post-timing probe).
+pub async fn probe_page_facts(cdp: &mut CdpClient, session: &str) -> Option<PageFacts> {
+    let resp = cdp
+        .call(
+            "Runtime.evaluate",
+            json!({ "expression": page_facts_expr(), "returnByValue": true }),
+            Some(session),
+        )
+        .await
+        .ok()?;
+    parse_page_facts(&resp)
+}
+
+/// Minimum inter-check interval for the gated (empty-marker) predicate: the
+/// facts probe is a DOM walk, not a two-property read, so it must not spin at
+/// the 2 ms marker poll interval.
+pub const GATED_MIN_POLL: Duration = Duration::from_millis(20);
+
+/// Result of the gated (empty-marker) wait.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct GatedExtraction {
+    /// Content is ready (never true for a blocked page).
+    pub found: bool,
+    /// The page was classified as a block/interstitial (terminal for this
+    /// navigation: no amount of polling turns it into content).
+    pub blocked: bool,
+    pub block_reason: Option<String>,
+    pub ready_ms: f64,
+    pub checks: u32,
+    pub facts: Option<PageFacts>,
+}
+
+/// The empty-marker wait: sample facts, classify in Rust, return `found` at the
+/// first ready page and return immediately (terminal) on a block shape.
+pub async fn wait_for_extraction_gated(
+    cdp: &mut CdpClient,
+    session: &str,
+    nav_send: Instant,
+    timeout: Duration,
+    poll: Duration,
+) -> GatedExtraction {
+    let expr = page_facts_expr();
+    let poll = poll.max(GATED_MIN_POLL);
+    let deadline = Instant::now() + timeout;
+    let mut checks: u32 = 0;
+    let mut last: Option<PageFacts> = None;
+    loop {
+        checks = checks.saturating_add(1);
+        if let Ok(resp) = cdp
+            .call(
+                "Runtime.evaluate",
+                json!({ "expression": expr, "returnByValue": true }),
+                Some(session),
+            )
+            .await
+        {
+            if let Some(facts) = parse_page_facts(&resp) {
+                let verdict = classify_page(&facts);
+                let ready_ms = nav_send.elapsed().as_secs_f64() * 1000.0;
+                if verdict.blocked {
+                    return GatedExtraction {
+                        found: false,
+                        blocked: true,
+                        block_reason: verdict.block_reason,
+                        ready_ms,
+                        checks,
+                        facts: Some(facts),
+                    };
+                }
+                if verdict.ready {
+                    return GatedExtraction {
+                        found: true,
+                        blocked: false,
+                        block_reason: None,
+                        ready_ms,
+                        checks,
+                        facts: Some(facts),
+                    };
+                }
+                last = Some(facts);
+            }
+        }
+        let now = Instant::now();
+        if now >= deadline {
+            let facts = last.clone();
+            let verdict = facts.as_ref().map(classify_page).unwrap_or_default();
+            return GatedExtraction {
+                found: false,
+                blocked: verdict.blocked,
+                block_reason: verdict.block_reason,
+                ready_ms: nav_send.elapsed().as_secs_f64() * 1000.0,
+                checks,
+                facts,
+            };
+        }
+        tokio::time::sleep(poll.min(deadline.saturating_duration_since(now))).await;
+    }
+}
+
+/// Which predicate a scrape run uses. `Marker` is the untouched W375A path
+/// (KaTeX and every explicit marker); `EmptyMarker` is the W711A gated path;
+/// `Custom` is a user `--extract` expression.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PredicateMode {
+    Custom,
+    Marker,
+    EmptyMarker,
+}
+
+/// Route a run: explicit `--extract` wins, a non-empty marker keeps the old
+/// predicate, an empty/absent marker is **never** a wildcard — it is the gated
+/// content predicate.
+pub fn predicate_mode(marker: Option<&str>, extract: Option<&str>) -> PredicateMode {
+    if extract.is_some() {
+        PredicateMode::Custom
+    } else if marker.map(|m| !m.is_empty()).unwrap_or(false) {
+        PredicateMode::Marker
+    } else {
+        PredicateMode::EmptyMarker
+    }
+}
+
 /// Result of waiting for the requested data to be present.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct ExtractionOutcome {
@@ -287,10 +707,23 @@ pub struct ScrapeRun {
     /// CLEAN time-to-correct-extraction: navigation send → requested data
     /// present (ms). Excludes every harness settle/wait.
     pub extraction_ms: f64,
-    /// Whether the extraction predicate became true.
+    /// Whether the extraction predicate became true (`false` for a blocked
+    /// page even if a marker/custom expression matched its text).
     pub extraction_found: bool,
     /// Number of predicate evaluations (1 = ready immediately).
     pub extraction_checks: u32,
+    /// KYVELIX-W711A: page classified as a block/interstitial (throttle,
+    /// challenge, captcha, consent-only). Excluded from every timing median.
+    pub blocked: bool,
+    /// `None` when not blocked; otherwise the [`detect_block`] reason
+    /// (`http-status-503`, `title-keyword:server busy`, …).
+    pub block_reason: Option<String>,
+    /// `PerformanceNavigationTiming.responseStatus` (0 = unknown).
+    pub status: u16,
+    /// Visible text length (chars) sampled after the timed path.
+    pub text_len: usize,
+    /// `document.title` sampled after the timed path.
+    pub title: String,
     /// KYVELIX-W469A: readiness was satisfied by the native fast path
     /// (`Kyvelix.extract`, no `Runtime.evaluate`).
     pub native_ready: bool,
@@ -322,8 +755,16 @@ pub struct ScrapeAggregate {
     pub backend_requested: String,
     pub detected: &'static str,
     pub legacy_waits: bool,
+    /// Total runs in the group (extracted + blocked + failed).
     pub n: usize,
+    /// Runs with `extraction_found` (a blocked run is never found).
     pub found: usize,
+    /// KYVELIX-W711A: runs excluded from the medians as block/interstitials.
+    pub blocked: usize,
+    /// Runs the medians are computed over (`n - blocked`).
+    pub counted: usize,
+    /// Distinct block reasons seen in the group, sorted.
+    pub block_reasons: Vec<String>,
     pub boot_median_ms: f64,
     pub boot_p95_ms: f64,
     pub navigate_median_ms: f64,
@@ -372,7 +813,13 @@ pub fn aggregate_scrape(runs: &[ScrapeRun]) -> Vec<ScrapeAggregate> {
     keys.into_iter()
         .zip(groups)
         .map(|((site, backend_requested, detected, legacy_waits), g)| {
-            let vals = |f: &dyn Fn(&ScrapeRun) -> f64| -> Vec<f64> { g.iter().map(|r| f(r)).collect() };
+            // KYVELIX-W711A: block/interstitial runs are excluded from every
+            // timing median (their timings describe a throttle page, not an
+            // extraction) and reported as their own count + reasons.
+            let counted: Vec<&ScrapeRun> = g.iter().copied().filter(|r| !r.blocked).collect();
+            let vals = |f: &dyn Fn(&ScrapeRun) -> f64| -> Vec<f64> {
+                counted.iter().map(|r| f(*r)).collect()
+            };
             let boot = vals(&|r| r.boot_ms);
             let nav = vals(&|r| r.navigate_ms);
             let dcl = vals(&|r| r.dcl_ms);
@@ -380,9 +827,15 @@ pub fn aggregate_scrape(runs: &[ScrapeRun]) -> Vec<ScrapeAggregate> {
             let post = vals(&|r| r.post_dcl_ms());
             let legacy = vals(&|r| r.legacy_total_ms);
             let checks = vals(&|r| r.extraction_checks as f64);
-            let rss: Vec<u64> = g.iter().map(|r| r.rss_kb).collect();
+            let rss: Vec<u64> = counted.iter().map(|r| r.rss_kb).collect();
             let ext_min = ext.iter().cloned().fold(f64::INFINITY, f64::min);
             let ext_max = ext.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
+            let mut block_reasons: Vec<String> = g
+                .iter()
+                .filter_map(|r| r.block_reason.clone())
+                .collect();
+            block_reasons.sort();
+            block_reasons.dedup();
             ScrapeAggregate {
                 site: site.clone(),
                 url: g[0].url.clone(),
@@ -391,6 +844,9 @@ pub fn aggregate_scrape(runs: &[ScrapeRun]) -> Vec<ScrapeAggregate> {
                 legacy_waits,
                 n: g.len(),
                 found: g.iter().filter(|r| r.extraction_found).count(),
+                blocked: g.iter().filter(|r| r.blocked).count(),
+                counted: counted.len(),
+                block_reasons,
                 boot_median_ms: pct(&boot, 50.0),
                 boot_p95_ms: pct(&boot, 95.0),
                 navigate_median_ms: pct(&nav, 50.0),
@@ -416,19 +872,21 @@ pub fn aggregate_scrape(runs: &[ScrapeRun]) -> Vec<ScrapeAggregate> {
 pub fn render_scrape_table(aggs: &[ScrapeAggregate]) -> String {
     let mut out = String::new();
     out.push_str(
-        "site                 | backend | det  | sw | n | found | boot med | nav med | nav p95 | DCL med | DCL p95 | TTE med | TTE p95 | TTE min | TTE max | postDCL med | checks | legacy med | RSS MB\n",
+        "site                 | backend | det  | sw | n | cnt | blk | found | boot med | nav med | nav p95 | DCL med | DCL p95 | TTE med | TTE p95 | TTE min | TTE max | postDCL med | checks | legacy med | RSS MB\n",
     );
     out.push_str(
-        "---------------------+---------+------+----+---+-------+----------+---------+---------+---------+---------+---------+---------+---------+---------+-------------+--------+------------+-------\n",
+        "---------------------+---------+------+----+---+-----+-----+-------+----------+---------+---------+---------+---------+---------+---------+---------+---------+-------------+--------+------------+-------\n",
     );
     for a in aggs {
         out.push_str(&format!(
-            "{:<20} | {:<7} | {:<4} | {:<2} | {} | {:>5} | {:>8.1} | {:>7.1} | {:>7.1} | {:>7.1} | {:>7.1} | {:>7.1} | {:>7.1} | {:>7.1} | {:>7.1} | {:>11.1} | {:>6.1} | {:>10.1} | {:>6.1}\n",
+            "{:<20} | {:<7} | {:<4} | {:<2} | {} | {:>3} | {:>3} | {:>5} | {:>8.1} | {:>7.1} | {:>7.1} | {:>7.1} | {:>7.1} | {:>7.1} | {:>7.1} | {:>7.1} | {:>7.1} | {:>11.1} | {:>6.1} | {:>10.1} | {:>6.1}\n",
             crate::harness::truncate_url(&a.site, 20),
             if a.backend_requested.is_empty() { "default" } else { a.backend_requested.as_str() },
             a.detected,
             if a.legacy_waits { "on" } else { "off" },
             a.n,
+            a.counted,
+            a.blocked,
             a.found,
             a.boot_median_ms,
             a.navigate_median_ms,
@@ -467,6 +925,11 @@ pub fn scrape_json(label: &str, runs: &[ScrapeRun], aggs: &[ScrapeAggregate]) ->
             "extraction_found": r.extraction_found,
             "extraction_checks": r.extraction_checks,
             "native_ready": r.native_ready,
+            "blocked": r.blocked,
+            "block_reason": r.block_reason,
+            "status": r.status,
+            "text_len": r.text_len,
+            "title": r.title,
             "post_dcl_ms": r.post_dcl_ms(),
             "legacy_waits": r.legacy_waits,
             "legacy_paint_ms": r.legacy_paint_ms,
@@ -482,6 +945,9 @@ pub fn scrape_json(label: &str, runs: &[ScrapeRun], aggs: &[ScrapeAggregate]) ->
             "legacy_waits": a.legacy_waits,
             "n": a.n,
             "found": a.found,
+            "counted": a.counted,
+            "blocked": a.blocked,
+            "block_reasons": a.block_reasons,
             "boot_median_ms": a.boot_median_ms,
             "boot_p95_ms": a.boot_p95_ms,
             "navigate_median_ms": a.navigate_median_ms,
@@ -500,6 +966,41 @@ pub fn scrape_json(label: &str, runs: &[ScrapeRun], aggs: &[ScrapeAggregate]) ->
             "rss_median_kb": a.rss_median_kb,
         })).collect::<Vec<_>>()
     })
+}
+
+/// KYVELIX-W711A: run-level verdict. A blocked page is **not** a failure (the
+/// site refused; nothing about the engine is wrong) and **not** an extraction
+/// (it must never enter a median). `Insufficient` = every run was blocked, so
+/// the group has no measurement at all.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ScrapeVerdict {
+    Pass,
+    Insufficient,
+    Fail,
+}
+
+impl ScrapeVerdict {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ScrapeVerdict::Pass => "PASS",
+            ScrapeVerdict::Insufficient => "INSUFFICIENT",
+            ScrapeVerdict::Fail => "FAIL",
+        }
+    }
+}
+
+pub fn scrape_verdict(runs: &[ScrapeRun]) -> ScrapeVerdict {
+    if runs.is_empty() {
+        return ScrapeVerdict::Fail;
+    }
+    if runs.iter().any(|r| !r.extraction_found && !r.blocked) {
+        return ScrapeVerdict::Fail;
+    }
+    if runs.iter().any(|r| r.extraction_found) {
+        ScrapeVerdict::Pass
+    } else {
+        ScrapeVerdict::Insufficient
+    }
 }
 
 #[cfg(test)]
@@ -601,12 +1102,56 @@ mod tests {
             extraction_ms: ext,
             extraction_found: true,
             extraction_checks: if ext <= 101.0 { 1 } else { 3 },
+            blocked: false,
+            block_reason: None,
+            status: 200,
+            text_len: 5000,
+            title: format!("{} title", site),
             native_ready: false,
             legacy_waits: legacy,
             legacy_paint_ms: if legacy { ext + 250.0 } else { 0.0 },
             legacy_settle_ms: if legacy { 100.0 } else { 0.0 },
             legacy_total_ms: if legacy { ext + 350.0 } else { 0.0 },
             rss_kb: 4096,
+        }
+    }
+
+    fn blocked_run(
+        site: &str,
+        backend: &str,
+        detected: &'static str,
+        ext: f64,
+        reason: &str,
+        rss_kb: u64,
+    ) -> ScrapeRun {
+        let mut r = run(site, backend, detected, ext, false);
+        r.extraction_found = false;
+        r.blocked = true;
+        r.block_reason = Some(reason.to_string());
+        r.rss_kb = rss_kb;
+        r
+    }
+
+    fn facts(
+        title: &str,
+        text_len: usize,
+        links: usize,
+        headings: usize,
+        scripts: usize,
+        status: u16,
+        sample: &str,
+    ) -> PageFacts {
+        PageFacts {
+            title: title.to_string(),
+            text_len,
+            links,
+            headings,
+            scripts,
+            captcha_hits: 0,
+            challenge_hits: 0,
+            status,
+            sample: sample.to_string(),
+            error: None,
         }
     }
 
@@ -675,5 +1220,344 @@ mod tests {
         assert_eq!(doc["runs"].as_array().unwrap().len(), 1);
         assert_eq!(doc["aggregates"].as_array().unwrap().len(), 1);
         assert_eq!(doc["aggregates"][0]["n"], 1);
+    }
+
+    // ------------------------------------------------------------------
+    // KYVELIX-W711A: empty-marker predicate + block/interstitial detection
+    // ------------------------------------------------------------------
+
+    #[test]
+    fn empty_marker_is_never_a_wildcard() {
+        // W709A root cause: `indexOf('')` is always true, so `marker: ""`
+        // scored Amazon's 2.8 KB "Server Busy" page as extracted.
+        assert_eq!(predicate_mode(None, None), PredicateMode::EmptyMarker);
+        assert_eq!(
+            predicate_mode(Some(""), None),
+            PredicateMode::EmptyMarker
+        );
+        // An empty document can never satisfy the gated predicate.
+        assert!(!empty_marker_ready(&facts("", 0, 0, 0, 0, 200, "")));
+        // …while a marker still keeps the untouched W375A predicate path.
+        assert_eq!(
+            predicate_mode(Some("KaTeX"), None),
+            PredicateMode::Marker
+        );
+        assert_eq!(
+            predicate_mode(Some("KaTeX"), Some("(() => true)()")),
+            PredicateMode::Custom
+        );
+        assert_eq!(predicate_mode(None, Some("(() => true)()")), PredicateMode::Custom);
+    }
+
+    #[test]
+    fn explicit_marker_predicate_is_unchanged() {
+        // KaTeX/corpus marker behaviour must not change: the same title/body
+        // `indexOf` expression, with no facts probe and no block keywords.
+        let expr = extraction_expr_for("KaTeX");
+        assert!(expr.contains("indexOf('KaTeX') >= 0"), "{}", expr);
+        assert!(expr.contains("document.title"));
+        assert!(expr.contains("textContent"));
+        assert!(!expr.contains("text_len"), "{}", expr);
+        assert!(!expr.contains("__kyWalk"), "{}", expr);
+        // Byte-identical to the W375A form (single well-known substitution
+        // point: the marker literal).
+        assert_eq!(expr, extraction_expr_for("KaTeX"));
+    }
+
+    #[test]
+    fn empty_marker_static_page_is_ready() {
+        // example.com under `--marker ""`: 190-char text, 1 link.
+        let v = classify_page(&facts(
+            "Example Domain",
+            190,
+            1,
+            0,
+            0,
+            200,
+            "this domain is for use in illustrative examples in documents.",
+        ));
+        assert!(v.ready, "{:?}", v);
+        assert!(!v.blocked);
+    }
+
+    #[test]
+    fn empty_marker_amazon_server_busy_2_8kb_page_is_blocked() {
+        // W709A interstitial: 3,312 B encoded / 2,860 B decoded, 32 nodes,
+        // 0 scripts, title "Server Busy", 813 B text.
+        let page = facts(
+            "Server Busy",
+            813,
+            1,
+            0,
+            0,
+            200,
+            "sorry something went wrong on our end. please try again or click the button below to continue shopping",
+        );
+        let v = classify_page(&page);
+        assert!(v.blocked, "{:?}", v);
+        assert_eq!(v.block_reason.as_deref(), Some("title-keyword:server busy"));
+        assert!(!v.ready, "a throttle page is never extracted");
+
+        // Same page when the engine also exposes the HTTP status.
+        let mut with_status = page.clone();
+        with_status.status = 503;
+        assert_eq!(
+            detect_block(&with_status).as_deref(),
+            Some("http-status-503")
+        );
+
+        // Amazon's "continue shopping" button wording alone must not be
+        // needed for the verdict — the shape is blocked without keywords too
+        // when the status is a refusal.
+        let status_only = facts("Amazon.com.au", 813, 1, 0, 0, 429, "");
+        assert_eq!(
+            detect_block(&status_only).as_deref(),
+            Some("http-status-429")
+        );
+    }
+
+    #[test]
+    fn empty_marker_spa_shell_is_not_ready_until_content_arrives() {
+        // Shell: title present, root div empty, bundle scripts, no links.
+        let shell = facts("Acme App", 12, 0, 0, 3, 200, "loading");
+        let v = classify_page(&shell);
+        assert!(!v.blocked, "{:?}", v);
+        assert!(!v.ready, "an SPA shell is not extracted");
+        assert!(!empty_marker_ready(&shell));
+
+        // After hydration the same page carries real content.
+        let hydrated = facts(
+            "Acme App — Dashboard",
+            4200,
+            12,
+            4,
+            3,
+            200,
+            "your account overview …",
+        );
+        assert!(empty_marker_ready(&hydrated));
+    }
+
+    #[test]
+    fn empty_marker_genuine_article_is_ready() {
+        let article = facts(
+            "Amazon.com.au: Shop online for Electronics, Apparel, Toys, Books",
+            565_000,
+            400,
+            9,
+            113,
+            200,
+            "shop online for electronics apparel toys books",
+        );
+        let v = classify_page(&article);
+        assert!(!v.blocked, "{:?}", v);
+        assert!(v.ready);
+        // A long text-only page passes without links/headings.
+        assert!(empty_marker_ready(&facts(
+            "Long read",
+            EMPTY_MARKER_TEXT_ONLY_MIN_LEN,
+            0,
+            0,
+            0,
+            200,
+            "lorem ipsum"
+        )));
+        // A short text-only page does not.
+        assert!(!empty_marker_ready(&facts(
+            "Short", 200, 0, 0, 0, 200, "hello"
+        )));
+        // Title is required.
+        assert!(!empty_marker_ready(&facts("", 4000, 50, 3, 0, 200, "hi")));
+    }
+
+    #[test]
+    fn consent_only_and_bot_walls_are_blocked() {
+        let consent = facts(
+            "Before you continue",
+            420,
+            2,
+            1,
+            4,
+            200,
+            "before you continue to google search, we use cookies and data to deliver and maintain services. manage your cookies",
+        );
+        assert_eq!(
+            detect_block(&consent).as_deref(),
+            Some("consent-only:before you continue to")
+        );
+
+        let mut captcha = facts("Sorry", 300, 0, 0, 2, 200, "please try again");
+        captcha.captcha_hits = 1;
+        assert_eq!(detect_block(&captcha).as_deref(), Some("captcha-dom"));
+
+        let mut challenge = facts("Just a moment...", 100, 0, 0, 3, 200, "checking");
+        challenge.challenge_hits = 2;
+        assert_eq!(detect_block(&challenge).as_deref(), Some("challenge-dom"));
+
+        let wall = facts(
+            "Access Denied",
+            600,
+            0,
+            0,
+            0,
+            200,
+            "you don't have permission to access this server. incapsula incident id 123",
+        );
+        assert!(detect_block(&wall).is_some());
+
+        // A genuine article that merely mentions cookies in the footer is not
+        // a block page (the phrase list is interstitial-only and shape-gated).
+        let article_with_cookie_footer = facts(
+            "How HTTP caching works",
+            40_000,
+            90,
+            12,
+            5,
+            200,
+            "this article explains caches… we use cookies in the footer of every page",
+        );
+        assert_eq!(detect_block(&article_with_cookie_footer), None);
+    }
+
+    #[test]
+    fn probe_error_is_never_blocked_and_never_ready() {
+        let mut f = facts("x", 5000, 5, 1, 0, 200, "x");
+        f.error = Some("boom".to_string());
+        assert_eq!(detect_block(&f), None);
+        assert!(!empty_marker_ready(&f));
+    }
+
+    #[test]
+    fn page_facts_expr_embeds_thresholds_and_fields() {
+        let expr = page_facts_expr();
+        for needle in [
+            "text_len",
+            "links",
+            "headings",
+            "scripts",
+            "captcha_hits",
+            "challenge_hits",
+            "responseStatus",
+            "sample",
+            "__kyWalk",
+            "a[href]",
+        ] {
+            assert!(expr.contains(needle), "missing {} in {}", needle, expr);
+        }
+        assert!(expr.contains(&EMPTY_MARKER_MIN_TEXT_LEN.to_string()));
+        assert!(expr.contains(&BLOCK_SAMPLE_CHARS.to_string()));
+        // Balanced-ish sanity: the expression is an IIFE that returns JSON.
+        assert!(expr.starts_with("(() => { try {"));
+        assert!(expr.ends_with("})()"));
+    }
+
+    #[test]
+    fn parse_page_facts_reads_string_and_object_replies() {
+        // The probe returns a JSON *string* in `value`.
+        let resp = json!({"result":{"type":"string","value":"{\"title\":\"Server Busy\",\"text_len\":813,\"links\":1,\"headings\":0,\"scripts\":0,\"captcha_hits\":0,\"challenge_hits\":0,\"status\":503,\"sample\":\"server busy\"}"}});
+        let f = parse_page_facts(&resp).expect("parsed");
+        assert_eq!(f.title, "Server Busy");
+        assert_eq!(f.text_len, 813);
+        assert_eq!(f.status, 503);
+        assert_eq!(
+            detect_block(&f).as_deref(),
+            Some("http-status-503")
+        );
+
+        // An already-decoded object works too.
+        let obj = json!({"result":{"value":{"title":"Example Domain","text_len":190,"links":1,"status":200}}});
+        let f = parse_page_facts(&obj).expect("parsed");
+        assert!(empty_marker_ready(&f));
+
+        // A thrown expression and a non-object reply are not pages.
+        assert!(parse_page_facts(&json!({"exceptionDetails":{}})).is_none());
+        assert!(parse_page_facts(&json!({"result":{"value":"nope"}})).is_none());
+        let err = parse_page_facts(&json!({"result":{"value":"{\"error\":\"boom\"}"}}))
+            .expect("error reply still parses");
+        assert!(!empty_marker_ready(&err));
+        assert_eq!(detect_block(&err), None);
+    }
+
+    #[test]
+    fn aggregate_excludes_blocked_runs_from_medians() {
+        // Reproduces W709A/W707A: three genuine QJS runs + two 2.8 KB
+        // throttle pages whose fast timings used to become the median.
+        let runs = vec![
+            run("amazon", "jsc", "jsc", 20_000.0, false),
+            run("amazon", "jsc", "jsc", 27_000.0, false),
+            blocked_run("amazon", "jsc", "jsc", 828.0, "title-keyword:server busy", 102_000),
+            blocked_run("amazon", "jsc", "jsc", 707.0, "http-status-503", 99_000),
+            run("amazon", "jsc", "jsc", 28_000.0, false),
+        ];
+        let aggs = aggregate_scrape(&runs);
+        assert_eq!(aggs.len(), 1);
+        let a = &aggs[0];
+        assert_eq!(a.n, 5);
+        assert_eq!(a.counted, 3, "blocked runs are not counted");
+        assert_eq!(a.blocked, 2);
+        assert_eq!(a.found, 3);
+        assert_eq!(a.block_reasons.len(), 2);
+        // Medians are the genuine page's, not the interstitial's 707–828 ms.
+        assert!((a.extraction_median_ms - 27_000.0).abs() < 1e-9);
+        assert!((a.extraction_min_ms - 20_000.0).abs() < 1e-9);
+        assert_eq!(a.rss_median_kb, 4096);
+        // Every run blocked ⇒ no measurement at all (0, never NaN/inf).
+        let all_blocked = vec![
+            blocked_run("amazon", "jsc", "jsc", 707.0, "http-status-503", 1),
+            blocked_run("amazon", "jsc", "jsc", 828.0, "http-status-503", 1),
+        ];
+        let aggs = aggregate_scrape(&all_blocked);
+        assert_eq!(aggs[0].counted, 0);
+        assert_eq!(aggs[0].blocked, 2);
+        assert_eq!(aggs[0].found, 0);
+        assert_eq!(aggs[0].extraction_median_ms, 0.0);
+        assert_eq!(aggs[0].rss_median_kb, 0);
+    }
+
+    #[test]
+    fn scrape_json_and_table_report_blocked_separately() {
+        let runs = vec![
+            run("amazon", "jsc", "jsc", 20_000.0, false),
+            blocked_run("amazon", "jsc", "jsc", 828.0, "title-keyword:server busy", 102_000),
+        ];
+        let aggs = aggregate_scrape(&runs);
+        let doc = scrape_json("w711a", &runs, &aggs);
+        assert_eq!(doc["runs"][0]["blocked"], false);
+        assert_eq!(doc["runs"][1]["blocked"], true);
+        assert_eq!(doc["runs"][1]["block_reason"], "title-keyword:server busy");
+        assert_eq!(doc["runs"][1]["status"], 200);
+        assert_eq!(doc["runs"][1]["text_len"], 5000);
+        assert!(doc["runs"][1]["title"].as_str().unwrap().contains("amazon"));
+        assert_eq!(doc["aggregates"][0]["blocked"], 1);
+        assert_eq!(doc["aggregates"][0]["counted"], 1);
+        assert_eq!(
+            doc["aggregates"][0]["block_reasons"][0],
+            "title-keyword:server busy"
+        );
+        let table = render_scrape_table(&aggs);
+        assert!(table.contains("blk"), "{}", table);
+        assert!(table.contains("cnt"), "{}", table);
+    }
+
+    #[test]
+    fn verdict_treats_blocked_as_excluded_not_failed() {
+        let extracted = vec![run("amazon", "jsc", "jsc", 20_000.0, false)];
+        assert_eq!(scrape_verdict(&extracted), ScrapeVerdict::Pass);
+        let mixed = vec![
+            run("amazon", "jsc", "jsc", 20_000.0, false),
+            blocked_run("amazon", "jsc", "jsc", 828.0, "http-status-503", 1),
+        ];
+        assert_eq!(scrape_verdict(&mixed), ScrapeVerdict::Pass);
+        let only_blocked = vec![blocked_run("amazon", "jsc", "jsc", 828.0, "http-status-503", 1)];
+        assert_eq!(
+            scrape_verdict(&only_blocked),
+            ScrapeVerdict::Insufficient,
+            "nothing was measured, so this is not a PASS"
+        );
+        let mut failed = run("amazon", "jsc", "jsc", 30_000.0, false);
+        failed.extraction_found = false;
+        assert_eq!(scrape_verdict(&[failed]), ScrapeVerdict::Fail);
+        assert_eq!(scrape_verdict(&[]), ScrapeVerdict::Fail);
+        assert_eq!(ScrapeVerdict::Insufficient.as_str(), "INSUFFICIENT");
     }
 }

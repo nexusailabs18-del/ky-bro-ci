@@ -139,7 +139,6 @@ fn current_thread_token() -> u32 {
 pub fn thread_token_map_entries() -> usize {
     thread_id_map().lock().map(|g| g.len()).unwrap_or(0)
 }
-
 #[cfg(test)]
 fn thread_id_map_len() -> usize {
     thread_token_map_entries()
