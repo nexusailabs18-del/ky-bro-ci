@@ -801,7 +801,54 @@ impl H1Conn {
 
     fn fill(&mut self) -> Result<usize, NetError> {
         let mut chunk = [0u8; 16 * 1024];
-        let n = self.io.read(&mut chunk)?;
+        // KYVELIX-W682A: an interrupted read is NOT an I/O failure.
+        //
+        // The JSC backend's API lock suspends every *peer* thread with
+        // `pthread_kill(SIGUSR1)` whenever one thread is inside the engine
+        // (measured on pin 19c8b8d8: 1,556 SIGUSR1 deliveries in a 20-tab
+        // pool). A document fetch runs on a tokio blocking-pool thread, so
+        // its `recvfrom` — this call, in 16 KiB chunks — is interrupted at
+        // an arbitrary moment and returns EINTR. std's contract for
+        // `ErrorKind::Interrupted` is "retry the call"; propagating it turned
+        // one signal into one fatal `NetError::Io`, which the dispatcher
+        // reported as `net::ERR_CONNECTION_FAILED`, and because the W468A
+        // non-blocking `Page.navigate` has already answered the request the
+        // navigation was dropped without an `errorText` — the tab stayed at
+        // about:blank. Measured before this fix on the frozen artifact:
+        // 50-tab JSC pools lost exactly as many tabs as they took EINTRs
+        // (5/5 and 6/6 across two strace runs) while QuickJS saw 0 EINTR and
+        // lost 0/50 tabs.
+        //
+        // KYVELIX-W690A: the retry is bounded (see the arm below).
+        const MAX_EINTR_RETRIES: u32 = 64;
+        let mut interrupts = 0u32;
+        let n = loop {
+            match self.io.read(&mut chunk) {
+                Ok(n) => break n,
+                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {
+                    // KYVELIX-W690A: bound the in-place retry. A continuous
+                    // signal storm (a peer thread suspended inside the JSC
+                    // engine re-delivering SIGUSR1 faster than this read
+                    // returns) must not spin here forever. Past the cap the
+                    // interrupt surfaces as an I/O error; the pooled
+                    // stale-retry will not replay it (no response byte was
+                    // produced — `stale_retry_allowed`), so the failure is
+                    // reported to the caller instead of silently spinning.
+                    interrupts += 1;
+                    if interrupts >= MAX_EINTR_RETRIES {
+                        return Err(NetError::Io(e));
+                    }
+                    // Yield briefly once the storm is clearly sustained, so a
+                    // livelock cannot keep the CPU from the thread that is
+                    // expected to release us.
+                    if interrupts >= 16 {
+                        std::thread::sleep(std::time::Duration::from_micros(200));
+                    }
+                    continue;
+                }
+                Err(e) => return Err(NetError::Io(e)),
+            }
+        };
         self.stash.extend_from_slice(&chunk[..n]);
         Ok(n)
     }
@@ -1144,6 +1191,164 @@ mod tests {
         assert_eq!(r.status, 200);
         assert_eq!(r.body, b"hello");
         assert!(!r.keep_alive);
+    }
+
+    /// Socket that fails the first `n` reads with EINTR, then serves `bytes`.
+    /// KYVELIX-W682A: the JSC backend's API lock SIGUSR1-suspends peer threads,
+    /// so a blocking document read is interrupted at an arbitrary moment.
+    struct EintrIo {
+        inbound: Cursor<Vec<u8>>,
+        interrupts: usize,
+    }
+    impl Read for EintrIo {
+        fn read(&mut self, b: &mut [u8]) -> std::io::Result<usize> {
+            if self.interrupts > 0 {
+                self.interrupts -= 1;
+                return Err(std::io::Error::from(std::io::ErrorKind::Interrupted));
+            }
+            self.inbound.read(b)
+        }
+    }
+    impl Write for EintrIo {
+        fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
+            Ok(b.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    // KYVELIX-W682A: an interrupted read must be RETRIED, not surfaced as a
+    // transport failure. Before the fix the head read aborted with
+    // `NetError::Io(Interrupted)` → `net::ERR_CONNECTION_FAILED`, which the
+    // non-blocking `Page.navigate` had already answered: the navigation was
+    // silently dropped and the tab stayed at about:blank.
+    #[test]
+    fn interrupted_read_is_retried() {
+        let wire = b"HTTP/1.1 200 OK\r\nContent-Length: 5\r\nConnection: close\r\n\r\nhello";
+        let mut c = H1Conn::new(Box::new(EintrIo {
+            inbound: Cursor::new(wire.to_vec()),
+            interrupts: 2,
+        }));
+        let r = c.roundtrip(&get_req()).expect("EINTR must not be fatal");
+        assert_eq!(r.status, 200);
+        assert_eq!(r.body, b"hello");
+    }
+
+    // =====================================================================
+    // KYVELIX-W690A: EINTR at every read boundary — before any byte, inside
+    // the head, and inside the body — plus a bound on the in-place retry.
+    // The invariant throughout: no byte is lost and no byte is duplicated.
+    // =====================================================================
+
+    /// One scripted transport action. `Data` is served as a single `read`
+    /// (up to the caller's buffer), `Eintr` is one interrupted `read`.
+    enum Act {
+        Data(Vec<u8>),
+        Eintr,
+    }
+
+    /// Socket that replays a script of data segments and EINTRs.
+    struct ScriptIo {
+        acts: std::collections::VecDeque<Act>,
+        cur: Vec<u8>,
+        pos: usize,
+    }
+    impl ScriptIo {
+        fn new(acts: Vec<Act>) -> Self {
+            Self {
+                acts: acts.into(),
+                cur: Vec::new(),
+                pos: 0,
+            }
+        }
+    }
+    impl Read for ScriptIo {
+        fn read(&mut self, b: &mut [u8]) -> std::io::Result<usize> {
+            loop {
+                if self.pos < self.cur.len() {
+                    let n = (self.cur.len() - self.pos).min(b.len());
+                    b[..n].copy_from_slice(&self.cur[self.pos..self.pos + n]);
+                    self.pos += n;
+                    return Ok(n);
+                }
+                match self.acts.pop_front() {
+                    Some(Act::Data(d)) => {
+                        self.cur = d;
+                        self.pos = 0;
+                    }
+                    Some(Act::Eintr) => {
+                        return Err(std::io::Error::from(std::io::ErrorKind::Interrupted))
+                    }
+                    None => return Ok(0),
+                }
+            }
+        }
+    }
+    impl Write for ScriptIo {
+        fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
+            Ok(b.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    const W690_WIRE: &[u8] =
+        b"HTTP/1.1 200 OK\r\nContent-Length: 5\r\nConnection: close\r\n\r\nhello";
+
+    /// An interrupt *inside* the response head (after 10 head bytes) is
+    /// retried in place: the head still parses and the body is intact.
+    #[test]
+    fn interrupted_mid_headers_read_is_retried() {
+        let mut c = H1Conn::new(Box::new(ScriptIo::new(vec![
+            Act::Data(W690_WIRE[..10].to_vec()),
+            Act::Eintr,
+            Act::Data(W690_WIRE[10..].to_vec()),
+        ])));
+        let r = c.roundtrip(&get_req()).expect("EINTR mid-head must not be fatal");
+        assert_eq!(r.status, 200);
+        assert_eq!(r.body, b"hello");
+    }
+
+    /// An interrupt *inside* the body, after two partial feeds, is retried in
+    /// place: the buffered body and the streamed bytes are both exactly
+    /// `hello` — the prefix is neither lost nor duplicated.
+    #[test]
+    fn interrupted_mid_body_read_is_retried_without_duplication() {
+        let head_end = W690_WIRE
+            .windows(4)
+            .position(|w| w == b"\r\n\r\n".as_slice())
+            .expect("head terminator")
+            + 4;
+        let mut c = H1Conn::new(Box::new(ScriptIo::new(vec![
+            Act::Data(W690_WIRE[..head_end].to_vec()),
+            Act::Data(b"he".to_vec()),
+            Act::Eintr,
+            Act::Eintr,
+            Act::Data(b"llo".to_vec()),
+        ])));
+        let mut streamed = Vec::new();
+        let r = c
+            .roundtrip_with_sink(&get_req(), &mut |chunk: &[u8]| streamed.extend_from_slice(chunk))
+            .expect("EINTR mid-body must not be fatal");
+        assert_eq!(r.body, b"hello");
+        assert_eq!(streamed, b"hello", "sink must see the body exactly once");
+    }
+
+    /// A sustained interrupt storm cannot spin forever: the in-place retry is
+    /// capped and then surfaces as `NetError::Io(Interrupted)`.
+    #[test]
+    fn eintr_retry_is_bounded() {
+        let acts = std::iter::repeat_with(|| Act::Eintr).take(1_000).collect();
+        let mut c = H1Conn::new(Box::new(ScriptIo::new(acts)));
+        let err = c
+            .roundtrip(&get_req())
+            .expect_err("an unbounded EINTR storm must terminate with an error");
+        match err {
+            NetError::Io(e) => assert_eq!(e.kind(), std::io::ErrorKind::Interrupted),
+            other => panic!("expected NetError::Io(Interrupted), got {other:?}"),
+        }
     }
 
     #[test]
