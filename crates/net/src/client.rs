@@ -4004,7 +4004,17 @@ fn is_stale_conn_error(e: &NetError) -> bool {
     match e {
         NetError::Io(io) => matches!(
             io.kind(),
-            ErrorKind::UnexpectedEof | ErrorKind::ConnectionReset | ErrorKind::BrokenPipe
+            ErrorKind::UnexpectedEof
+                | ErrorKind::ConnectionReset
+                | ErrorKind::BrokenPipe
+                // KYVELIX-W682A: EINTR. The JSC API lock SIGUSR1-suspends peer
+                // threads, so a blocking read/write on a pooled socket can be
+                // interrupted mid-request. It carries no evidence about
+                // whether the peer saw the request, so it takes the same
+                // idempotent-only fresh-socket retry as a stale keep-alive
+                // (the h1 response reader already retries EINTR in place —
+                // see `h1::H1Conn::fill`; this covers every remaining hop).
+                | ErrorKind::Interrupted
         ),
         NetError::MalformedHttp(m) => {
             m.starts_with("EOF") || m.starts_with("h2 connection sent GOAWAY")

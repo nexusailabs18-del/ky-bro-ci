@@ -801,7 +801,30 @@ impl H1Conn {
 
     fn fill(&mut self) -> Result<usize, NetError> {
         let mut chunk = [0u8; 16 * 1024];
-        let n = self.io.read(&mut chunk)?;
+        // KYVELIX-W682A: an interrupted read is NOT an I/O failure.
+        //
+        // The JSC backend's API lock suspends every *peer* thread with
+        // `pthread_kill(SIGUSR1)` whenever one thread is inside the engine
+        // (measured on pin 19c8b8d8: 1,556 SIGUSR1 deliveries in a 20-tab
+        // pool). A document fetch runs on a tokio blocking-pool thread, so
+        // its `recvfrom` — this call, in 16 KiB chunks — is interrupted at
+        // an arbitrary moment and returns EINTR. std's contract for
+        // `ErrorKind::Interrupted` is "retry the call"; propagating it turned
+        // one signal into one fatal `NetError::Io`, which the dispatcher
+        // reported as `net::ERR_CONNECTION_FAILED`, and because the W468A
+        // non-blocking `Page.navigate` has already answered the request the
+        // navigation was dropped without an `errorText` — the tab stayed at
+        // about:blank. Measured before this fix on the frozen artifact:
+        // 50-tab JSC pools lost exactly as many tabs as they took EINTRs
+        // (5/5 and 6/6 across two strace runs) while QuickJS saw 0 EINTR and
+        // lost 0/50 tabs.
+        let n = loop {
+            match self.io.read(&mut chunk) {
+                Ok(n) => break n,
+                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+                Err(e) => return Err(NetError::Io(e)),
+            }
+        };
         self.stash.extend_from_slice(&chunk[..n]);
         Ok(n)
     }
@@ -1144,6 +1167,48 @@ mod tests {
         assert_eq!(r.status, 200);
         assert_eq!(r.body, b"hello");
         assert!(!r.keep_alive);
+    }
+
+    /// Socket that fails the first `n` reads with EINTR, then serves `bytes`.
+    /// KYVELIX-W682A: the JSC backend's API lock SIGUSR1-suspends peer threads,
+    /// so a blocking document read is interrupted at an arbitrary moment.
+    struct EintrIo {
+        inbound: Cursor<Vec<u8>>,
+        interrupts: usize,
+    }
+    impl Read for EintrIo {
+        fn read(&mut self, b: &mut [u8]) -> std::io::Result<usize> {
+            if self.interrupts > 0 {
+                self.interrupts -= 1;
+                return Err(std::io::Error::from(std::io::ErrorKind::Interrupted));
+            }
+            self.inbound.read(b)
+        }
+    }
+    impl Write for EintrIo {
+        fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
+            Ok(b.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    // KYVELIX-W682A: an interrupted read must be RETRIED, not surfaced as a
+    // transport failure. Before the fix the head read aborted with
+    // `NetError::Io(Interrupted)` → `net::ERR_CONNECTION_FAILED`, which the
+    // non-blocking `Page.navigate` had already answered: the navigation was
+    // silently dropped and the tab stayed at about:blank.
+    #[test]
+    fn interrupted_read_is_retried() {
+        let wire = b"HTTP/1.1 200 OK\r\nContent-Length: 5\r\nConnection: close\r\n\r\nhello";
+        let mut c = H1Conn::new(Box::new(EintrIo {
+            inbound: Cursor::new(wire.to_vec()),
+            interrupts: 2,
+        }));
+        let r = c.roundtrip(&get_req()).expect("EINTR must not be fatal");
+        assert_eq!(r.status, 200);
+        assert_eq!(r.body, b"hello");
     }
 
     #[test]
