@@ -801,7 +801,30 @@ impl H1Conn {
 
     fn fill(&mut self) -> Result<usize, NetError> {
         let mut chunk = [0u8; 16 * 1024];
-        let n = self.io.read(&mut chunk)?;
+        // KYVELIX-W682A: an interrupted read is NOT an I/O failure.
+        //
+        // The JSC backend's API lock suspends every *peer* thread with
+        // `pthread_kill(SIGUSR1)` whenever one thread is inside the engine
+        // (measured on pin 19c8b8d8: 1,556 SIGUSR1 deliveries in a 20-tab
+        // pool). A document fetch runs on a tokio blocking-pool thread, so
+        // its `recvfrom` — this call, in 16 KiB chunks — is interrupted at
+        // an arbitrary moment and returns EINTR. std's contract for
+        // `ErrorKind::Interrupted` is "retry the call"; propagating it turned
+        // one signal into one fatal `NetError::Io`, which the dispatcher
+        // reported as `net::ERR_CONNECTION_FAILED`, and because the W468A
+        // non-blocking `Page.navigate` has already answered the request the
+        // navigation was dropped without an `errorText` — the tab stayed at
+        // about:blank. Measured before this fix on the frozen artifact:
+        // 50-tab JSC pools lost exactly as many tabs as they took EINTRs
+        // (5/5 and 6/6 across two strace runs) while QuickJS saw 0 EINTR and
+        // lost 0/50 tabs.
+        let n = loop {
+            match self.io.read(&mut chunk) {
+                Ok(n) => break n,
+                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+                Err(e) => return Err(NetError::Io(e)),
+            }
+        };
         self.stash.extend_from_slice(&chunk[..n]);
         Ok(n)
     }
