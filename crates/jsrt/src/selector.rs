@@ -55,6 +55,58 @@
 //! default ([`BackendSelector::default_backend`]) is unchanged, so
 //! measurement harnesses that pin `--js-backend jsc` and all non-extraction
 //! runs keep JSC.
+//!
+//! KYVELIX-W728A (auto engine for JS-heavy pages): the extraction-mode
+//! QuickJS default is leanest on *light/static* pages (W713A/W726A:
+//! 6.34 MB/tab, 24 ms boot) but the interpreter runs 24–32× behind JSC on
+//! JS-heavy SPA/SSR pages (react.dev 4,249 ms vs 3,090 ms, usa.gov
+//! 23,303 ms vs 7,417 ms — W726A). The selector therefore accepts
+//! [`SelectionHints`] (HTML weight measured from the fetched document) and
+//! routes a *heavy* document to JSC. Both engines remain: QuickJS is the
+//! default for light pages, scale/soak and the always-built fallback; JSC is
+//! the speed backend the hint selects. The rule is availability-gated like
+//! every other automatic override (a build without `backend-jsc` stays on
+//! QuickJS with one warning) and never touches fingerprint identity — the
+//! persona/TLS/UA document is engine-independent (see the hook spec below).
+//!
+//! Precedence for the hint-aware entry points (first match wins):
+//! `force_backend` (explicit `--js-backend`) → `--backend-map` → workload
+//! profile → WASM origin / Node / Bun origin hints → code detectors →
+//! **heavy-JS hints → JSC** → default/ExtractionMode. Sticky *fallback*
+//! records are still honoured; ordinary stickiness is skipped on the hint
+//! path so a later heavy document on a previously-light origin can still
+//! escalate (script weight is per-document, not per-origin).
+//!
+//! ## CDP hook spec (KYVELIX-W728A — implement in `crates/cdp`, not here)
+//!
+//! The hints must be computed from the *fetched document*, so the hint-aware
+//! selection cannot run in `prepare_navigation` (that runs before the body is
+//! in hand). Instead:
+//!
+//! 1. `commit_navigation` (`crates/cdp/src/dispatch.rs`) receives the decoded
+//!    document `html: &str`. At its very top (after `let _ = loader_id;`,
+//!    **before** `spawn_preconnect_for_document` and before the world block
+//!    that reads `js_runtimes`), scan `html` once for script weight:
+//!    `script_count` / `script_bytes` / `inline_js_bytes` / `has_module`
+//!    (`<script type="module">`) / `is_spa_shell` (e.g. a root `<div id>`
+//!    with near-empty visible text and one or more bundles).
+//! 2. Ask the selector with the hint-aware API:
+//!    `BackendSelector::global().select_for_url_with_hints(final_url, &hints)`.
+//! 3. Apply the decision exactly like `select_backend_for_navigation` does:
+//!    record the override / remove it, and if the *active* engine for the
+//!    target differs (`Arc::ptr_eq`), retire the live world (remove from
+//!    `js_runtimes`, defer the runtime drop off the request path) so the next
+//!    `get_or_create_js_runtime` rebuilds on the hinted engine. `commit_navigation`
+//!    holds no world lock at that point, so retirement is safe; the world is
+//!    re-created lazily at the first `Runtime.evaluate` / deferred-script lane.
+//! 4. Identity: pass only the *engine* through — never derive persona, UA,
+//!    TLS or header templates from the engine decision (constraint #3). Log
+//!    the pair `engine + persona key` so a trace can prove the fingerprint
+//!    stayed profile-consistent across an engine switch (W722A showed
+//!    `date.subtype` is the only cross-engine surface difference).
+//!
+//! This crate owns the decision model only; wiring it into dispatch is a
+//! follow-up cdp wave (see the W728A report).
 
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
@@ -221,6 +273,159 @@ impl WorkloadProfile {
         }
     }
 }
+
+/// KYVELIX-W728A — HTML-weight hints used to auto-select the JS engine for
+/// JS-heavy pages.
+///
+/// Measured by the host (the CDP commit path) from the *fetched document*,
+/// then passed to [`BackendSelector::select_for_url_with_hints`] (or the
+/// `for_url_*_with_hints` siblings) before the JS world is created.
+///
+/// The fields are deliberately engine-agnostic counts/sizes — nothing here
+/// leaks a JS-engine type across the seam, and nothing here is used to
+/// derive fingerprint identity.
+///
+/// W713A/W726A evidence behind the heuristic: on light/static pages QuickJS
+/// is leanest (6.34 MB/tab, 24 ms boot) and wins TTE, but on JS-heavy
+/// SPA/SSR pages the QuickJS interpreter trails JSC by 1.4–3.2× (react.dev,
+/// usa.gov) because JSC has a baseline/DFG JIT and QuickJS does not.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct SelectionHints {
+    /// Number of `<script>` elements (inline + external) in the document.
+    pub script_count: u64,
+    /// Total inline + referenced script bytes the document will execute.
+    /// Use the encoded body sizes of the `<script src>` resources the parser
+    /// saw plus the inline `<script>` text length.
+    pub script_bytes: u64,
+    /// Inline `<script>` text bytes (a subset of `script_bytes`); used to
+    /// catch bundle-light documents that still carry a lot of inline JS.
+    pub inline_js_bytes: u64,
+    /// Any `<script type="module">` (ES-module entry) present.
+    pub has_module: bool,
+    /// The document looks like an SPA shell: a root mount element with
+    /// little/no visible text and a hydration bundle (nextjs.org / react
+    /// style). QuickJS fails to extract these whereas JSC hydrates them.
+    pub is_spa_shell: bool,
+}
+
+/// KYVELIX-W728A — thresholds for the heavy-JS auto-switch (QuickJS → JSC).
+///
+/// Defaults: `>= 200 KiB` of script bytes **or** `>= 20 scripts` (the
+/// W726A/W713A heavy-page envelope), plus the SPA-shell signal. All three
+/// are overridable from the environment so a deployment can tune without a
+/// rebuild:
+///
+/// * `KYVELIX_HEAVY_JS` — `0`/`false`/`off`/`no` disables the switch (the
+///   extraction-mode QuickJS default is then unconditional); any other
+///   value (or unset) keeps it enabled.
+/// * `KYVELIX_HEAVY_JS_BYTES` — script-bytes threshold (default 204800).
+/// * `KYVELIX_HEAVY_JS_SCRIPTS` — script-count threshold (default 20).
+///
+/// The switch is only ever *routing*: it never changes an engine's
+/// behaviour, and the target (JSC) is availability-gated by the selector, so
+/// a build without `backend-jsc` simply stays on QuickJS.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct HeavyJsThresholds {
+    /// Master switch for the heuristic.
+    pub enabled: bool,
+    /// Script-byte threshold (default [`Self::DEFAULT_BYTES`]).
+    pub min_script_bytes: u64,
+    /// Script-count threshold (default [`Self::DEFAULT_SCRIPTS`]).
+    pub min_script_count: u64,
+    /// Minimum script count for the SPA-shell rule to fire (default 1, so an
+    /// empty shell with no JS never escalates).
+    pub spa_min_scripts: u64,
+}
+
+impl HeavyJsThresholds {
+    /// Default script-byte threshold: 200 KiB.
+    pub const DEFAULT_BYTES: u64 = 200 * 1024;
+    /// Default script-count threshold: 20 scripts.
+    pub const DEFAULT_SCRIPTS: u64 = 20;
+
+    /// The heuristic is **enabled** with the 200 KiB / 20-script thresholds.
+    pub fn is_heavy_default() -> bool {
+        true
+    }
+
+    /// Merge environment overrides on top of `self` (read once at selector
+    /// construction; env does not change mid-process in normal operation).
+    ///
+    /// Unknown / unparsable values are ignored (the existing threshold is
+    /// kept) so a malformed env var can never silently disable the switch.
+    pub fn with_env_overrides(self) -> Self {
+        let disable = std::env::var_os(HEAVY_JS_ENV).map(|v| v.to_string_lossy().into_owned());
+        let bytes = std::env::var_os(HEAVY_JS_BYTES_ENV).map(|v| v.to_string_lossy().into_owned());
+        let scripts =
+            std::env::var_os(HEAVY_JS_SCRIPTS_ENV).map(|v| v.to_string_lossy().into_owned());
+        self.with_str_overrides(disable.as_deref(), bytes.as_deref(), scripts.as_deref())
+    }
+
+    /// Pure form of [`Self::with_env_overrides`] — the env-var values as
+    /// optional strings. Exposed for deterministic tests (no process env).
+    pub fn with_str_overrides(
+        mut self,
+        disable: Option<&str>,
+        bytes: Option<&str>,
+        scripts: Option<&str>,
+    ) -> Self {
+        if let Some(v) = disable {
+            let disabled = v.is_empty()
+                || v == "0"
+                || v.eq_ignore_ascii_case("false")
+                || v.eq_ignore_ascii_case("off")
+                || v.eq_ignore_ascii_case("no");
+            // A truthy value leaves it enabled (the default); only the
+            // documented "off" spellings disable it.
+            if disabled && !v.is_empty() {
+                self.enabled = false;
+            }
+        }
+        if let Some(n) = bytes.and_then(|v| v.trim().parse::<u64>().ok()) {
+            self.min_script_bytes = n;
+        }
+        if let Some(n) = scripts.and_then(|v| v.trim().parse::<u64>().ok()) {
+            self.min_script_count = n;
+        }
+        self
+    }
+
+    /// Is this document heavy enough to prefer the JIT engine (JSC)?
+    ///
+    /// True when the heuristic is enabled and any of:
+    /// * `max(script_bytes, inline_js_bytes) >= min_script_bytes`, or
+    /// * `script_count >= min_script_count`, or
+    /// * `is_spa_shell && has_module && script_count >= spa_min_scripts`.
+    pub fn is_heavy(&self, hints: &SelectionHints) -> bool {
+        if !self.enabled {
+            return false;
+        }
+        let bytes = hints.script_bytes.max(hints.inline_js_bytes);
+        bytes >= self.min_script_bytes
+            || hints.script_count >= self.min_script_count
+            || (hints.is_spa_shell
+                && hints.has_module
+                && hints.script_count >= self.spa_min_scripts)
+    }
+}
+
+impl Default for HeavyJsThresholds {
+    fn default() -> Self {
+        Self {
+            enabled: Self::is_heavy_default(),
+            min_script_bytes: Self::DEFAULT_BYTES,
+            min_script_count: Self::DEFAULT_SCRIPTS,
+            spa_min_scripts: 1,
+        }
+    }
+}
+
+/// KYVELIX-W728A — master switch for the heavy-JS auto engine switch.
+pub const HEAVY_JS_ENV: &str = "KYVELIX_HEAVY_JS";
+/// KYVELIX-W728A — script-byte threshold for the heavy-JS auto switch.
+pub const HEAVY_JS_BYTES_ENV: &str = "KYVELIX_HEAVY_JS_BYTES";
+/// KYVELIX-W728A — script-count threshold for the heavy-JS auto switch.
+pub const HEAVY_JS_SCRIPTS_ENV: &str = "KYVELIX_HEAVY_JS_SCRIPTS";
 
 /// Hard-failure classification for runtime fallback (KYVELIX-W127A).
 ///
@@ -632,6 +837,13 @@ pub struct SelectorConfig {
     /// the sticky record and the automatic hints; availability-gated like
     /// every other automatic override. See [`WorkloadProfile`].
     pub workload_profile: Option<WorkloadProfile>,
+    /// KYVELIX-W728A: heavy-JS auto-switch thresholds (QuickJS → JSC for
+    /// JS-heavy documents). Defaults to the W726A envelope (200 KiB / 20
+    /// scripts) with the switch enabled; environment overrides
+    /// (`KYVELIX_HEAVY_JS*`) are merged in when the selector is built.
+    /// Consulted only by the hint-aware entry points, right before the
+    /// default step; availability-gated like every other automatic override.
+    pub heavy_js: HeavyJsThresholds,
 }
 
 impl SelectorConfig {
@@ -729,6 +941,10 @@ pub enum SelectionReason {
     /// bytecode when `KYVELIX_EXTRACTION_MODE` is truthy and JSC is not
     /// explicitly opted in. See [`EXTRACTION_MODE_ENV`].
     ExtractionMode,
+    /// KYVELIX-W728A: HTML-weight hints exceeded the heavy-JS threshold, so
+    /// the document is routed to JSC (the JIT speed backend). See
+    /// [`SelectionHints`] / [`HeavyJsThresholds`].
+    HeavyJs,
     /// Fallback after QuickJS failure.
     Fallback,
 }
@@ -799,6 +1015,9 @@ pub struct BackendSelector {
     /// KYVELIX-W72A: backends already warned about as unavailable (map rules
     /// naming a backend that is not compiled in) — warn once per kind.
     warned_unavailable: Mutex<HashSet<BackendKind>>,
+    /// KYVELIX-W728A: resolved heavy-JS thresholds (config defaults merged
+    /// with `KYVELIX_HEAVY_JS*` env overrides at construction).
+    heavy_js: HeavyJsThresholds,
     /// Available engines (lazy-initialized).
     quickjs_engine: Arc<QuickJsEngine>,
     #[cfg(feature = "backend-v8")]
@@ -847,6 +1066,10 @@ impl BackendSelector {
     /// Create a new backend selector with the given configuration.
     pub fn new(config: SelectorConfig) -> Result<Self, String> {
         let quickjs_engine = Arc::new(QuickJsEngine);
+
+        // KYVELIX-W728A: merge `KYVELIX_HEAVY_JS*` env overrides into the
+        // configured thresholds once, so per-navigation decisions stay cheap.
+        let config_heavy_js = config.heavy_js.with_env_overrides();
 
         #[cfg(feature = "backend-v8")]
         let v8_engine = V8Engine::new().ok().map(Arc::new);
@@ -938,6 +1161,7 @@ impl BackendSelector {
             config,
             origins: Arc::new(Mutex::new(HashMap::new())),
             warned_unavailable: Mutex::new(HashSet::new()),
+            heavy_js: config_heavy_js,
             quickjs_engine,
             v8_engine,
             node_engine,
@@ -951,6 +1175,13 @@ impl BackendSelector {
     /// and inspection.
     pub fn backend_map(&self) -> &BackendMap {
         &self.config.backend_map
+    }
+
+    /// KYVELIX-W728A: the resolved heavy-JS thresholds in effect for this
+    /// selector (config defaults merged with `KYVELIX_HEAVY_JS*` env
+    /// overrides). For boot logs / inspection.
+    pub fn heavy_js_thresholds(&self) -> HeavyJsThresholds {
+        self.heavy_js
     }
 
     /// Install this selector as the process-wide global (called once at boot).
@@ -1089,11 +1320,20 @@ impl BackendSelector {
         self.for_url_decision_with_code(url, code).backend
     }
 
+    /// KYVELIX-W728A: like [`Self::for_url`] but consults the HTML-weight
+    /// [`SelectionHints`] — a *heavy* document routes to JSC (the JIT speed
+    /// backend) when `backend-jsc` is available. Pure query (no stickiness
+    /// recording). This is the API the CDP commit hook calls after the
+    /// document body is parsed (see the module-level hook spec).
+    pub fn for_url_with_hints(&self, url: &str, hints: &SelectionHints) -> BackendKind {
+        self.for_url_decision_with_hints(url, hints).backend
+    }
+
     /// Like [`Self::for_url`] but returns the full decision (reason included),
     /// still without recording stickiness.
     pub fn for_url_decision(&self, url: &str) -> SelectionDecision {
         let origin = origin_of_url(url);
-        let decision = self.decide_for(&origin, url, None, false);
+        let decision = self.decide_for(&origin, url, None, None, false);
         self.note_decision(url, &decision);
         decision
     }
@@ -1102,7 +1342,20 @@ impl BackendSelector {
     /// consulted (see [`Self::for_url_with_code`]). Pure — no stickiness.
     pub fn for_url_decision_with_code(&self, url: &str, code: &str) -> SelectionDecision {
         let origin = origin_of_url(url);
-        let decision = self.decide_for(&origin, url, Some(code), false);
+        let decision = self.decide_for(&origin, url, Some(code), None, false);
+        self.note_decision(url, &decision);
+        decision
+    }
+
+    /// KYVELIX-W728A: [`Self::for_url_decision`] with the heavy-JS hints
+    /// consulted (see [`Self::for_url_with_hints`]). Pure — no stickiness.
+    pub fn for_url_decision_with_hints(
+        &self,
+        url: &str,
+        hints: &SelectionHints,
+    ) -> SelectionDecision {
+        let origin = origin_of_url(url);
+        let decision = self.decide_for(&origin, url, None, Some(hints), false);
         self.note_decision(url, &decision);
         decision
     }
@@ -1133,7 +1386,7 @@ impl BackendSelector {
     /// engine instance — for callers that create a context for the URL.
     pub fn select_for_url(&self, url: &str) -> (SelectionDecision, Arc<dyn JsEngine>) {
         let origin = origin_of_url(url);
-        let decision = self.decide_for(&origin, url, None, true);
+        let decision = self.decide_for(&origin, url, None, None, true);
         let engine = self.engine_for(decision.backend);
         (decision, engine)
     }
@@ -1147,7 +1400,21 @@ impl BackendSelector {
         code: &str,
     ) -> (SelectionDecision, Arc<dyn JsEngine>) {
         let origin = origin_of_url(url);
-        let decision = self.decide_for(&origin, url, Some(code), true);
+        let decision = self.decide_for(&origin, url, Some(code), None, true);
+        let engine = self.engine_for(decision.backend);
+        (decision, engine)
+    }
+
+    /// KYVELIX-W728A: [`Self::select_for_url`] with the HTML-weight hints
+    /// consulted. This is the CDP commit-hook entry point (after body parse,
+    /// before world creation). Records stickiness like the URL-only form.
+    pub fn select_for_url_with_hints(
+        &self,
+        url: &str,
+        hints: &SelectionHints,
+    ) -> (SelectionDecision, Arc<dyn JsEngine>) {
+        let origin = origin_of_url(url);
+        let decision = self.decide_for(&origin, url, None, Some(hints), true);
         let engine = self.engine_for(decision.backend);
         (decision, engine)
     }
@@ -1156,7 +1423,7 @@ impl BackendSelector {
     ///
     /// Returns the selected backend kind and the engine instance.
     pub fn select(&self, origin: &str, url: &str) -> (BackendKind, Arc<dyn JsEngine>) {
-        let decision = self.decide_for(origin, url, None, true);
+        let decision = self.decide_for(origin, url, None, None, true);
         let engine = self.engine_for(decision.backend);
         (decision.backend, engine)
     }
@@ -1167,7 +1434,7 @@ impl BackendSelector {
         origin: &str,
         url: &str,
     ) -> (SelectionDecision, Arc<dyn JsEngine>) {
-        let decision = self.decide_for(origin, url, None, true);
+        let decision = self.decide_for(origin, url, None, None, true);
         let engine = self.engine_for(decision.backend);
         (decision, engine)
     }
@@ -1187,20 +1454,30 @@ impl BackendSelector {
     /// 6. Node-API origin list → Node.
     /// 6b. Bun-API origin list → Bun.
     /// 6c. Code detectors → V8 / Node (opt-in, `*_with_code` only).
+    /// 6d. KYVELIX-W728A: heavy-JS [`SelectionHints`] → JSC
+    ///    (hint-aware entry points only; availability-gated). A memory
+    ///    workload profile still pins QuickJS (step 3 returns first).
     /// 7. KYVELIX-W295A: the build default — JSC when `backend-jsc` is
     ///    compiled in and its linked library works, QuickJS otherwise
     ///    ([`Self::default_backend`]).
     ///
-    /// Steps 3-6c are *automatic* overrides and go through
+    /// Steps 3-6d are *automatic* overrides and go through
     /// [`Self::hint_backend`]: they only win when the target backend is
     /// compiled in AND initialized. A hint whose backend is absent is skipped
     /// (warned once per kind) and the decision falls through — ending on the
     /// build default rather than naming an engine the process cannot run.
+    ///
+    /// `hints` is `Some` only on the hint-aware entry points. When it is set,
+    /// ordinary (non-`Fallback`) stickiness is skipped so a per-document
+    /// heavy-JS decision is never masked by a previous light decision for the
+    /// same origin; a recorded runtime *fallback* still wins (step 4) so an
+    /// origin that hard-failed stays on its fallback engine.
     fn decide_for(
         &self,
         origin: &str,
         url: &str,
         code: Option<&str>,
+        hints: Option<&SelectionHints>,
         record: bool,
     ) -> SelectionDecision {
         let mk = |backend, reason| SelectionDecision {
@@ -1276,10 +1553,14 @@ impl BackendSelector {
                     return mk(record_.backend, SelectionReason::Fallback);
                 }
                 // If we've had failures, consider fallback
-                if record_.failure_count > 0 && self.config.effective_fallback_policy().is_enabled()
-                {
-                    // Fall through to fallback logic
-                } else {
+                let failing = record_.failure_count > 0
+                    && self.config.effective_fallback_policy().is_enabled();
+                // KYVELIX-W728A: on the hint path, ordinary stickiness is
+                // bypassed — script weight is per-document, so a
+                // previously-light origin must still be able to escalate to
+                // JSC on a heavy navigation. Fall through to the automatic
+                // hints below (a recorded *Fallback* already returned above).
+                if !failing && hints.is_none() {
                     return mk(record_.backend, SelectionReason::Sticky);
                 }
             }
@@ -1350,6 +1631,25 @@ impl BackendSelector {
             if self.config.detect_node_api && self.detect_node_api_in_code(code) {
                 if let Some(node) = self.hint_backend(BackendKind::Node) {
                     let decision = mk(node, SelectionReason::NodeApiDetected);
+                    if record {
+                        self.record_decision(origin, &decision);
+                    }
+                    return decision;
+                }
+            }
+        }
+
+        // 6d. KYVELIX-W728A: heavy-JS hints → JSC (the JIT speed backend).
+        //     Only consulted by the hint-aware entry points (`hints` is
+        //     `Some`). Explicit config (force/map) and the WASM/Node/Bun
+        //     origin + code hints above all outrank it; a `memory` workload
+        //     profile returned at step 3, so it pins QuickJS here too.
+        //     Availability-gated: a build without `backend-jsc` warns once
+        //     and falls through to the default (QuickJS in extraction mode).
+        if let Some(h) = hints {
+            if self.heavy_js.is_heavy(h) {
+                if let Some(jsc) = self.hint_backend(BackendKind::Jsc) {
+                    let decision = mk(jsc, SelectionReason::HeavyJs);
                     if record {
                         self.record_decision(origin, &decision);
                     }
@@ -1822,6 +2122,15 @@ impl SelectorConfigBuilder {
     /// default, and `force_backend` / `--backend-map` still outrank it.
     pub fn workload_profile(mut self, profile: WorkloadProfile) -> Self {
         self.config.workload_profile = Some(profile);
+        self
+    }
+
+    /// KYVELIX-W728A: set the heavy-JS auto-switch thresholds (QuickJS → JSC
+    /// for JS-heavy documents). `KYVELIX_HEAVY_JS*` env overrides are merged
+    /// on top when the selector is built, so this pins the defaults a
+    /// deployment starts from.
+    pub fn heavy_js_thresholds(mut self, thresholds: HeavyJsThresholds) -> Self {
+        self.config.heavy_js = thresholds;
         self
     }
 
@@ -3036,5 +3345,254 @@ mod tests {
         let d2 = selector.for_url_decision("https://example.com/b");
         assert_eq!(d2.backend, BackendKind::Jsc);
         assert_eq!(d2.reason, SelectionReason::WorkloadProfile);
+    }
+
+    // ---- KYVELIX-W728A: heavy-JS auto engine selection ----
+
+    /// A light document: one tiny script, no module, not an SPA shell.
+    fn light_hints() -> SelectionHints {
+        SelectionHints {
+            script_count: 1,
+            script_bytes: 4 * 1024,
+            inline_js_bytes: 2 * 1024,
+            has_module: false,
+            is_spa_shell: false,
+        }
+    }
+
+    /// A heavy document: past the default 200 KiB / 20-script envelope.
+    fn heavy_hints() -> SelectionHints {
+        SelectionHints {
+            script_count: 48,
+            script_bytes: 900 * 1024,
+            inline_js_bytes: 300 * 1024,
+            has_module: true,
+            is_spa_shell: false,
+        }
+    }
+
+    #[test]
+    fn w728a_hints_default_is_light_and_threshold_defaults() {
+        assert!(!HeavyJsThresholds::default().is_heavy(&SelectionHints::default()));
+        let t = HeavyJsThresholds::default();
+        assert!(t.enabled);
+        assert_eq!(t.min_script_bytes, HeavyJsThresholds::DEFAULT_BYTES);
+        assert_eq!(t.min_script_count, HeavyJsThresholds::DEFAULT_SCRIPTS);
+        assert_eq!(t.spa_min_scripts, 1);
+        // Not heavy: one tiny script.
+        assert!(!t.is_heavy(&light_hints()));
+        // Heavy: 48 scripts / 900 KiB.
+        assert!(t.is_heavy(&heavy_hints()));
+    }
+
+    #[test]
+    fn w728a_thresholds_bytes_and_count_either_arm() {
+        let t = HeavyJsThresholds::default();
+        // Bytes arm alone (2 scripts but 250 KiB).
+        let by_bytes = SelectionHints {
+            script_count: 2,
+            script_bytes: 250 * 1024,
+            inline_js_bytes: 0,
+            has_module: false,
+            is_spa_shell: false,
+        };
+        assert!(t.is_heavy(&by_bytes));
+        // Count arm alone (20 scripts, tiny).
+        let by_count = SelectionHints {
+            script_count: 20,
+            script_bytes: 1024,
+            inline_js_bytes: 0,
+            has_module: false,
+            is_spa_shell: false,
+        };
+        assert!(t.is_heavy(&by_count));
+        // Just below both: not heavy.
+        let below = SelectionHints {
+            script_count: 19,
+            script_bytes: 200 * 1024 - 1,
+            inline_js_bytes: 0,
+            has_module: false,
+            is_spa_shell: false,
+        };
+        assert!(!t.is_heavy(&below));
+        // inline_js_bytes alone can trip the bytes arm.
+        let inline_only = SelectionHints {
+            script_count: 1,
+            script_bytes: 0,
+            inline_js_bytes: 220 * 1024,
+            has_module: false,
+            is_spa_shell: false,
+        };
+        assert!(t.is_heavy(&inline_only));
+    }
+
+    #[test]
+    fn w728a_spa_shell_signal_needs_module_and_a_script() {
+        let t = HeavyJsThresholds::default();
+        let shell = SelectionHints {
+            script_count: 1,
+            script_bytes: 8 * 1024,
+            inline_js_bytes: 0,
+            has_module: true,
+            is_spa_shell: true,
+        };
+        assert!(t.is_heavy(&shell));
+        // A shell flag without a module does not fire.
+        let no_module = SelectionHints {
+            has_module: false,
+            ..shell
+        };
+        assert!(!t.is_heavy(&no_module));
+        // A module with no script at all does not fire.
+        let no_script = SelectionHints {
+            script_count: 0,
+            ..shell
+        };
+        assert!(!t.is_heavy(&no_script));
+    }
+
+    #[test]
+    fn w728a_disabled_switch_never_heavy() {
+        let t = HeavyJsThresholds {
+            enabled: false,
+            ..HeavyJsThresholds::default()
+        };
+        assert!(!t.is_heavy(&heavy_hints()));
+    }
+
+    #[test]
+    fn w728a_env_overrides_parse_off_spellings_and_values() {
+        // `KYVELIX_HEAVY_JS` off spellings disable; a truthy value keeps on.
+        for off in ["0", "false", "FALSE", "off", "no"] {
+            let t = HeavyJsThresholds::default().with_str_overrides(Some(off), None, None);
+            assert!(!t.enabled, "{off} should disable");
+        }
+        assert!(HeavyJsThresholds::default()
+            .with_str_overrides(Some("1"), None, None)
+            .enabled);
+        assert!(HeavyJsThresholds::default()
+            .with_str_overrides(Some("true"), None, None)
+            .enabled);
+        // Numeric thresholds override; garbage keeps the previous value.
+        let t = HeavyJsThresholds::default().with_str_overrides(None, Some("4096"), Some("3"));
+        assert_eq!(t.min_script_bytes, 4096);
+        assert_eq!(t.min_script_count, 3);
+        let g = HeavyJsThresholds::default().with_str_overrides(None, Some("nope"), Some(""));
+        assert_eq!(g.min_script_bytes, HeavyJsThresholds::DEFAULT_BYTES);
+        assert_eq!(g.min_script_count, HeavyJsThresholds::DEFAULT_SCRIPTS);
+    }
+
+    #[test]
+    fn w728a_heavy_hints_route_to_jsc_when_available() {
+        let selector = BackendSelector::new(SelectorConfig::default()).unwrap();
+        let d = selector.for_url_decision_with_hints("https://react.dev/", &heavy_hints());
+        if selector.available(BackendKind::Jsc) {
+            assert_eq!(d.backend, BackendKind::Jsc);
+            assert_eq!(d.reason, SelectionReason::HeavyJs);
+            // The routing is real: the handed-out engine is JSC.
+            let (kind, engine) = selector.select_for_url_with_hints("https://react.dev/", &heavy_hints());
+            assert_eq!(kind.backend, BackendKind::Jsc);
+            assert_eq!(engine.name(), "jsc");
+        } else {
+            // Availability-gated: no JSC build stays on the default.
+            assert_eq!(d.backend, selector.default_backend());
+        }
+    }
+
+    #[test]
+    fn w728a_light_hints_stay_on_default() {
+        // A light document never triggers the heavy switch: it lands on the
+        // plain default (build default / extraction-mode QuickJS), whatever
+        // that is for this build.
+        let selector = BackendSelector::new(SelectorConfig::default()).unwrap();
+        let d = selector.for_url_decision_with_hints("https://example.com/", &light_hints());
+        // Reason is the default/extraction reason, never HeavyJs.
+        assert_ne!(d.reason, SelectionReason::HeavyJs);
+        assert_eq!(d.backend, selector.default_backend());
+    }
+
+    #[test]
+    fn w728a_heavy_never_overrides_force_or_map() {
+        // Explicit --js-backend wins over the heavy hint.
+        let forced = BackendSelector::new(
+            SelectorConfigBuilder::new()
+                .force_backend(BackendKind::QuickJS)
+                .build(),
+        )
+        .unwrap();
+        let d = forced.for_url_decision_with_hints("https://react.dev/", &heavy_hints());
+        assert_eq!(d.backend, BackendKind::QuickJS);
+        assert_eq!(d.reason, SelectionReason::Forced);
+        // A backend map rule wins over the heavy hint too.
+        let mapped = BackendSelector::new(
+            SelectorConfigBuilder::new()
+                .backend_map(map(&[("*.pinned.test", "quickjs")]))
+                .build(),
+        )
+        .unwrap();
+        let d = mapped.for_url_decision_with_hints("https://a.pinned.test/", &heavy_hints());
+        assert_eq!(d.backend, BackendKind::QuickJS);
+        assert_eq!(d.reason, SelectionReason::BackendMap);
+    }
+
+    #[test]
+    fn w728a_wasm_origin_hint_outranks_heavy() {
+        // WASM-heavy origin (→ V8 when available) outranks the heavy hint.
+        let config = SelectorConfigBuilder::new()
+            .wasm_heavy_origins(vec!["wasm-site.com".to_string()])
+            .build();
+        let selector = BackendSelector::new(config).unwrap();
+        let d = selector.for_url_decision_with_hints("https://wasm-site.com/app", &heavy_hints());
+        if selector.available(BackendKind::V8) {
+            assert_eq!(d.backend, BackendKind::V8);
+            assert_eq!(d.reason, SelectionReason::WasmHeavyOrigin);
+        } else {
+            // V8 absent → falls through to the heavy hint (JSC when present).
+            assert_ne!(d.reason, SelectionReason::WasmHeavyOrigin);
+        }
+    }
+
+    #[test]
+    fn w728a_memory_profile_pins_quickjs_over_heavy() {
+        let selector = BackendSelector::new(
+            SelectorConfigBuilder::new()
+                .workload_profile(WorkloadProfile::Memory)
+                .build(),
+        )
+        .unwrap();
+        let d = selector.for_url_decision_with_hints("https://react.dev/", &heavy_hints());
+        assert_eq!(d.backend, BackendKind::QuickJS);
+        assert_eq!(d.reason, SelectionReason::WorkloadProfile);
+    }
+
+    #[test]
+    fn w728a_hints_bypass_ordinary_stickiness() {
+        // A light navigation records a QuickJS/Default sticky record; a
+        // subsequent heavy navigation on the same origin must still be able
+        // to escalate (hints bypass ordinary stickiness).
+        let selector = BackendSelector::new(SelectorConfig::default()).unwrap();
+        let (light, _e) =
+            selector.select_for_url_with_hints("https://app.test/a", &light_hints());
+        assert_ne!(light.reason, SelectionReason::HeavyJs);
+        let (heavy, _e) =
+            selector.select_for_url_with_hints("https://app.test/b", &heavy_hints());
+        if selector.available(BackendKind::Jsc) {
+            assert_eq!(heavy.backend, BackendKind::Jsc);
+            assert_eq!(heavy.reason, SelectionReason::HeavyJs);
+        } else {
+            assert_eq!(heavy.backend, selector.default_backend());
+        }
+        // Non-hint URL-only query still sees the recorded record as Sticky.
+        let d = selector.for_url_decision("https://app.test/c");
+        assert_eq!(d.reason, SelectionReason::Sticky);
+    }
+
+    #[test]
+    fn w728a_url_only_entrypoints_are_unchanged() {
+        // Without hints the decision is exactly the pre-W728A default.
+        let selector = BackendSelector::new(SelectorConfig::default()).unwrap();
+        let d = selector.for_url_decision("https://react.dev/");
+        assert_eq!(d.backend, selector.default_backend());
+        assert_eq!(d.reason, SelectionReason::Default);
     }
 }
