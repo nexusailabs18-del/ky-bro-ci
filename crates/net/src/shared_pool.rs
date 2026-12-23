@@ -325,6 +325,10 @@ fn driver(
             Ok(job) => job,
             Err(RecvTimeoutError::Timeout) | Err(RecvTimeoutError::Disconnected) => break,
         };
+        // KYVELIX-W747A: start of this dispatch cycle (diagnostics only) —
+        // taken once the first job of the cycle has arrived, so the idle wait
+        // is not reported as coalescing.
+        let loop_start = Instant::now();
         let mut singles: Vec<(Request, Sender<SharedReply>)> = Vec::new();
         let mut batches: Vec<(Vec<Request>, Sender<SharedBatch>)> = Vec::new();
         enqueue(first, &mut singles, &mut batches);
@@ -336,16 +340,27 @@ fn driver(
                 Err(_) => break,
             }
         }
-        // KYVELIX-W502A: only wait for more when another request is already
-        // reserved/submitted on this connection (a concurrent burst). A lone
-        // request is dispatched immediately — the old unconditional 4 ms
-        // window added 4 ms to every single request.
-        if singles.len() == 1
-            && inflight.load(Ordering::Acquire) > 1
+        // KYVELIX-W747A: a concurrent burst reserves its stream slot BEFORE
+        // submitting (`SharedH2::reserve_slot`), so the driver can see how
+        // many jobs are still on their way to it. Wait for the reservations
+        // it has not collected yet — bounded by the coalesce window — instead
+        // of dispatching a partial batch: measured on a 5-script burst
+        // (usa.gov) the old "dispatch the moment one job is in the channel"
+        // rule answered the burst in three round trips (2+2+1) because the
+        // later jobs arrived a few hundred µs after the first. A lone
+        // request (reserved == collected) is still dispatched immediately, and
+        // a `fetch_many` group already multiplexes, so it is never delayed.
+        let reserved = inflight.load(Ordering::Acquire);
+        if batches.is_empty()
             && !coalesce.is_zero()
+            && reserved > singles.len()
+            && singles.len() < MAX_COALESCE
         {
             let deadline = Instant::now() + coalesce;
-            while singles.len() < MAX_COALESCE {
+            loop {
+                if singles.len() >= reserved || singles.len() >= MAX_COALESCE {
+                    break;
+                }
                 let left = deadline.saturating_duration_since(Instant::now());
                 if left.is_zero() {
                     break;
@@ -355,7 +370,21 @@ fn driver(
                     Err(RecvTimeoutError::Timeout) => break,
                     Err(RecvTimeoutError::Disconnected) => break,
                 }
+                // A batch job reserves one slot per request, so it satisfies
+                // every outstanding reservation on its own.
+                if !batches.is_empty() {
+                    break;
+                }
             }
+        }
+        if crate::envcfg::env().driver_debug && (!singles.is_empty() || !batches.is_empty()) {
+            eprintln!(
+                "[kydrv] singles={} batches={} reserved={} waited_ms={:.2}",
+                singles.len(),
+                batches.len(),
+                reserved,
+                loop_start.elapsed().as_secs_f64() * 1e3
+            );
         }
         if !singles.is_empty() {
             {
