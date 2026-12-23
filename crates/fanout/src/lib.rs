@@ -149,11 +149,49 @@ impl MockTransport {
     }
 }
 
+/// Parse a `bytes=start-end` Range header value.
+fn parse_range(value: &str) -> Option<(u64, u64)> {
+    let spec = value.trim().strip_prefix("bytes=")?;
+    let (start, end) = spec.split_once('-')?;
+    Some((start.trim().parse().ok()?, end.trim().parse().ok()?))
+}
+
+/// Parse a `bytes start-end/total` Content-Range header value.
+fn parse_content_range(value: &str) -> Option<(u64, u64)> {
+    let spec = value.trim().strip_prefix("bytes ")?;
+    let range = spec.split('/').next()?;
+    let (start, end) = range.split_once('-')?;
+    Some((start.trim().parse().ok()?, end.trim().parse().ok()?))
+}
+
 impl Transport for MockTransport {
-    fn execute(&self, _req: Request) -> Result<Response, NetError> {
+    fn execute(&self, req: Request) -> Result<Response, NetError> {
         let mut responses = self.responses.lock().unwrap();
         if responses.is_empty() {
             return Err(NetError::MalformedHttp("no mock response configured".into()));
+        }
+        // Slice fetches run on parallel threads, so plain FIFO delivery would be
+        // scheduling-dependent. Prefer the 206 response whose Content-Range
+        // matches the requested Range header; fall back to FIFO otherwise
+        // (full-body, HEAD and error responses keep their configured order).
+        if let Some(wanted) = req.headers.get("Range").and_then(parse_range) {
+            if let Some(pos) = responses.iter().position(|r| {
+                r.status == 206
+                    && r.headers
+                        .get("Content-Range")
+                        .and_then(parse_content_range)
+                        == Some(wanted)
+            }) {
+                let mock = responses.remove(pos);
+                return Ok(Response {
+                    status: mock.status,
+                    reason: "OK".into(),
+                    http_minor: 1,
+                    headers: mock.headers,
+                    body: mock.body,
+                    keep_alive: false,
+                });
+            }
         }
         let mock = responses.remove(0);
         Ok(Response {

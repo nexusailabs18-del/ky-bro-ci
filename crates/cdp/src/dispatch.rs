@@ -140,6 +140,49 @@ fn nav_async_enabled() -> bool {
     })
 }
 
+/// KYVELIX-W682A: how many times may the BACKGROUND document fetch run before
+/// the navigation is reported as failed? 2 by default (one retry);
+/// `KYVELIX_NAV_FETCH_ATTEMPTS=1` restores the pre-W682A single attempt.
+fn nav_fetch_attempts() -> u32 {
+    static N: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+    *N.get_or_init(|| match std::env::var("KYVELIX_NAV_FETCH_ATTEMPTS") {
+        Ok(v) => v
+            .trim()
+            .parse::<u32>()
+            .ok()
+            .filter(|n| (1..=4).contains(n))
+            .unwrap_or(2),
+        Err(_) => 2,
+    })
+}
+
+/// KYVELIX-W682A: is this net error a transient transport failure that a fresh
+/// fetch can plausibly clear?
+///
+/// `Interrupted` is the one that mattered: the JSC backend's API lock suspends
+/// peer threads with SIGUSR1, so a blocking socket read returns EINTR at an
+/// arbitrary moment and `net_error_text` renders it `net::ERR_CONNECTION_FAILED`
+/// (the h1 reader now retries it in place — see `h1::H1Conn::fill`; this is the
+/// second layer). A DNS or TLS failure is NOT transient here: it will fail
+/// again a millisecond later, and retrying would only add latency to a real
+/// error the client must see. Timeouts are deliberately excluded too — a read
+/// timeout is 30 s and a connect timeout 10 s, so retrying one would double the
+/// latency of a genuine hang-up for no benefit.
+fn nav_fetch_transient(e: &NetError) -> bool {
+    match e {
+        NetError::Io(io) => matches!(
+            io.kind(),
+            std::io::ErrorKind::Interrupted
+                | std::io::ErrorKind::UnexpectedEof
+                | std::io::ErrorKind::ConnectionReset
+                | std::io::ErrorKind::ConnectionAborted
+                | std::io::ErrorKind::BrokenPipe
+        ),
+        NetError::MalformedHttp(m) => m.starts_with("EOF"),
+        _ => false,
+    }
+}
+
 // ===================== KYVELIX-W62-BC (pre-compiled dom prelude) =====================
 //
 // The dom prelude used to live inline in this file as a ~2.4 MB raw string
@@ -459,6 +502,136 @@ fn ky_pump_rounds(
         }
     }
     rounds
+}
+
+/// KYVELIX-W635A: ONE pump round (the first round of `ky_pump_rounds`).
+///
+/// Used for the pre-eval pump: a single round fires every timer that is
+/// already DUE (the shim's pump drains the due queue), which is all a
+/// state-observing command needs. The adaptive multi-round version stays
+/// post-eval, where chained tasks (timer → 0 ms timer) must settle. Without
+/// this cap a page with a live `setInterval` paid up to the full pre-pump
+/// budget on EVERY command on top of the post-eval pump.
+fn ky_pump_once(
+    ctx: &mut dyn jsrt::engine::JsContextHandle,
+    event_loop: &mut dyn jsrt::engine::JsEventLoop,
+    frame_shared: &FrameRealmShared,
+) -> i64 {
+    let fired: i64 = ctx
+        .eval(KY_PUMP_ONCE_JS, "pump-timers-pre")
+        .ok()
+        .and_then(|v| v.to_json().as_i64())
+        .unwrap_or(0);
+    let _ = ctx.run_jobs();
+    let _ = event_loop.pump();
+    pump_frame_contexts(frame_shared);
+    fired
+}
+
+// ===================== KYVELIX-W630A: promise settle (shared) =====================
+// `Runtime.callFunctionOn` (async IIFE) and `Runtime.evaluate` with
+// `awaitPromise` (thenable result) must both wait for the awaited value and
+// pump the world while they wait. Both now drive ONE loop
+// (`settle_eval_state`); these are its only JS entry points.
+
+/// One settle round: read the current `I.__kyvelix_eval.done` and — only
+/// while unsettled — pump the shim timer queue. Combining both halves keeps
+/// the loop at ONE eval per round (it previously evaluated a done-check plus
+/// a pump snippet).
+const KY_SETTLE_STEP_JS: &str = "(function(){try{var I=globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null));var s=I.__kyvelix_eval;var d=s?!!s.done:true;if(!d&&typeof I.__kyvelix_pump_timers==='function'){try{I.__kyvelix_pump_timers();}catch(e){}}return d?1:0;}catch(e){return 1;}})()";
+/// KYVELIX-W635A: rejection detection is an explicit BOOLEAN (`failed`), not
+/// the truthiness of `error` — `Promise.reject(0|''|false|null)` is a real
+/// rejection and must throw, not read back `undefined`.
+const KY_SETTLE_FAILED_JS: &str = "(function(){try{var I=globalThis[Symbol.for('kyvelix.internal')];var s=I&&I.__kyvelix_eval;return (s&&s.failed===true)?1:0;}catch(e){return 0;}})()";
+/// Reads the settled value AND republishes it into `__kyvelix_last_result`,
+/// so the evaluate arm's objectId registry (which reads that slot) hands out
+/// a handle to the RESOLVED value — never to the promise itself.
+const KY_SETTLE_VALUE_JS: &str = "(function(){var I=globalThis[Symbol.for('kyvelix.internal')];var s=I&&I.__kyvelix_eval;if(!s)return undefined;var v=s.value;I.__kyvelix_last_result=v;return v;})()";
+/// Re-throws the settled rejection so the caller sees the original error
+/// name/message/stack (same contract as a synchronous throw). Guarded on the
+/// `failed` flag so a falsy rejection reason (`0`, `''`, `null`) still throws.
+const KY_SETTLE_THROW_JS: &str = "(function(){var I=globalThis[Symbol.for('kyvelix.internal')];var s=I&&I.__kyvelix_eval;if(!s||s.failed!==true)throw new Error('kyvelix: awaited value did not settle');throw s.error;})()";
+/// KYVELIX-W635A: arms an awaited evaluate. The settle slot is a FRESH object
+/// per call and every continuation re-checks that it is still the live slot
+/// (`I.__kyvelix_eval !== s` → drop), so a call that timed out can never
+/// settle a newer call's state (the slot used to be shared by name).
+const KY_ARM_AWAIT_JS: &str = "(function(){var I=globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null));var s={tok:(I.__kyvelix_evalTok|0)+1,done:false,failed:false,value:undefined,error:undefined};I.__kyvelix_evalTok=s.tok;I.__kyvelix_eval=s;Promise.resolve(I.__kyvelix_last_result).then(function(v){if(I.__kyvelix_eval!==s)return;s.value=v;s.done=true;},function(e){if(I.__kyvelix_eval!==s)return;s.error=e;s.failed=true;s.done=true;});})()";
+/// Is the stashed evaluate result a thenable? The sync path only pays for the
+/// settle loop when this says yes.
+const KY_IS_THENABLE_JS: &str = "(function(){try{var I=globalThis[Symbol.for('kyvelix.internal')];var v=I&&I.__kyvelix_last_result;return !!v&&(typeof v==='object'||typeof v==='function')&&typeof v.then==='function';}catch(e){return false;}})()";
+
+/// KYVELIX-W630A: eval `src` in the realm the CDP call selected — the
+/// per-frame realm when `executionContextId` named one, else the main world.
+fn ky_eval_in_scope(
+    locked: &mut JsRuntimeState,
+    frame: Option<&String>,
+    src: &str,
+    name: &str,
+) -> Result<Box<dyn jsrt::engine::JsValueHandle>, JsError> {
+    if let Some(fid) = frame {
+        let entry = {
+            let map = locked.frame_contexts.lock().unwrap();
+            map.get(fid).cloned()
+        };
+        if let Some(entry) = entry {
+            if let Ok(mut fctx) = entry.lock() {
+                return fctx.eval(src, name);
+            }
+        }
+    }
+    locked.context.eval(src, name)
+}
+
+/// KYVELIX-W630A: microtask drain in the same realm `ky_eval_in_scope` uses.
+fn ky_run_jobs_in_scope(
+    locked: &mut JsRuntimeState,
+    frame: Option<&String>,
+) -> Result<usize, JsError> {
+    if let Some(fid) = frame {
+        let entry = {
+            let map = locked.frame_contexts.lock().unwrap();
+            map.get(fid).cloned()
+        };
+        if let Some(entry) = entry {
+            if let Ok(mut fctx) = entry.lock() {
+                return fctx.run_jobs();
+            }
+        }
+    }
+    locked.context.run_jobs()
+}
+
+/// KYVELIX-W630A: settle `I.__kyvelix_eval` until done (or `deadline`).
+///
+/// One round = done-check + shim timer pump (single eval), then the
+/// microtask queue, every frame realm's own queue, and a 2 ms wait on the
+/// fetch-bridge notify so a bridge completion wakes the loop instead of
+/// spinning. Bounded, so a never-settling script cannot hang CDP.
+/// Returns true when the state reported done (false = deadline hit).
+async fn settle_eval_state(
+    locked: &mut JsRuntimeState,
+    frame: Option<&String>,
+    deadline: std::time::Instant,
+) -> bool {
+    loop {
+        let done = ky_eval_in_scope(locked, frame, KY_SETTLE_STEP_JS, "settle-step")
+            .ok()
+            .and_then(|h| h.to_json().as_i64())
+            .unwrap_or(1)
+            == 1;
+        if done || std::time::Instant::now() >= deadline {
+            return done;
+        }
+        let _ = ky_run_jobs_in_scope(locked, frame);
+        // KYVELIX-AGENTB (realms Phase 3 validation): frame realms settle
+        // with the main one (see pump_frame_contexts).
+        pump_frame_contexts(&locked.frame_shared);
+        let _ = tokio::time::timeout(
+            std::time::Duration::from_millis(2),
+            ky_fetch_notify().notified(),
+        )
+        .await;
+    }
 }
 
 /// KYVELIX-W109A: post-fp canvas repair stage. The fp prelude unconditionally
@@ -874,6 +1047,16 @@ struct FrameRealmShared {
     /// call. The engine is process-wide and outlives every realm, so this is
     /// a plain shared handle, not a cycle.
     engine: Arc<dyn JsEngine>,
+    /// KYVELIX-W643A: service-worker registration generation for THIS target.
+    ///
+    /// `__kySwRegs` is only ever created by the prelude's
+    /// `navigator.serviceWorker.register()` path (prelude.js:7102), which is
+    /// the same path that calls the `__kyvelix_sw_register` host fn — so a
+    /// zero generation proves the main realm holds no registrations and the
+    /// per-frame `JSON.stringify(__kySwRegs)` probe eval (one MAIN-realm
+    /// script per iframe, on the DCL lane) can be skipped. The `__kyvelix_sw_*`
+    /// host fns bump it; nothing else writes the JS-side array.
+    sw_regs_gen: Arc<std::sync::atomic::AtomicU64>,
 }
 
 /// KYVELIX-W74B: gate + queue for frame document loads deferred while the
@@ -3599,7 +3782,12 @@ impl Dispatcher {
             "Runtime.evaluate" => {
                 let expression = req.params.get("expression").and_then(Value::as_str).unwrap_or("");
                 let return_by_value = req.params.get("returnByValue").and_then(Value::as_bool).unwrap_or(false);
-                let await_promise = req.params.get("awaitPromise").and_then(Value::as_bool).unwrap_or(true);
+                // KYVELIX-W635A: CDP's `awaitPromise` is OPTIONAL and defaults
+                // to false (Chrome's protocol.json). The engine defaulted to
+                // true, so a raw client that omitted it silently got awaited
+                // values instead of the Promise object. Playwright /
+                // Puppeteer / WebDriver always send it explicitly.
+                let await_promise = req.params.get("awaitPromise").and_then(Value::as_bool).unwrap_or(false);
                 let exec_ctx_id = req.params.get("executionContextId").and_then(Value::as_i64);
                 if target_id.is_empty() {
                     return CdpResponse::err(id, ERR_INVALID_PARAMS, "No active target", session_id);
@@ -3618,6 +3806,24 @@ impl Dispatcher {
                 // KYVELIX-W431A: any page-JS evaluation observes `document`, so
                 // a deferred fast-path document is materialized first.
                 self.materialize_pending_js_document(&target_id, &mut locked);
+                // KYVELIX-W630A: timers that came due in the wall-clock gap
+                // since the previous CDP command must fire BEFORE this
+                // expression observes state — nothing else drives the shim
+                // timer queue between commands (no per-target timer thread
+                // yet), so `setInterval`/rAF pages were frozen between
+                // commands and a 20 ms timer armed in command #1 was still
+                // pending when command #2 read its state.
+                //
+                // KYVELIX-W635A: ONE round, not the adaptive `ky_pump_rounds`.
+                // A single round fires everything already due (which is all a
+                // state read needs); the adaptive loop stays post-eval for
+                // timer CHAINS. Otherwise a live `setInterval` page paid the
+                // whole pre-pump budget on every command, doubling per-command
+                // timer cost. Costs ~1 eval when the realm is idle.
+                let _pre_pump_fired = {
+                    let st: &mut JsRuntimeState = &mut *locked;
+                    ky_pump_once(&mut *st.context, &mut *st.event_loop, &st.frame_shared)
+                };
                 // Resolve the target context: if `executionContextId` names a
                 // frame realm (child frame), evaluate there; otherwise the
                 // main/default context. Puppeteer's frame.evaluate passes the
@@ -3763,6 +3969,73 @@ impl Dispatcher {
                         }
                     }
                 }
+                // KYVELIX-W630A: `awaitPromise` on a thenable. The sync path
+                // above returns the raw handle — for `Promise.resolve(42)`
+                // that is a Promise OBJECT, not the resolved value, which is
+                // what Chrome (and WebDriver's `executeScript`, see
+                // `webdriver.rs`, which sends `awaitPromise: true`)
+                // contractually returns. Guarded on `outcome.is_ok()`
+                // (KYVELIX-W635A: a runtime throw must NOT be overwritten by
+                // the stale `__kyvelix_last_result`), on `stashed` (the
+                // raw-eval retry has no stash slot) and on the value actually
+                // being thenable, so a synchronous evaluate pays ONE tiny type
+                // check and nothing else.
+                if await_promise && stashed && outcome.is_ok() {
+                    let thenable = ky_eval_in_scope(
+                        &mut locked,
+                        frame_ctx_opt.as_ref(),
+                        KY_IS_THENABLE_JS,
+                        "await-thenable",
+                    )
+                    .ok()
+                    .and_then(|h| h.to_json().as_bool())
+                    .unwrap_or(false);
+                    if thenable {
+                        // Arm a FRESH settle slot (per-call object; a stale
+                        // continuation can never settle it) and hand the
+                        // promise to the microtask queue; the shared loop
+                        // pumps the world until it lands.
+                        let _ = ky_eval_in_scope(
+                            &mut locked,
+                            frame_ctx_opt.as_ref(),
+                            KY_ARM_AWAIT_JS,
+                            "await-arm",
+                        );
+                        let deadline = std::time::Instant::now()
+                            + std::time::Duration::from_secs(10);
+                        let settled = settle_eval_state(
+                            &mut locked,
+                            frame_ctx_opt.as_ref(),
+                            deadline,
+                        )
+                        .await;
+                        // KYVELIX-W635A: a never-settling promise is a
+                        // TIMEOUT, not a silent `undefined` result.
+                        if !settled {
+                            outcome = Err(JsError::Timeout);
+                        } else {
+                            let rejected = ky_eval_in_scope(
+                                &mut locked,
+                                frame_ctx_opt.as_ref(),
+                                KY_SETTLE_FAILED_JS,
+                                "await-error-check",
+                            )
+                            .ok()
+                            .and_then(|h| h.to_json().as_i64())
+                            .unwrap_or(0)
+                                == 1;
+                            // Awaited values are published as the result, so
+                            // the objectId registry below hands out the
+                            // resolved object (KY_SETTLE_VALUE_JS republishes
+                            // it into `__kyvelix_last_result`).
+                            outcome = if rejected {
+                                ky_eval_in_scope(&mut locked, frame_ctx_opt.as_ref(), KY_SETTLE_THROW_JS, "<anonymous>")
+                            } else {
+                                ky_eval_in_scope(&mut locked, frame_ctx_opt.as_ref(), KY_SETTLE_VALUE_JS, "<anonymous>")
+                            };
+                        }
+                    }
+                }
                 // Pump shim timers so page setTimeout callbacks scheduled by
                 // page scripts make progress across evaluate calls (the
                 // QuickJSEventLoop pump is a no-op by design).
@@ -3812,9 +4085,14 @@ impl Dispatcher {
                         if !return_by_value {
                             let tag = value_handle.type_tag();
                             if (tag == "object" || tag == "function") && stashed {
-                                let reg = locked
-                                    .context
-                                    .eval(
+                                // KYVELIX-W635A: register the handle on the
+                                // realm the call ran in — a `frame.evaluate`
+                                // stashed its value in the FRAME realm, so the
+                                // main world's slot held a stale value and the
+                                // objectId resolved to the wrong object.
+                                let reg = ky_eval_in_scope(
+                                    &mut locked,
+                                    frame_ctx_opt.as_ref(),
                                         "(function() { const v = (globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null))).__kyvelix_last_result; const id = ++(globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null))).__kyvelix_next_handle; if (id > 8192) delete (globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null))).__kyvelix_handles[id - 8192]; (globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null))).__kyvelix_handles[id] = v; return ((v && v.nodeType === 1) ? 'node:' : 'plain:') + id; })()",
                                         "register-handle",
                                     )
@@ -3831,6 +4109,19 @@ impl Dispatcher {
                                 }
                             }
                         }
+                        // KYVELIX-W669A: `Runtime.evaluate` must honor
+                        // `returnByValue` exactly like `Runtime.callFunctionOn`
+                        // (W333A) — through the shared helper, so a backend
+                        // that (correctly, Chrome-shaped) omits `value` for
+                        // objects still yields the serialized JSON. Without
+                        // this, JSC `({a:1})` came back with NO `value` and
+                        // `page.evaluate` returning an object silently read
+                        // nothing (W664A §5(f)).
+                        crate::runtime_dispatch::apply_return_by_value(
+                            &mut remote_obj,
+                            &*value_handle,
+                            return_by_value,
+                        );
                         CdpResponse::ok(id, json!({ "result": remote_obj }), session_id.clone())
                     }
                     Err(js_err) => {
@@ -3925,21 +4216,31 @@ impl Dispatcher {
                     Some(h) => json!({ "__kyvelix_handle_ref__": h }),
                     None => Value::Null,
                 };
+                // KYVELIX-W635A: the settle slot is a FRESH per-call object
+                // captured as `__st`; every write goes through it and the
+                // rejection flag is an explicit boolean (`failed`), so
+                // `Promise.reject(0|''|false|null)` still throws and a call
+                // that timed out can never settle a newer call's slot.
                 let wrapper = format!(
-                    r#"(globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null))).__kyvelix_eval = {{done: false, value: undefined, error: null}};
-(async () => {{
-    const __this = ({this_json} && {this_json}.__kyvelix_handle_ref__ !== undefined)
-        ? (globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null))).__kyvelix_handles[({this_json}).__kyvelix_handle_ref__]
-        : ({this_json});
-    const __args = ({args_json}).map(a => (a && a.__kyvelix_handle_ref__ !== undefined)
-        ? (globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null))).__kyvelix_handles[a.__kyvelix_handle_ref__]
-        : ((a && typeof a === 'object' && 'value' in a) ? a.value : undefined));
-    try {{
-        (globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null))).__kyvelix_eval.value = await ({function_declaration}).apply(__this, __args);
-    }} catch (e) {{
-        (globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null))).__kyvelix_eval.error = e;
-    }}
-    (globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null))).__kyvelix_eval.done = true;
+                    r#"(function() {{
+    var I = globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null));
+    var __st = I.__kyvelix_eval = {{tok: (I.__kyvelix_evalTok|0)+1, done: false, failed: false, value: undefined, error: undefined}};
+    I.__kyvelix_evalTok = __st.tok;
+    (async () => {{
+        const __this = ({this_json} && {this_json}.__kyvelix_handle_ref__ !== undefined)
+            ? I.__kyvelix_handles[({this_json}).__kyvelix_handle_ref__]
+            : ({this_json});
+        const __args = ({args_json}).map(a => (a && a.__kyvelix_handle_ref__ !== undefined)
+            ? I.__kyvelix_handles[a.__kyvelix_handle_ref__]
+            : ((a && typeof a === 'object' && 'value' in a) ? a.value : undefined));
+        try {{
+            __st.value = await ({function_declaration}).apply(__this, __args);
+        }} catch (e) {{
+            __st.error = e;
+            __st.failed = true;
+        }}
+        __st.done = true;
+    }})();
 }})();"#
                 );
                 // KYVELIX-W145A: JS lane (AOT shared world runtime) — taken before the world lock.
@@ -3989,153 +4290,35 @@ impl Dispatcher {
                 } else {
                     let _ = eval_wrapper(&mut *locked.context);
                 }
+                // KYVELIX-W630A: one shared settle loop (see
+                // `settle_eval_state`), bounded so a never-settling script
+                // cannot hang CDP. It pumps the shim timer queue, the
+                // microtask queue, every frame realm and the fetch-bridge
+                // notify each round.
                 let settle_deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
-                loop {
-                    let done = if let Some(fid) = frame_ctx_opt.as_ref() {
-                        let entry = {
-                            let map = locked.frame_contexts.lock().unwrap();
-                            map.get(fid).cloned()
-                        };
-                        match entry {
-                            Some(entry) => {
-                                match entry.lock() {
-                                    Ok(mut fctx) => fctx.eval("(globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null))).__kyvelix_eval ? (globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null))).__kyvelix_eval.done : true", "settle-check")
-                                        .ok()
-                                        .and_then(|h| h.to_json().as_bool())
-                                        .unwrap_or(true),
-                                    Err(_) => true,
-                                }
-                            }
-                            None => true,
-                        }
-                    } else {
-                        locked
-                            .context
-                            .eval("(globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null))).__kyvelix_eval ? (globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null))).__kyvelix_eval.done : true", "settle-check")
-                            .ok()
-                            .and_then(|h| h.to_json().as_bool())
-                            .unwrap_or(true)
-                    };
-                    if done || std::time::Instant::now() >= settle_deadline {
-                        break;
-                    }
-                    let _ = if let Some(fid) = frame_ctx_opt.as_ref() {
-                        let entry = {
-                            let map = locked.frame_contexts.lock().unwrap();
-                            map.get(fid).cloned()
-                        };
-                        match entry {
-                            Some(entry) => {
-                                match entry.lock() {
-                                    Ok(mut fctx) => fctx.eval(
-                                        "if ((globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null))).__kyvelix_pump_timers) (globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null))).__kyvelix_pump_timers();",
-                                        "pump-timers",
-                                    ),
-                                    Err(_) => locked.context.eval(
-                                        "if ((globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null))).__kyvelix_pump_timers) (globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null))).__kyvelix_pump_timers();",
-                                        "pump-timers",
-                                    ),
-                                }
-                            }
-                            None => locked.context.eval(
-                                "if ((globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null))).__kyvelix_pump_timers) (globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null))).__kyvelix_pump_timers();",
-                                "pump-timers",
-                            ),
-                        }
-                    } else {
-                        locked.context.eval(
-                            "if ((globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null))).__kyvelix_pump_timers) (globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null))).__kyvelix_pump_timers();",
-                            "pump-timers",
-                        )
-                    };
-                    let _ = if let Some(fid) = frame_ctx_opt.as_ref() {
-                        let entry = {
-                            let map = locked.frame_contexts.lock().unwrap();
-                            map.get(fid).cloned()
-                        };
-                        match entry {
-                            Some(entry) => {
-                                match entry.lock() {
-                                    Ok(mut fctx) => fctx.run_jobs(),
-                                    Err(_) => Ok(0),
-                                }
-                            }
-                            None => locked.context.run_jobs(),
-                        }
-                    } else {
-                        locked.context.run_jobs()
-                    };
-                    // KYVELIX-AGENTB (realms Phase 3 validation): frame realms
-                    // settle with the main one (see pump_frame_contexts).
-                    pump_frame_contexts(&locked.frame_shared);
-                    let _ = tokio::time::timeout(
-                        std::time::Duration::from_millis(2),
-                        ky_fetch_notify().notified(),
+                let settled = settle_eval_state(&mut locked, frame_ctx_opt.as_ref(), settle_deadline).await;
+                // KYVELIX-W630A: read the settled state (value, or re-throw
+                // the rejection) through the same realm-scoped helper.
+                // KYVELIX-W635A: an unsettled (timed-out) call is a TIMEOUT,
+                // not a silent `undefined`; the rejection test uses the
+                // explicit `failed` flag so falsy reasons still throw.
+                let outcome: Result<Box<dyn jsrt::engine::JsValueHandle>, JsError> = if !settled {
+                    Err(JsError::Timeout)
+                } else {
+                    let had_error = ky_eval_in_scope(
+                        &mut locked,
+                        frame_ctx_opt.as_ref(),
+                        KY_SETTLE_FAILED_JS,
+                        "error-check",
                     )
-                    .await;
-                }
-                let had_error = if let Some(fid) = frame_ctx_opt.as_ref() {
-                    let entry = {
-                        let map = locked.frame_contexts.lock().unwrap();
-                        map.get(fid).cloned()
-                    };
-                    match entry {
-                        Some(entry) => {
-                            match entry.lock() {
-                                Ok(mut fctx) => fctx.eval("(globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null))).__kyvelix_eval ? ((globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null))).__kyvelix_eval.error ? 1 : 0) : 0", "error-check")
-                                    .ok()
-                                    .and_then(|h| h.to_json().as_i64())
-                                    .unwrap_or(0)
-                                    == 1,
-                                Err(_) => false,
-                            }
-                        }
-                        None => false,
-                    }
-                } else {
-                    locked
-                        .context
-                        .eval("(globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null))).__kyvelix_eval ? ((globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null))).__kyvelix_eval.error ? 1 : 0) : 0", "error-check")
-                        .ok()
-                        .and_then(|h| h.to_json().as_i64())
-                        .unwrap_or(0)
-                        == 1
-                };
-                let outcome: Result<Box<dyn jsrt::engine::JsValueHandle>, JsError> = if had_error {
-                    if let Some(fid) = frame_ctx_opt.as_ref() {
-                        let entry = {
-                            let map = locked.frame_contexts.lock().unwrap();
-                            map.get(fid).cloned()
-                        };
-                        match entry {
-                            Some(entry) => {
-                                match entry.lock() {
-                                    Ok(mut fctx) => fctx.eval("throw (globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null))).__kyvelix_eval.error", "Runtime.callFunctionOn"),
-                                    Err(_) => locked.context.eval("throw (globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null))).__kyvelix_eval.error", "Runtime.callFunctionOn")
-                                }
-                            }
-                            None => locked.context.eval("throw (globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null))).__kyvelix_eval.error", "Runtime.callFunctionOn")
-                        }
+                    .ok()
+                    .and_then(|h| h.to_json().as_i64())
+                    .unwrap_or(0)
+                        == 1;
+                    if had_error {
+                        ky_eval_in_scope(&mut locked, frame_ctx_opt.as_ref(), KY_SETTLE_THROW_JS, "Runtime.callFunctionOn")
                     } else {
-                        locked.context.eval("throw (globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null))).__kyvelix_eval.error", "Runtime.callFunctionOn")
-                    }
-                } else {
-                    if let Some(fid) = frame_ctx_opt.as_ref() {
-                        let entry = {
-                            let map = locked.frame_contexts.lock().unwrap();
-                            map.get(fid).cloned()
-                        };
-                        match entry {
-                            Some(entry) => {
-                                match entry.lock() {
-                                    Ok(mut fctx) => fctx.eval("(globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null))).__kyvelix_eval.value", "Runtime.callFunctionOn"),
-                                    Err(_) => locked.context.eval("(globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null))).__kyvelix_eval.value", "Runtime.callFunctionOn")
-                                }
-                            }
-                            None => locked.context.eval("(globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null))).__kyvelix_eval.value", "Runtime.callFunctionOn")
-                        }
-                    } else {
-                        locked.context.eval("(globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null))).__kyvelix_eval.value", "Runtime.callFunctionOn")
+                        ky_eval_in_scope(&mut locked, frame_ctx_opt.as_ref(), KY_SETTLE_VALUE_JS, "Runtime.callFunctionOn")
                     }
                 };
                 let _ = locked.event_loop.pump();
@@ -4158,9 +4341,14 @@ impl Dispatcher {
                         if !return_by_value {
                             let tag = value_handle.type_tag();
                             if tag == "object" || tag == "function" {
-                                let reg = locked
-                                    .context
-                                    .eval(
+                                // KYVELIX-W635A: register the handle on the
+                                // realm the call ran in — a `frame.evaluate`
+                                // stashed its value in the FRAME realm, so the
+                                // main world's slot held a stale value and the
+                                // objectId resolved to the wrong object.
+                                let reg = ky_eval_in_scope(
+                                    &mut locked,
+                                    frame_ctx_opt.as_ref(),
                                         "(function() { const v = (globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null))).__kyvelix_eval.value; const id = ++(globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null))).__kyvelix_next_handle; if (id > 8192) delete (globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null))).__kyvelix_handles[id - 8192]; (globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null))).__kyvelix_handles[id] = v; return ((v && v.nodeType === 1) ? 'node:' : 'plain:') + id; })()",
                                         "register-handle",
                                     )
@@ -4467,7 +4655,14 @@ impl Dispatcher {
                                     tokio::spawn(async move {
                                         let _ = rx.await;
                                         let fut = async move {
-                                            let _ = d
+                                            // KYVELIX-W682A: a background navigation's
+                                            // `Err` used to vanish without a trace (the
+                                            // response was already sent, and the error
+                                            // arm of `execute_navigation` reports net
+                                            // failures as `Network.loadingFailed`
+                                            // instead of returning `Err`). Keep the
+                                            // remaining silent paths observable.
+                                            if let Err(e) = d
                                                 .execute_navigation(
                                                     &sid,
                                                     &tid,
@@ -4478,7 +4673,15 @@ impl Dispatcher {
                                                     referrer2.as_deref(),
                                                     true,
                                                 )
-                                                .await;
+                                                .await
+                                            {
+                                                if std::env::var_os("KYVELIX_NAV_DEBUG").is_some() {
+                                                    eprintln!(
+                                                        "[nav] background navigation failed target={} err={}",
+                                                        tid, e
+                                                    );
+                                                }
+                                            }
                                         };
                                         CONN_SINK.scope(Some(sink), fut).await;
                                     });
@@ -6017,8 +6220,11 @@ impl Dispatcher {
             // the origin, security state and every `location`-derived value)
             // stays https, so the LOGICAL url is tracked next to the transport
             // url and each redirect hop is resolved against it.
-            let mut nav_url = req_url.to_string();
-            let mut nav_downgraded = if let Some(d) = wpt_downgrade_fixture_https(&nav_url) {
+            // KYVELIX-W682A: `nav_url`/`nav_downgraded` are per-ATTEMPT state
+            // inside the fetch task below (each attempt re-runs the redirect
+            // chain), so the outer copies are immutable.
+            let nav_url = req_url.to_string();
+            let nav_downgraded = if let Some(d) = wpt_downgrade_fixture_https(&nav_url) {
                 if let Ok(u) = url::Url::parse(&d) {
                     req.url = u;
                 }
@@ -6033,49 +6239,72 @@ impl Dispatcher {
             // owned values.
             let tls_identity = self.tls_identity_for_target(target_id);
             let tls_persona = *self.active_profile.read().await;
-            let join = tokio::task::spawn_blocking(move || -> Result<(kyvelix_net::h1::Response, String, Vec<(String, kyvelix_net::h1::Response)>, Vec<kyvelix_net::cookies::Cookie>), NetError> {
+            // KYVELIX-W682A: bounded recovery guard around the document fetch.
+            //
+            // The W468A non-blocking `Page.navigate` answers before this fetch
+            // runs, so a transport failure here used to be invisibly fatal:
+            // the tab stayed on its previous document (about:blank) with no
+            // `errorText` on the response and no commit, and only a client
+            // that listened for `Network.loadingFailed` could tell. Most of
+            // what landed here was not a real failure at all — an EINTR
+            // (`net::ERR_CONNECTION_FAILED`) from the JSC runtime's signal-
+            // based thread suspension — but the same silent dead end existed
+            // for every transient transport error. Retry the fetch (before any
+            // CDP event is emitted, so a retry never duplicates the document
+            // request's Network events) up to `nav_fetch_attempts()` times.
+            // KYVELIX-W691A: the whole bounded retry lives INSIDE the single
+            // blocking task below — that is what lets ONE client (and so one
+            // cookie jar, pool and TLS identity) serve every attempt.
+            let fetch_result = {
+                let req_attempt = req.clone();
+                let nav_url_attempt = nav_url.clone();
+                let nav_down_attempt = nav_downgraded;
+                let identity_attempt = tls_identity.clone();
+                let join = tokio::task::spawn_blocking(move || -> Result<(kyvelix_net::h1::Response, String, Vec<(String, kyvelix_net::h1::Response)>, Vec<kyvelix_net::cookies::Cookie>), NetError> {
                 let mut cfg = NetClientConfig::default();
-                cfg.tls.identity = tls_identity;
+                cfg.tls.identity = identity_attempt;
                 cfg.tls.persona_profile = tls_persona;
+                // KYVELIX-W691A: ONE client for every attempt, so the TLS
+                // identity, the connection pool and — the correctness point —
+                // the COOKIE JAR survive a transient failure. W682A rebuilt
+                // the client per attempt, which threw away every `Set-Cookie`
+                // the failed attempt had learned on its redirect hops: a 302
+                // that established a session and then hit a reset re-requested
+                // the target un-cookied. The client is created, retried and
+                // dropped inside this one blocking task, so it never crosses a
+                // thread boundary and no new `Send` requirement is added.
                 let mut client = NetClient::new(cfg)?;
-                let mut req = req;
-                let mut hops: Vec<(String, kyvelix_net::h1::Response)> = Vec::new();
-                let resp = loop {
-                    let r = client.fetch_once(&req)?;
-                    for set in r.headers.get_all("Set-Cookie") {
-                        client.cookies_mut().set_from_header(&req.url, set);
+                let attempts = nav_fetch_attempts();
+                let mut attempt = 0u32;
+                let round = loop {
+                    attempt += 1;
+                    let mut req_try = NetRequest::clone(&req_attempt);
+                    // KYVELIX-W691A: `Client::fetch_once` does NOT attach the
+                    // client's own jar (the caller owns the `Cookie` header —
+                    // cdp sets it from the tab's jar before the first attempt).
+                    // The jar is exactly where a FAILED attempt's redirect hop
+                    // left its `Set-Cookie`, so fold those in for the retry;
+                    // names the tab's own header already carries win, so this
+                    // can only ADD the session the first attempt established.
+                    if let Some(jar_cookie) = client.cookies().header_for(&req_try.url) {
+                        merge_client_cookies(&mut req_try, &jar_cookie);
                     }
-                    if !(r.is_redirect() && r.header("Location").is_some()) || hops.len() >= 10 {
-                        break r;
-                    }
-                    hops.push((nav_url.clone(), r));
-                    req = kyvelix_net::client::redirect_request(&req, &hops.last().unwrap().1)?;
-                    // KYVELIX-W209A: net resolved the Location against the
-                    // (possibly downgraded) transport URL, so a relative
-                    // Location lost the https scheme. Restore it when the
-                    // target is the same fixture — the https port templates
-                    // all map onto the fixture port, so the scheme is the
-                    // only difference — then downgrade the transport again.
-                    let transport = req.url.to_string();
-                    nav_url = if nav_downgraded && transport.starts_with("http://") {
-                        let candidate = format!("https://{}", &transport["http://".len()..]);
-                        if wpt_downgrade_fixture_https(&candidate).is_some() {
-                            candidate
-                        } else {
-                            transport.clone()
+                    match nav_fetch_round(&mut client, &req_try, &nav_url_attempt, nav_down_attempt) {
+                        Ok(v) => break Ok(v),
+                        Err(e) => {
+                            if nav_fetch_transient(&e) && attempt < attempts {
+                                w402!(
+                                    "doc fetch attempt {} failed transiently ({}), retrying",
+                                    attempt,
+                                    net_error_text(&e)
+                                );
+                                continue;
+                            }
+                            break Err(e);
                         }
-                    } else {
-                        transport.clone()
-                    };
-                    if let Some(d) = wpt_downgrade_fixture_https(&nav_url) {
-                        if let Ok(u) = url::Url::parse(&d) {
-                            req.url = u;
-                        }
-                        nav_downgraded = true;
-                    } else {
-                        nav_downgraded = false;
                     }
                 };
+                let (resp, nav_url, hops) = round?;
                 if w402_enabled() {
                     let timings = client.take_request_timings();
                     for t in &timings {
@@ -6092,13 +6321,11 @@ impl Dispatcher {
             })
             .await
             .map_err(|e| format!("navigation task failed: {e}"))?;
-            match join {
-                Ok((resp, final_url, hops, cookies)) => Ok(Some((resp, final_url, hops, cookies))),
-                Err(e) => {
-                    let _ = req_url;
-                    Err(net_error_text(&e))
-                }
-            }
+                join.map_err(|e| net_error_text(&e)).map(Some)
+            };
+            // Tail expression of the `if is_http` arm (the binding above is a
+            // plain block, not a `loop`, since W691A).
+            fetch_result
         } else if scheme == "data" {
             // data: URLs carry their document inline (whatwg url "data: URLs"):
             // decode the payload into a synthetic 200 response so the commit
@@ -9945,6 +10172,8 @@ impl Dispatcher {
             doc_holder,
             // KYVELIX-W624A: shared engine handle (compiled-snippet cache).
             engine: engine.clone(),
+            // KYVELIX-W643A: see FrameRealmShared::sw_regs_gen.
+            sw_regs_gen: Arc::new(std::sync::atomic::AtomicU64::new(0)),
         };
         // KYVELIX-W426A: `register_frame_host_fns` below registers the GL and
         // Canvas host fns too (same closures); the duplicate calls here were
@@ -10792,10 +11021,42 @@ pub(crate) fn install_cached_snippet(
     static CACHE: std::sync::OnceLock<std::sync::Mutex<SnippetCache>> = std::sync::OnceLock::new();
     let cache = CACHE.get_or_init(|| std::sync::Mutex::new(SnippetCache::new()));
     let key = (js_engine.name(), id);
-    if let Ok(guard) = cache.lock() {
-        if let Some(bc) = guard.get(&key) {
-            return js_engine.install_prelude(ctx, bc.as_ref(), source);
-        }
+    // KYVELIX-W656A: NEVER hold the cache Mutex across `install_prelude`.
+    //
+    // `install_prelude` does not merely deserialize — it EXECUTES the snippet
+    // in `ctx`. Several snippets run page code (the frame-realm timer pump
+    // runs one queued task; the realm marker/extras run in a fresh realm), and
+    // JSC drains the VM-wide microtask queue inside that execution, so a page
+    // promise continuation can run *within* the install. Such a continuation
+    // can create another iframe/popup realm, which re-enters this function
+    // (`create_frame_context` → `install_cached_snippet` for the marker/extras)
+    // on the SAME thread. `std::sync::Mutex` is not re-entrant, so holding the
+    // guard here self-deadlocked the whole engine: the JS lane never returned,
+    // every later `Runtime.evaluate` hung, and the WPT runner reported it as a
+    // 300 s leash timeout.
+    //
+    // Observed as two real 300 s WPT wedges (both fixed by this):
+    //   * dom/nodes/Document-base-url-not-live.window.js — two promise_tests,
+    //     each a container iframe with a NESTED iframe; the nested frame's
+    //     `load` dispatch runs inside `pump_frame_contexts`'s pump install
+    //     (cache HIT ⇒ guard held), and the awaiting continuation then creates
+    //     the next container (`__kyvelix_create_frame_context`).
+    //   * fetch/api/redirect/redirect-keepalive.any.js — six promise_tests,
+    //     each `window.open()` + await a `message` from the popup; the message
+    //     dispatch runs inside the popup realm's pump install, and the
+    //     continuation opens the next popup.
+    // Repro without the harness: an async page that awaits a nested iframe's
+    // `load` and then creates a third iframe wedges deterministically.
+    //
+    // The bytecode blob is `Arc`-shared, so cloning it out and dropping the
+    // guard before installing is behaviour-identical (the Arc keeps it alive)
+    // and leaves no lock held while page code runs.
+    let cached = match cache.lock() {
+        Ok(guard) => guard.get(&key).cloned(),
+        Err(poisoned) => poisoned.into_inner().get(&key).cloned(),
+    };
+    if let Some(bc) = cached {
+        return js_engine.install_prelude(ctx, bc.as_ref(), source);
     }
     let Some(bc) = js_engine.compile_prelude(ctx, source, filename) else {
         // Cache disabled or a cacheless backend: identical direct eval.
@@ -10817,6 +11078,75 @@ pub(crate) fn snippet_id_for(base: u64, source: &str) -> u64 {
     base ^ h.finish()
 }
 
+/// KYVELIX-W630A: the per-frame realm marker source, built (and hashed for
+/// the compiled-snippet cache) ONCE per process.
+///
+/// It depends only on the process-stable scrape flag set, so the ~1 KB
+/// `format!` + hash that ran on every iframe realm was pure per-frame cost.
+fn frame_realm_marker() -> (u64, &'static str) {
+    static MARKER: std::sync::OnceLock<(u64, String)> = std::sync::OnceLock::new();
+    let (id, js) = MARKER.get_or_init(|| {
+        let flags = crate::scrape_wire::scrape_flags();
+        let js = format!(
+            "(function(){{var I=globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null));I.__kyIsFrameRealm = true; {}}})();",
+            crate::scrape_wire::prelude_flags_js(&flags)
+        );
+        (snippet_id_for(SNIPPET_REALM_MARKER, &js), js)
+    });
+    (*id, js.as_str())
+}
+
+/// KYVELIX-W643A: the child-realm prelude/carrier trim gate.
+///
+/// W630A measured the per-iframe append cost at **85.2 ms (JSC) / 321.6 ms
+/// (QuickJS)** with DCL ≈ N_frames × that, and attributed ~76 ms/frame to
+/// dom-prelude EXECUTION inside `install_preludes` plus the realm bootstrap.
+/// This gate selects the reduced child-realm surface for the **extraction /
+/// scraping lifecycle only**:
+///
+///  * main world — never trimmed (the page's own fingerprint surface, the
+///    extraction walk and every WPT/Playwright path run there);
+///  * `full_compat` (extraction mode OFF, the engine default) — gate is
+///    `false`, so every non-extraction build is byte-identical to W630A;
+///  * `KYVELIX_FRAME_TRIM_PRELUDE=0` — rollback without a rebuild.
+///
+/// What it trims is deliberately small and provably unused in a child realm
+/// (see `register_frame_host_fns`): the native-extraction host fn, which has
+/// no prelude call site and is driven only by the W431A pipeline / its tests
+/// on the committed MAIN document. It does NOT trim the dom prelude, the fp
+/// prelude, the virtual-viewport stub or the frame extras — the prelude is a
+/// single `globalThis.Event = (function(){ … })()` statement (source-pinned:
+/// 1 top-level assignment, 4,171,844 B initializer, 151 intra-IIFE section
+/// banners, 154 `globalThis.NAME =` sites, 617 stub globals), so section
+/// removal would break IIFE-scope bindings, and a child realm without the fp
+/// surface is trivially detectable (parent/child `navigator` comparison) and
+/// would violate readme.md hard constraint 3 (fingerprint profile-consistent
+/// everywhere). Fail-closed: the gate can only REMOVE work that is not
+/// reachable in a child realm.
+///
+/// Caveat (same as `frame_realm_marker`): the verdict is frozen per process,
+/// so an env change after the first frame realm is ignored (test isolation
+/// only).
+fn frame_trim_active() -> bool {
+    static ACTIVE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ACTIVE.get_or_init(|| {
+        if !crate::scrape_wire::scrape_flags().extraction {
+            return false;
+        }
+        match std::env::var_os("KYVELIX_FRAME_TRIM_PRELUDE") {
+            None => true,
+            Some(v) => {
+                let s = v.to_string_lossy();
+                !(s.is_empty()
+                    || s == "0"
+                    || s.eq_ignore_ascii_case("false")
+                    || s.eq_ignore_ascii_case("off")
+                    || s.eq_ignore_ascii_case("no"))
+            }
+        }
+    })
+}
+
 /// KYVELIX-W624A: per-frame realm bootstrap breakdown. Emitted on the same
 /// `KYVELIX_PRELUDE_TIMING=1` gate as the `[phase4] world#` line, but as a
 /// separate `[phase4] frame#` line so existing log parsing is unchanged.
@@ -10832,6 +11162,9 @@ struct FrameTimings {
     extras_us: u128,
     sw_regs_us: u128,
     total_us: u128,
+    /// KYVELIX-W643A: the extraction-mode child-realm trim gate was ON for
+    /// this realm (reported so the CI artifact shows which profile ran).
+    trim: bool,
 }
 
 impl FrameTimings {
@@ -10840,7 +11173,7 @@ impl FrameTimings {
             return;
         }
         eprintln!(
-            "[phase4] frame#{} mode={} total={:.3}ms ctx={:.3}ms registry={:.3}ms marker={:.3}ms preludes={:.3}ms hostfns={:.3}ms nativdom={:.3}ms sweep={:.3}ms extras={:.3}ms swregs={:.3}ms",
+            "[phase4] frame#{} mode={} total={:.3}ms ctx={:.3}ms registry={:.3}ms marker={:.3}ms preludes={:.3}ms hostfns={:.3}ms nativdom={:.3}ms sweep={:.3}ms extras={:.3}ms swregs={:.3}ms trim={}",
             seq,
             mode,
             us_ms(self.total_us),
@@ -10853,6 +11186,7 @@ impl FrameTimings {
             us_ms(self.sweep_us),
             us_ms(self.extras_us),
             us_ms(self.sw_regs_us),
+            u8::from(self.trim),
         );
     }
 }
@@ -11258,9 +11592,10 @@ fn install_preludes(
     bundle: &ShimBundle,
     t: &mut WorldTimings,
 ) -> Result<&'static str, String> {
-    timed(&mut t.console_us, || {
-        eval_and_pump(ctx, bundle.console_prelude, "console-prelude.js")
-    })?;
+    // KYVELIX-W630A: the console prelude is installed by each path below
+    // exactly once. It used to be evaluated here AND again by the bytecode /
+    // legacy branch, i.e. twice per world — twice per iframe realm.
+    let mut console_installed = false;
     // KYVELIX-W361A: the same lazy-unit install the main world takes (see
     // `get_or_create_js_runtime`). A per-frame realm that never touches a
     // gated global never compiles the ~4 MB dom prelude. Every non-JSC
@@ -11277,6 +11612,11 @@ fn install_preludes(
         unit_extras.push(vv);
     }
     if std::env::var_os("KYVELIX_JSC_LAZY_PRELUDE").is_some_and(|v| v == "1") {
+        // The unit's extras assume the console-prelude host-fn sweep ran.
+        timed(&mut t.console_us, || {
+            eval_and_pump(ctx, bundle.console_prelude, "console-prelude.js")
+        })?;
+        console_installed = true;
         match jsrt::install_lazy_prelude_unit(ctx, bundle.dom_prelude, &unit_extras) {
             Ok(n) => {
                 dbg_log!("[w361a] lazy dom prelude unit installed (frame realm): {n} gated globals");
@@ -11289,9 +11629,11 @@ fn install_preludes(
     }
     let Some(set) = bundle.bytecode.as_ref() else {
         // Legacy path: parse + compile + eval every prelude per world.
-        timed(&mut t.console_us, || {
-            eval_and_pump(ctx, bundle.console_prelude, "console-prelude.js")
-        })?;
+        if !console_installed {
+            timed(&mut t.console_us, || {
+                eval_and_pump(ctx, bundle.console_prelude, "console-prelude.js")
+            })?;
+        }
         // KYVELIX-W62-BC: the dom prelude still comes from the pre-compiled
         // blob shipped in the binary when it is the embedded source (the
         // env flag only disables the bytecode CACHE, not shipped code).
@@ -11310,9 +11652,13 @@ fn install_preludes(
         }
         return Ok("eval");
     };
-    let console = timed(&mut t.console_us, || {
-        js_engine.install_prelude(ctx, set.console.as_ref(), bundle.console_prelude)
-    })?;
+    let console = if console_installed {
+        jsrt::engine::InstallMode::Direct
+    } else {
+        timed(&mut t.console_us, || {
+            js_engine.install_prelude(ctx, set.console.as_ref(), bundle.console_prelude)
+        })?
+    };
     let dom = install_dom_prelude(
         js_engine,
         ctx,
@@ -11457,18 +11803,11 @@ fn install_shim_into_context(
     // (the generated source is process-stable, so every realm after the
     // first deserializes bytecode instead of parsing it).
     let marker_start = std::time::Instant::now();
-    let __scrape_flags = crate::scrape_wire::scrape_flags();
-    let __marker_js = format!(
-        "(function(){{var I=globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null));I.__kyIsFrameRealm = true; {}}})();",
-        crate::scrape_wire::prelude_flags_js(&__scrape_flags)
-    );
-    install_cached_snippet(
-        js_engine,
-        ctx,
-        snippet_id_for(SNIPPET_REALM_MARKER, &__marker_js),
-        &__marker_js,
-        "realm-marker",
-    )?;
+    // KYVELIX-W630A: build + hash the marker once per process
+    // (`frame_realm_marker`) instead of formatting ~1 KB and hashing it on
+    // every iframe realm.
+    let (marker_id, marker_js) = frame_realm_marker();
+    install_cached_snippet(js_engine, ctx, marker_id, marker_js, "realm-marker")?;
     ft.marker_us = marker_start.elapsed().as_micros();
     // KYVELIX-VIRTUAL-VIEWPORT (Agent B): frame realms get the SAME flag +
     // hydration stubs as the main realm. The flag must be set BEFORE the
@@ -11917,6 +12256,8 @@ fn create_frame_context(
     // event-listener-not-fully-active-target).
     let runtime = shared.runtime.upgrade().ok_or_else(|| "frame runtime dropped".to_string())?;
     let mut ft = FrameTimings::default();
+    // KYVELIX-W643A: report which child-realm profile this realm ran.
+    ft.trim = frame_trim_active();
     let frame_t0 = std::time::Instant::now();
     let ctx_t0 = std::time::Instant::now();
     let mut ctx = runtime.new_context().map_err(|e| e.to_string())?;
@@ -11926,7 +12267,10 @@ fn create_frame_context(
     // real frame realm so fetch-destination-no-load-event (sendBeacon) works.
     // Reconstruct registration objects from serialized data (id, scope, scriptURL,
     // worker state) since JSON.stringify loses functions.
-    if let Some(data) = sw_regs_data {
+    // KYVELIX-W630A: nothing to propagate → skip the eval entirely. This was
+    // one extra parse+eval of a formatted script per iframe realm even when
+    // the parent had no service worker registrations (`[]`).
+    if let Some(data) = sw_regs_data.filter(|d| !d.is_empty() && d.as_str() != "[]") {
         let sw_t0 = std::time::Instant::now();
         let code = format!(r#"
             (function() {{
@@ -11986,10 +12330,21 @@ fn create_frame_context_host(
     // KYVELIX-W46J: extract serializable data from parent's __kySwRegs (id, scope,
     // scriptURL, worker state/scriptURL) and pass to frame realm. Functions are
     // not serializable; they are reconstructed in the frame realm.
-    let sw_regs_data = main_ctx
-        .eval(r#"(globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null))).__kySwRegs ? JSON.stringify((globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null))).__kySwRegs.map(r => ({ id: r.id, scope: r.scope, scriptURL: r.scriptURL, workerState: r.installing?.state, workerScriptURL: r.installing?.scriptURL }))) : '[]'"#, "get-sw-regs-data")
-        .ok()
-        .and_then(|v| v.to_json().as_str().map(String::from));
+    // KYVELIX-W643A: while this target has never registered a service worker
+    // the JS-side `__kySwRegs` cannot exist (prelude.js:7102 is its only
+    // writer and it always calls `__kyvelix_sw_register`, which bumps
+    // `sw_regs_gen`), so the probe eval — one MAIN-realm script per iframe,
+    // on the DCL lane — is skipped and the "nothing to propagate" `None`
+    // result is produced directly (identical to the `'[]'` answer it used to
+    // return, which `create_frame_context` already filtered out).
+    let sw_regs_data = if shared.sw_regs_gen.load(Ordering::Relaxed) == 0 {
+        None
+    } else {
+        main_ctx
+            .eval(r#"(globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null))).__kySwRegs ? JSON.stringify((globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null))).__kySwRegs.map(r => ({ id: r.id, scope: r.scope, scriptURL: r.scriptURL, workerState: r.installing?.state, workerScriptURL: r.installing?.scriptURL }))) : '[]'"#, "get-sw-regs-data")
+            .ok()
+            .and_then(|v| v.to_json().as_str().map(String::from))
+    };
     let map = shared
         .frame_contexts
         .upgrade()
@@ -12450,7 +12805,14 @@ fn register_frame_host_fns(
     // KYVELIX-W410A/W416A: DOM-only inline visibility host fns (frame realm).
     crate::offset_bridge::register_inline_visibility_host_fns(ctx);
     // KYVELIX-W431A: native extraction (no JS DOM shim) host fn.
-    crate::offset_bridge::register_native_extract_host_fn(ctx);
+    // KYVELIX-W643A: NOT registered in a child realm under the extraction-mode
+    // trim — `__kyvelix_dom_native_extract` has no prelude call site (grep:
+    // prelude.js) and is driven only by the W431A native fastpath and its
+    // tests, which run against the committed MAIN document. The main world
+    // and every full_compat build keep it (the gate is false there).
+    if !(child_realm && frame_trim_active()) {
+        crate::offset_bridge::register_native_extract_host_fn(ctx);
+    }
     // KYVELIX-W498A: lazy Rust DOM adapter host fn + native-DOM JS runtime
     // (wraps __kyvelix_load_document / __kyvelix_dcl when __kyNativeDomActive).
     // Registered before KY_SWEEP_JS so the runtime captures the raw host fn.
@@ -13240,7 +13602,11 @@ fn register_frame_host_fns(
     }));
     // KYVELIX-W80A-HOOK: service-worker registry host fns (frame realms get
     // the same set — see the main-context registration site).
-    let _ = ctx.register_fn("__kyvelix_sw_register", 2, Box::new(|_ctx, args: &[Box<dyn jsrt::engine::JsValueHandle>]| {
+    // KYVELIX-W643A: every one of these bumps the target's SW generation so
+    // `create_frame_context_host` can skip its per-iframe main-realm probe
+    // while the target has never registered a service worker.
+    let sw_gen_register = shared.sw_regs_gen.clone();
+    let _ = ctx.register_fn("__kyvelix_sw_register", 2, Box::new(move |_ctx, args: &[Box<dyn jsrt::engine::JsValueHandle>]| {
         let script_url = args.first().map(|a| a.to_display_string()).unwrap_or_default();
         let scope = args.get(1).map(|a| a.to_display_string()).unwrap_or_default();
         let id = ky_sw_next_id();
@@ -13250,22 +13616,27 @@ fn register_frame_host_fns(
             scope,
             active: false,
         });
+        sw_gen_register.fetch_add(1, Ordering::Relaxed);
         Ok(serde_json::json!(id))
     }));
-    let _ = ctx.register_fn("__kyvelix_sw_unregister", 1, Box::new(|_ctx, args: &[Box<dyn jsrt::engine::JsValueHandle>]| {
+    let sw_gen_unregister = shared.sw_regs_gen.clone();
+    let _ = ctx.register_fn("__kyvelix_sw_unregister", 1, Box::new(move |_ctx, args: &[Box<dyn jsrt::engine::JsValueHandle>]| {
         let id: u64 = args.first().map(|a| a.to_display_string()).unwrap_or_default().parse().unwrap_or(0);
         let mut regs = ky_sw_regs().lock().unwrap_or_else(|e| e.into_inner());
         if let Some(pos) = regs.iter().position(|r| r.id == id) {
             regs.remove(pos);
         }
+        sw_gen_unregister.fetch_add(1, Ordering::Relaxed);
         Ok(serde_json::json!(true))
     }));
-    let _ = ctx.register_fn("__kyvelix_sw_activate", 1, Box::new(|_ctx, args: &[Box<dyn jsrt::engine::JsValueHandle>]| {
+    let sw_gen_activate = shared.sw_regs_gen.clone();
+    let _ = ctx.register_fn("__kyvelix_sw_activate", 1, Box::new(move |_ctx, args: &[Box<dyn jsrt::engine::JsValueHandle>]| {
         let id: u64 = args.first().map(|a| a.to_display_string()).unwrap_or_default().parse().unwrap_or(0);
         let mut regs = ky_sw_regs().lock().unwrap_or_else(|e| e.into_inner());
         if let Some(r) = regs.iter_mut().find(|r| r.id == id) {
             r.active = true;
         }
+        sw_gen_activate.fetch_add(1, Ordering::Relaxed);
         Ok(serde_json::json!(true))
     }));
     let _ = ctx.register_fn("__kyvelix_sw_respond", 2, Box::new(|_ctx, args: &[Box<dyn jsrt::engine::JsValueHandle>]| {
@@ -23959,6 +24330,115 @@ fn build_nav_request(url: &url::Url, referrer: Option<&str>, user_agent: &str) -
     req
 }
 
+/// KYVELIX-W691A: fold the fetch client's jar cookies into a request's
+/// `Cookie` header without ever dropping one the caller already set.
+///
+/// `Client::fetch_once` leaves cookie attachment to its caller (cdp seeds the
+/// header from the tab's jar), so a retried document request would otherwise
+/// re-send without the `Set-Cookie` the failed attempt's redirect hops learned.
+/// A name already present wins: that value came from the tab's own jar.
+fn merge_client_cookies(req: &mut NetRequest, jar_header: &str) {
+    let existing = req.headers.get("Cookie").unwrap_or("").to_string();
+    let mut names: Vec<&str> = Vec::new();
+    for pair in existing.split(';') {
+        if let Some((n, _)) = pair.split_once('=') {
+            names.push(n.trim());
+        }
+    }
+    let mut added = String::new();
+    for pair in jar_header.split(';') {
+        let p = pair.trim();
+        if p.is_empty() {
+            continue;
+        }
+        let name = match p.split_once('=') {
+            Some((n, _)) => n.trim(),
+            None => continue,
+        };
+        if names.iter().any(|e| *e == name) {
+            continue;
+        }
+        if !added.is_empty() {
+            added.push_str("; ");
+        }
+        added.push_str(p);
+    }
+    if added.is_empty() {
+        return;
+    }
+    let merged = if existing.is_empty() {
+        added
+    } else {
+        format!("{existing}; {added}")
+    };
+    req.headers.set("Cookie", merged);
+}
+
+/// KYVELIX-W691A: one ATTEMPT of the main-document fetch — follow up to ten
+/// redirect hops on a SINGLE client and return the terminal response, the
+/// LOGICAL (un-downgraded) document URL and the hops seen.
+///
+/// `client` is borrowed, not built here: the caller owns it for the whole
+/// bounded retry, which is what keeps the cookie jar (every hop's
+/// `Set-Cookie`, including on an attempt that later fails transiently), the
+/// pooled sockets and the TLS identity across attempts.
+fn nav_fetch_round(
+    client: &mut NetClient,
+    req: &NetRequest,
+    nav_url: &str,
+    nav_downgraded: bool,
+) -> Result<
+    (
+        kyvelix_net::h1::Response,
+        String,
+        Vec<(String, kyvelix_net::h1::Response)>,
+    ),
+    NetError,
+> {
+    // `NetRequest::clone` explicitly: `req.clone()` on a `&Request` would pick
+    // the blanket `Clone for &T` impl and clone the REFERENCE.
+    let mut req: NetRequest = NetRequest::clone(req);
+    let mut nav_url = nav_url.to_string();
+    let mut nav_downgraded = nav_downgraded;
+    let mut hops: Vec<(String, kyvelix_net::h1::Response)> = Vec::new();
+    let resp = loop {
+        let r = client.fetch_once(&req)?;
+        for set in r.headers.get_all("Set-Cookie") {
+            client.cookies_mut().set_from_header(&req.url, set);
+        }
+        if !(r.is_redirect() && r.header("Location").is_some()) || hops.len() >= 10 {
+            break r;
+        }
+        hops.push((nav_url.clone(), r));
+        req = kyvelix_net::client::redirect_request(&req, &hops.last().unwrap().1)?;
+        // KYVELIX-W209A: net resolved the Location against the (possibly
+        // downgraded) transport URL, so a relative Location lost the https
+        // scheme. Restore it when the target is the same fixture — the https
+        // port templates all map onto the fixture port, so the scheme is the
+        // only difference — then downgrade the transport again.
+        let transport = req.url.to_string();
+        nav_url = if nav_downgraded && transport.starts_with("http://") {
+            let candidate = format!("https://{}", &transport["http://".len()..]);
+            if wpt_downgrade_fixture_https(&candidate).is_some() {
+                candidate
+            } else {
+                transport.clone()
+            }
+        } else {
+            transport.clone()
+        };
+        if let Some(d) = wpt_downgrade_fixture_https(&nav_url) {
+            if let Ok(u) = url::Url::parse(&d) {
+                req.url = u;
+            }
+            nav_downgraded = true;
+        } else {
+            nav_downgraded = false;
+        }
+    };
+    Ok((resp, nav_url, hops))
+}
+
 /// Map a net error to a Chrome-style `net::ERR_*` string (readme.md §6.2).
 fn net_error_text(e: &NetError) -> String {
     match e {
@@ -28018,5 +28498,101 @@ mod w264a_shim_cookie_tests {
             Some(DOC),
         );
         assert_eq!(got, None);
+    }
+}
+
+// KYVELIX-W669A: `Runtime.evaluate {returnByValue:true}` must carry the
+// serialized `value` for object / array results, exactly like
+// `Runtime.callFunctionOn` (W333A). W664A §5(f) found the JSC arm answering
+// `{type:"object", description:"[object Object]"}` with NO `value`: the
+// evaluate arm never applied the by-value contract and relied on the backend
+// inlining JSON inside `to_remote_object()` (QuickJS does, JSC deliberately
+// does not). This test runs on the SHIPPED engine config (default QuickJS,
+// no feature gate) so CI keeps the contract honest.
+#[cfg(test)]
+mod w669a_evaluate_by_value_tests {
+    use super::*;
+    use jsrt::backends::quickjs::QuickJsEngine;
+    use kyvelix_core::event_bus::EventBus;
+    use kyvelix_core::scheduler::Scheduler;
+
+    fn dispatcher() -> Arc<Dispatcher> {
+        let scheduler = Arc::new(Scheduler::new().unwrap());
+        let event_bus = Arc::new(EventBus::new());
+        let browser = Arc::new(BrowserImpl::new(scheduler, event_bus, 0).unwrap());
+        let js_engine: Arc<dyn JsEngine> = Arc::new(QuickJsEngine);
+        Arc::new(Dispatcher::new(browser, js_engine, PersonaProfile::Chrome131Win11))
+    }
+
+    async fn eval(d: &Dispatcher, expr: &str) -> Value {
+        let resp = tokio::time::timeout(
+            std::time::Duration::from_secs(30),
+            d.handle(&CdpRequest {
+                id: 1,
+                method: "Runtime.evaluate".to_string(),
+                params: json!({ "expression": expr, "returnByValue": true }),
+                session_id: None,
+                conn: 0,
+            }),
+        )
+        .await
+        .unwrap_or_else(|_| panic!("Runtime.evaluate `{expr}` must not deadlock"));
+        assert!(resp.error.is_none(), "`{expr}` failed: {:?}", resp.error);
+        resp.result
+            .expect("response result")
+            .get("result")
+            .cloned()
+            .unwrap_or_else(|| panic!("`{expr}` has no result object"))
+    }
+
+    #[tokio::test]
+    async fn return_by_value_serializes_objects_and_arrays() {
+        let d = dispatcher();
+        *d.active_target.write().await = Some("w669a-rbv".to_string());
+        for (expr, expected) in [
+            ("({a:1,b:'x'})", json!({ "a": 1, "b": "x" })),
+            ("[1,2,3]", json!([1, 2, 3])),
+            ("({a:{b:[1,{c:2}]}})", json!({ "a": { "b": [1, { "c": 2 }] } })),
+        ] {
+            let result = eval(&d, expr).await;
+            assert_eq!(
+                result.get("value"),
+                Some(&expected),
+                "{expr} must carry its by-value JSON: {result}"
+            );
+            assert!(result.get("objectId").is_none(), "by-value result must not carry objectId: {result}");
+        }
+    }
+
+    #[tokio::test]
+    async fn return_by_value_keeps_primitive_and_undefined_shapes() {
+        let d = dispatcher();
+        *d.active_target.write().await = Some("w669a-rbv-prim".to_string());
+        let n = eval(&d, "1+1").await;
+        assert_eq!(n.get("value"), Some(&json!(2)), "primitive number: {n}");
+        let u = eval(&d, "undefined").await;
+        assert!(u.get("value").is_none(), "undefined must omit value: {u}");
+        let nul = eval(&d, "null").await;
+        assert_eq!(nul.get("value"), Some(&Value::Null), "null: {nul}");
+    }
+
+    #[tokio::test]
+    async fn return_by_value_awaits_promises_of_objects() {
+        let d = dispatcher();
+        *d.active_target.write().await = Some("w669a-rbv-await".to_string());
+        let resp = tokio::time::timeout(
+            std::time::Duration::from_secs(30),
+            d.handle(&CdpRequest {
+                id: 1,
+                method: "Runtime.evaluate".to_string(),
+                params: json!({ "expression": "Promise.resolve({p:1})", "returnByValue": true, "awaitPromise": true }),
+                session_id: None,
+                conn: 0,
+            }),
+        )
+        .await
+        .expect("awaited evaluate must not deadlock");
+        let result = resp.result.expect("result").get("result").cloned().expect("result.result");
+        assert_eq!(result.get("value"), Some(&json!({ "p": 1 })), "awaited object: {result}");
     }
 }
