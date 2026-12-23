@@ -139,7 +139,6 @@ fn current_thread_token() -> u32 {
 pub fn thread_token_map_entries() -> usize {
     thread_id_map().lock().map(|g| g.len()).unwrap_or(0)
 }
-
 #[cfg(test)]
 fn thread_id_map_len() -> usize {
     thread_token_map_entries()
@@ -676,6 +675,31 @@ impl RuntimeInner {
     pub(crate) fn arm_deadline(&self, timeout: Duration) -> DeadlineGuard<'_> {
         let prev = self.deadline_ms.load(Ordering::Relaxed);
         let deadline = now_ms().saturating_add(timeout.as_millis() as i64);
+        self.deadline_ms.store(deadline, Ordering::Relaxed);
+        DeadlineGuard { inner: self, prev }
+    }
+
+    /// KYVELIX-W716A: is a deadline currently armed? Diagnostics only — the
+    /// eval funnel asks before arming its own watchdog so it can tell whether
+    /// an `interrupted` outcome belongs to an outer caller.
+    pub(crate) fn deadline_armed(&self) -> bool {
+        self.deadline_ms.load(Ordering::Relaxed) != 0
+    }
+
+    /// KYVELIX-W716A: arm `timeout` **without ever extending** an already
+    /// armed deadline.
+    ///
+    /// The watchdog budgets (script eval + job pump) are armed on paths that
+    /// can nest inside an explicitly armed deadline (`eval_with_timeout`, the
+    /// test262 runner, the CDP settle loop). A plain `arm_deadline` would
+    /// replace an earlier (stricter) outer deadline with `now + timeout`,
+    /// silently loosening the caller's contract; this variant keeps the
+    /// earlier of the two. Restores the previous value on drop, exactly like
+    /// `arm_deadline`.
+    pub(crate) fn arm_deadline_at_most(&self, timeout: Duration) -> DeadlineGuard<'_> {
+        let prev = self.deadline_ms.load(Ordering::Relaxed);
+        let want = now_ms().saturating_add(timeout.as_millis() as i64);
+        let deadline = if prev != 0 && prev < want { prev } else { want };
         self.deadline_ms.store(deadline, Ordering::Relaxed);
         DeadlineGuard { inner: self, prev }
     }
