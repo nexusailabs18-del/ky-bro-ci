@@ -1554,9 +1554,11 @@ impl ScriptDom {
 
     pub fn inner_text(&self, handle: WrapperHandle) -> Option<String> {
         let node = self.resolve(handle).ok()?;
-        let mut out = String::new();
-        self.doc.collect_text_into_cached(node, &mut out);
-        Some(out)
+        // KYVELIX-W758A: Chrome-compatible innerText (rendered text
+        // collection: `script`/`style`/`head` text excluded, block line
+        // breaks, whitespace collapsing, `<pre>` preserved) instead of the
+        // textContent-like `collect_text_into_cached`.
+        Some(self.doc.inner_text(node))
     }
 
     pub fn set_inner_text(
