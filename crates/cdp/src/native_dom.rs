@@ -1091,6 +1091,63 @@ pub const NATIVE_DOM_JS: &str = r##"(function(){
     }
     return out;
   }
+  // ---- KYVELIX-WKA4: model-aware degradation ------------------------------
+  // The fail-closed rule throws on ANY unserved DOM name and discards the
+  // whole realm. Measured on the WKA1 phase table that is the single biggest
+  // remaining cost in extraction mode, because the names that actually fire
+  // are names the legacy JS shim does not implement either:
+  //   react.dev   `document.createEventObject` (IE-only; absent in Chrome)
+  //   usa.gov     `element.doScroll`          (IE-only; absent in Chrome)
+  //   aliexpress  `document.prerendering`     (Chrome boolean, not modelled)
+  // Falling back for those buys nothing — the shim answers `undefined` too —
+  // yet it costs a retired realm (~350-400 ms prelude) plus a full JS
+  // re-tokenisation of the document (vercel 622 KB -> 431 ms `starttok`;
+  // aliexpress 5,787 ms). So during the load attempt an UNMODELLED name now
+  // behaves like Chrome on a document without it (read -> undefined, write ->
+  // ordinary expando) and the native attempt continues; a name the prelude's
+  // own JS DOM DOES model but the native surface cannot serve still fails
+  // closed, because there the shim has a real implementation to offer.
+  var DEGRADE = Object.create(null);   // "kind.name" -> 1 (unmodelled) | 2 (modelled)
+  var degradeKeys = 0;
+  var degradedNames = [];
+  var DEGRADE_CAP = 32;
+  // Names Chrome answers with `false` that the prelude model does not carry.
+  var MODEL_FALSE = { 'document.prerendering': 1, 'document.wasDiscarded': 1 };
+  function modelProtos(kind, target) {
+    var out = [];
+    try { var p = Object.getPrototypeOf(target); if (p) out.push(p); } catch (_) {}
+    try {
+      if (kind === 'document') { if (globalThis.Document) out.push(globalThis.Document.prototype); }
+      else if (kind === 'element') { if (globalThis.HTMLElement) out.push(globalThis.HTMLElement.prototype); }
+      else if (kind === 'text' || kind === 'comment') { if (globalThis.CharacterData) out.push(globalThis.CharacterData.prototype); }
+      else if (kind === 'fragment') { if (globalThis.DocumentFragment) out.push(globalThis.DocumentFragment.prototype); }
+      else if (globalThis.Node) out.push(globalThis.Node.prototype);
+    } catch (_) {}
+    return out;
+  }
+  // `true` = the JS shim models the name (a fallback could serve it) or we
+  // cannot tell (fail closed, i.e. exactly the pre-WKA4 behaviour).
+  function modelled(kind, target, k) {
+    var key = kind + '.' + k;
+    var c = DEGRADE[key];
+    if (c !== undefined) return c === 2;
+    var ps = modelProtos(kind, target), found = false;
+    for (var i = 0; i < ps.length; i++) {
+      try { if (k in ps[i]) { found = true; break; } } catch (_) { found = true; break; }
+    }
+    // Bounded negative/positive cache (fingerprint scripts probe thousands of
+    // names; the map must never grow with the page).
+    if (degradeKeys < 4096) { DEGRADE[key] = found ? 2 : 1; degradeKeys++; }
+    return found;
+  }
+  function noteDegraded(name) {
+    try {
+      if (degradedNames.length < DEGRADE_CAP && degradedNames.indexOf(name) < 0) {
+        degradedNames.push(name);
+      }
+      I.__kyNativeDomDegraded = degradedNames;
+    } catch (_) {}
+  }
   function makeHandler(kind) {
     return {
       get: function(target, k, recv) {
@@ -1099,14 +1156,18 @@ pub const NATIVE_DOM_JS: &str = r##"(function(){
         if (Object.prototype.hasOwnProperty.call(target, k)) return target[k];
         if (ALLOWED[k]) return Reflect.get(target, k, target);
         if (SAFE[k]) return Reflect.get(target, k, target);
-        // KYVELIX-W549A: during the native load attempt an unknown DOM
-        // property still fails closed (falls back to the legacy shim). After
-        // load has committed there is no fallback; behave like an object
-        // without the property (feature detection reads get undefined) while
-        // still recording the name for diagnostics.
+        // KYVELIX-W549A: after load has committed there is no fallback; behave
+        // like an object without the property (feature detection reads get
+        // undefined) while still recording the name for diagnostics.
         if (!I.__kyNativeDomLoading) {
           try { I.__kyNativeDomUnsupported = kind + '.' + k; } catch (_) {}
           return undefined;
+        }
+        // KYVELIX-WKA4: an unmodelled name is absent in the shim as well —
+        // answer it like Chrome instead of discarding the realm.
+        if (!modelled(kind, target, k)) {
+          noteDegraded(kind + '.' + k);
+          return MODEL_FALSE[kind + '.' + k] ? false : undefined;
         }
         unsupported(kind + '.' + k);
       },
@@ -1132,6 +1193,13 @@ pub const NATIVE_DOM_JS: &str = r##"(function(){
           if (pd && pd.writable !== false) { target[k] = v; return true; }
         }
         if (!I.__kyNativeDomLoading) { target[k] = v; return true; }
+        // KYVELIX-WKA4: Chrome allows arbitrary expandos on DOM objects; an
+        // unmodelled name is one of those, not a reason to discard the realm.
+        if (!modelled(kind, target, k)) {
+          noteDegraded(kind + '.' + k + '=');
+          target[k] = v;
+          return true;
+        }
         unsupported(kind + '.' + k + '=');
       },
       has: function(target, k) {
@@ -2801,6 +2869,9 @@ pub const NATIVE_DOM_JS: &str = r##"(function(){
     'application/ecmascript':1, 'text/ecmascript':1, 'application/x-javascript':1,
     'text/x-javascript':1, 'text/jscript':1, 'text/livescript':1,
     'text/x-ecmascript':1, 'module':1 };
+  // KYVELIX-WKA4: how far into the page the native attempt got before it gave
+  // up (diagnostics: "how late" a fail-closed name fires).
+  var scriptRuns = 0;
   function specScriptUrls(html, baseUrl) {
     var out = [];
     var re = /<script\b[^>]*?\bsrc\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/gi;
@@ -2815,6 +2886,8 @@ pub const NATIVE_DOM_JS: &str = r##"(function(){
     return out;
   }
   function runScript(code, el, d, headish) {
+    // KYVELIX-WKA4: "how late" — page-script counter for the fallback line.
+    try { scriptRuns++; I.__kyNativeDomScripts = scriptRuns; } catch (_) {}
     var prev = d.currentScript;
     var prevHead = headPhase;
     d.currentScript = el || null;
@@ -2952,8 +3025,13 @@ pub const NATIVE_DOM_JS: &str = r##"(function(){
     docRef = null;
     postParseScripts = [];
     scriptPrepareDepth = 0;
+    scriptRuns = 0;
+    I.__kyNativeDomScripts = 0;
     headPhase = false;
     I.__kyNativeDomUnsupported = null;
+    // KYVELIX-WKA4: per-navigation degrade record (diagnostics only).
+    degradedNames = [];
+    I.__kyNativeDomDegraded = degradedNames;
     // KYVELIX-W512A: while the native attempt runs, any network host fn other
     // than the script fetch throws unsupported so the attempt fails closed
     // BEFORE observable external effects (fetch/XHR/beacon/ws/dict) occur.
