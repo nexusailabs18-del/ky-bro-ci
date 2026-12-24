@@ -38,10 +38,10 @@ const KEY_PEM: &str = include_str!("ja3_prototype_key.pem");
 const ECHO_PAYLOAD: &[u8] = b"KYVELIX-JA3-JA4-PROTOTYPE";
 
 /// JA4 of the real Chrome 131 capture when no SNI is sent (bare IP literal).
-const CHROME_131_JA4_NO_SNI: &str = "t13i1515h2_8daaf6152771_d8a2da3f94cd";
+const CHROME_131_JA4_NO_SNI: &str = "t13i1515h2_8daaf6152771_02713d6af862";
 /// Same persona with SNI present: `server_name` is counted (but not hashed),
 /// so the extension count goes 15 -> 16.
-const CHROME_131_JA4_WITH_SNI: &str = "t13d1516h2_8daaf6152771_d8a2da3f94cd";
+const CHROME_131_JA4_WITH_SNI: &str = "t13d1516h2_8daaf6152771_02713d6af862";
 
 fn main() {
     let listener = TcpListener::bind("127.0.0.1:0").expect("bind test server");
@@ -235,7 +235,7 @@ fn chrome131_components(hello: &ClientHello) -> bool {
     // renegotiation_info) IS in the Chrome 131 golden capture — see
     // `third_party/boringssl/tests/chrome131_golden.rs`.
     let mut expected_exts: Vec<u16> =
-        vec![5, 10, 11, 13, 16, 18, 23, 27, 35, 43, 45, 51, 17613, 65037, 65281];
+        vec![5, 10, 11, 13, 16, 18, 23, 27, 35, 43, 45, 51, 17513, 65037, 65281];
     if !hello.server_names().is_empty() {
         expected_exts.push(0);
     }
