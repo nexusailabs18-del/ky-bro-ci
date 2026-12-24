@@ -9981,12 +9981,14 @@ impl Dispatcher {
                     // after 0), so the default budget is **0 ms** — pumping
                     // the page's timers HERE broke nextjs.org (its hydration
                     // ran before the DCL lane and left a 68-char shell).
-                    // `KYVELIX_NATIVE_DOM_WIPE_MS=N` opts into an N-ms pump.
+                    // WKA11 then showed that shell was the visualViewport
+                    // hydration throw (now adopted), so the pump is back on by
+                    // default; `KYVELIX_NATIVE_DOM_WIPE_MS=N` tunes it.
                     let __wka4_heavy = js_hints_from_html(html).script_count >= 8;
                     let __wka4_ms = std::env::var("KYVELIX_NATIVE_DOM_WIPE_MS")
                         .ok()
                         .and_then(|v| v.parse::<u64>().ok())
-                        .unwrap_or(0);
+                        .unwrap_or(120);
                     let __wka4_deadline = if __wka4_heavy {
                         Some(std::time::Instant::now() + std::time::Duration::from_millis(__wka4_ms))
                     } else {
