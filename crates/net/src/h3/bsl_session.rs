@@ -245,7 +245,13 @@ unsafe fn quic_ctx(persona: &TlsPersona) -> Result<*mut SslCtx, String> {
             SSL_CTX_free(raw);
             return Err("BoringSSL: could not set groups list".to_string());
         }
-        let sigalgs = c_string(persona.sigalgs)?;
+        // KYVELIX-WKA29: the live QUIC session must emit the SAME hello as
+        // `boringssl::quic::mold_quic_client_hello` (the golden it is compared
+        // against). Chrome 131's QUIC hello appends `rsa_pkcs1_sha1` (0x0201)
+        // to signature_algorithms and carries neither `status_request` nor
+        // `signed_certificate_timestamp` — measured on the wire (capture:
+        // crates/net/tests/identity/reference/chrome131-identity.json, `h3`).
+        let sigalgs = c_string(&format!("{}:rsa_pkcs1_sha1", persona.sigalgs))?;
         if SSL_CTX_set1_sigalgs_list(raw, sigalgs.as_ptr()) != 1 {
             SSL_CTX_free(raw);
             return Err("BoringSSL: could not set sigalgs list".to_string());
@@ -255,12 +261,9 @@ unsafe fn quic_ctx(persona: &TlsPersona) -> Result<*mut SslCtx, String> {
             SSL_CTX_free(raw);
             return Err("BoringSSL: could not set ALPN h3".to_string());
         }
-        if persona.ocsp_stapling {
-            SSL_CTX_enable_ocsp_stapling(raw);
-        }
-        if persona.sct {
-            SSL_CTX_enable_signed_cert_timestamps(raw);
-        }
+        // No OCSP stapling / SCT request over QUIC (see the comment above).
+        let _ = persona.ocsp_stapling;
+        let _ = persona.sct;
         for alg in persona.cert_compression {
             if SSL_CTX_add_cert_compression_alg(
                 raw,
