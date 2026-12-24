@@ -150,6 +150,9 @@ impl JsEngine for QuickJsEngine {
         // verified blob cannot be deserialized — so a bad cache degrades to
         // today's cost, never to a different world.
         let mode = crate::snapshot::install_for_handle(ctx, &wrapper.0, source)?;
+        // KYVELIX-W755A: re-apply the engine extras fixups (Intl) — a prelude
+        // installed here (the fp prelude) may have replaced `Intl` wholesale.
+        crate::engine_extras::run_fixups(ctx);
         Ok(convert_install_mode(mode))
     }
 
