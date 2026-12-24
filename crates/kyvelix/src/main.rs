@@ -4,6 +4,7 @@ mod boot;
 mod build_info;
 mod memguard;
 mod ready;
+mod scrape;
 mod shutdown;
 mod worker_main;
 
@@ -99,6 +100,17 @@ fn main() -> Result<()> {
     // clap auto-handles --version (prints "kyvelix <version>" and exits)
     let cli = Cli::parse();
     boot_mark(t0, "clap_parse");
+
+    // KYVELIX-WKA39: the operator scrape loop. Dispatched before tracing and
+    // the engine boot: stdout is reserved for JSONL records, so this path must
+    // not install a stdout-writing tracing subscriber or start a CDP server.
+    // Each URL is scraped by a child `kyvelix` engine (see scrape::engine), so
+    // the server path below is unchanged and every existing flag still works.
+    if let Some(cmd) = cli.command.clone() {
+        return match cmd {
+            scrape::ScrapeCommand::Scrape(args) => scrape::run(args),
+        };
+    }
 
     // KYVELIX-W186A: `--build-info` prints the deterministic build stamp
     // (JSON) and exits before any engine, tracing or runtime work — it is a
