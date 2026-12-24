@@ -43,6 +43,10 @@ once_cell = { workspace = true }
 arc-swap = { workspace = true }
 chrono = { workspace = true }
 time = { workspace = true }
+# KYVELIX-W771A: `libc::_exit` for the memory watchdog's hard-exit path (no
+# atexit handlers, no allocator/tracing lock to hang on). Already in the
+# workspace graph (net/cdp), so this adds no new crate.
+libc = { workspace = true }
 [features]
 # KYVELIX-W295A (user directive 2026-12-11): JavaScriptCore is the DEFAULT
 # JS engine. `backend-jsc` is forwarded to jsrt (the real JSC backend;

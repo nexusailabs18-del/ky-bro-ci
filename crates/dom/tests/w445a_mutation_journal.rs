@@ -1416,3 +1416,33 @@ fn w445a_retention_plateau_and_idle_no_alloc_growth() {
     assert_send_sync::<Document>();
     assert_send_sync::<dom::MutationJournal>();
 }
+
+// ---------------------------------------------------------------------------
+// KYVELIX-W631A: tree-cycle guard
+// ---------------------------------------------------------------------------
+
+#[test]
+fn w631a_append_and_insert_reject_inclusive_ancestor() {
+    let mut doc = parse_html("<html><body><div id=a><span id=b></span></div></body></html>");
+    let root = doc.document_element().unwrap();
+    let body = doc.body().unwrap();
+    let a = doc.get_element_by_id("a").unwrap();
+    let b = doc.get_element_by_id("b").unwrap();
+
+    // `documentElement` has no parent column (it lives in `document_children`),
+    // so the detached check alone cannot reject it: both entry points must.
+    assert!(doc.append_child(b, root).is_err());
+    assert!(doc.insert_before(b, root, None).is_err());
+    assert!(doc.append_child(a, a).is_err());
+    assert!(doc.insert_before(a, a, None).is_err());
+    // A detached node stays movable into an unrelated subtree.
+    let extra = doc.create_element("i");
+    assert!(doc.append_child(a, extra).is_ok());
+
+    // Tree is still sane: root -> body -> a -> { b, i }
+    assert_eq!(doc.parent(body), Some(root));
+    assert_eq!(doc.parent(a), Some(body));
+    assert_eq!(doc.parent(b), Some(a));
+    assert_eq!(doc.parent(extra), Some(a));
+    assert_eq!(doc.parent(root), None);
+}
