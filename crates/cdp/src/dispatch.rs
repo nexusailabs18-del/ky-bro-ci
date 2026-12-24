@@ -436,7 +436,7 @@ fn shared_fp_prelude(persona: &Persona) -> std::sync::Arc<str> {
 /// in the W397A resource map — one network request, no parser stall.
 /// Stylesheet bytes stay synchronous (the CSSOM getter consumes them at the
 /// layout-critical DCL flush). Idempotent (`__w397a`); prelude.js untouched.
-const KY_SWEEP_JS: &str = "(function(){var s=Symbol.for('kyvelix.internal');var g=globalThis[s]||(globalThis[s]=Object.create(null));var K={__kyTrustedDispatch:1,__kyvelix_hit_test:1,__kyResolveReferrerUrl:1,__kyDocOriginFor:1,__kyCspReferrerPolicy:1};var ns=Object.getOwnPropertyNames(globalThis);for(var i=0;i<ns.length;i++){var n=ns[i];if(n.indexOf('__ky')===0&&!K[n]){g[n]=globalThis[n];delete globalThis[n];}}var rb=g.__kyvelix_fetch_resource_blocking;if(typeof rb==='function'&&!rb.__w397a){var w=function(u,d){if(d==='image')return null;return rb.apply(this,arguments);};w.__w397a=1;g.__kyvelix_fetch_resource_blocking=w;}})()";
+const KY_SWEEP_JS: &str = "(function(){var s=Symbol.for('kyvelix.internal');var g=globalThis[s]||(globalThis[s]=Object.create(null));var K={__kyTrustedDispatch:1,__kyvelix_hit_test:1};var ns=Object.getOwnPropertyNames(globalThis);for(var i=0;i<ns.length;i++){var n=ns[i];if(n.indexOf('__ky')===0&&!K[n]){g[n]=globalThis[n];delete globalThis[n];}}var rb=g.__kyvelix_fetch_resource_blocking;if(typeof rb==='function'&&!rb.__w397a){var w=function(u,d){if(d==='image')return null;return rb.apply(this,arguments);};w.__w397a=1;g.__kyvelix_fetch_resource_blocking=w;}})()";
 
 /// KYVELIX-W265A: one pump round, returning the number of timers/tasks that
 /// fired (the shim's `__kyvelix_pump_timers` now reports its firing count —
@@ -2818,10 +2818,16 @@ fn extraction_mode() -> bool {
 /// (`document.createEventObject` react.dev, `element.doScroll` usa.gov,
 /// `document.ue_backdetect` amazon.com, an unbound op on aliexpress) and then
 /// pays: (a) the wasted native pass, and (b) a full realm rebuild
-/// (~248-289 ms of prelude install) before the JS shim re-runs the load. Since
-/// the heavy-JS hint already identifies exactly those documents, skip the
-/// native attempt there and go straight to the JS shim (the fail-closed
-/// baseline). `KYVELIX_NATIVE_DOM_HEAVY=1` restores the old attempt.
+/// (~248-289 ms of prelude install) before the JS shim re-runs the load.
+///
+/// **KYVELIX-WKA4 supersedes that trade-off:** the names that actually fired
+/// are absent from the prelude's JS DOM as well (`createEventObject`,
+/// `doScroll`) or are Chrome booleans the model lacks (`prerendering`), so the
+/// native runtime now answers them like Chrome and the attempt completes
+/// (see `native_dom.rs` "model-aware degradation"). Native DOM is therefore
+/// universal in extraction mode and this hint is only consulted when
+/// `KYVELIX_NATIVE_DOM_SKIP_HEAVY=1` asks for the old W769A skip
+/// (`KYVELIX_NATIVE_DOM_HEAVY=1` still forces the attempt).
 fn w769a_heavy_js_doc(html: &str) -> bool {
     let Some(sel) = jsrt::selector::BackendSelector::global() else {
         return false;
@@ -2840,6 +2846,76 @@ fn native_dom_heavy_forced() -> bool {
         std::env::var("KYVELIX_NATIVE_DOM_HEAVY").as_deref(),
         Ok("1") | Ok("true") | Ok("on") | Ok("yes")
     )
+}
+
+/// KYVELIX-WKA4: opt IN to the W769A heavy-JS native-DOM skip. Default OFF —
+/// native DOM is universal in extraction mode (see `w769a_heavy_js_doc`).
+fn native_dom_skip_heavy() -> bool {
+    matches!(
+        std::env::var("KYVELIX_NATIVE_DOM_SKIP_HEAVY").as_deref(),
+        Ok("1") | Ok("true") | Ok("on") | Ok("yes")
+    )
+}
+
+/// KYVELIX-WKA4: the native-DOM content gate (default ON; `=0` disables it).
+fn native_dom_content_gate() -> bool {
+    !matches!(
+        std::env::var("KYVELIX_NATIVE_DOM_CONTENT_GATE").as_deref(),
+        Ok("0") | Ok("false") | Ok("no") | Ok("off")
+    )
+}
+
+/// KYVELIX-WKA4: inline-visible text length of a parsed document.
+///
+/// Single pre-order walk that skips the non-content elements (`script`,
+/// `style`, `noscript`, `template`, `head`), `hidden` and inline
+/// `display:none` / `visibility:hidden`. This is the *content gate* signal for
+/// native DOM: a document whose HTML already carries visible text can be
+/// served from the arena (hydration only enhances it), while a script-built
+/// SPA shell cannot — measured react.dev: 0 chars here, and the native path
+/// left it at 99 elements / 0 extracted chars forever, whereas the JS shim
+/// hydrates it to ~7 KB of text.
+fn wka4_inline_text_len(doc: &dom::Document) -> usize {
+    let Some(root) = doc.document_element() else {
+        return 0;
+    };
+    let mut total = 0usize;
+    let mut buf = String::new();
+    let mut stack: Vec<dom::NodeId> = vec![root];
+    while let Some(id) = stack.pop() {
+        let Some(node) = doc.node(id) else { continue };
+        if let Some(tag) = node.tag_name() {
+            let t = tag.to_ascii_lowercase();
+            if matches!(
+                t.as_str(),
+                "script" | "style" | "noscript" | "template" | "head"
+            ) {
+                continue;
+            }
+            if node.has_attr("hidden") {
+                continue;
+            }
+            if let Some(st) = node.get_attr("style") {
+                let l = st.to_ascii_lowercase();
+                if l.contains("display:none")
+                    || l.contains("display: none")
+                    || l.contains("visibility:hidden")
+                    || l.contains("visibility: hidden")
+                {
+                    continue;
+                }
+            }
+        } else if node.is_text() {
+            buf.clear();
+            doc.text_content_into(id, &mut buf);
+            total += buf.trim().chars().count();
+            continue;
+        }
+        if let Some(kids) = doc.children(id) {
+            stack.extend(kids.iter().rev().copied());
+        }
+    }
+    total
 }
 
 /// KYVELIX-W405A: opt-in visual-resource block for extraction replay mode B.
@@ -9089,16 +9165,37 @@ impl Dispatcher {
         // KYVELIX-W498A: native lazy-DOM mode for script pages in extraction
         // mode (no iframes/frames; HTML MIME). The JS DOM mirror is skipped
         // and the page runs against the Rust arena via the DomHostAdapter.
+        //
+        // KYVELIX-WKA4: the W769A "heavy-JS" skip is replaced by a CONTENT
+        // gate. Measured (WKA4): the fail-closed names that actually fired
+        // (`document.createEventObject`, `element.doScroll`,
+        // `document.prerendering`) are served Chrome-style by the native
+        // runtime now, so usa.gov −53 %, aliexpress −48 %, vercel −32 %,
+        // nextjs −25 % with byte-identical extracted text. react.dev, whose
+        // HTML is an empty SPA shell (0 chars of inline text; every byte of
+        // content comes from hydration), stayed native but hydration produced
+        // NOTHING (99 elements forever, 0 extracted chars) — post-load the
+        // native surface answers unknown names with `undefined` instead of
+        // falling back, so a hydration dependency gap fails silently. So the
+        // native path is taken only when the parsed document ALREADY carries
+        // inline-visible text (the content is in the HTML, hydration is an
+        // enhancement); a script-built shell keeps the JS shim, which is what
+        // client-rendered apps need. `KYVELIX_NATIVE_DOM_CONTENT_GATE=0`
+        // disables the gate (measurement escape).
         let __native_dom = __extract
             && !__w431_defer
             && __w431_html
             && crate::native_dom::native_dom_enabled(__extract)
-            // KYVELIX-W769A: skip the native-DOM attempt on heavy-JS documents
-            // (the W728A hint already flags exactly the pages where the native
-            // adapter hits an unsupported legacy API and forces a full realm
-            // rebuild — see `w769a_heavy_js_doc`). Fail-closed to the JS shim.
-            && !(w769a_heavy_js_doc(html) && !native_dom_heavy_forced())
+            // KYVELIX-W769A: opt-in heavy-JS skip (default OFF — see above).
+            && !(native_dom_skip_heavy() && !native_dom_heavy_forced() && w769a_heavy_js_doc(html))
             && iframe_srcs.is_empty()
+            // Content gate: native only when the HTML already carries visible
+            // text, OR the page is not script-heavy (< 8 scripts: a tiny fixture/anchor
+            // page cannot hydrate a whole app, and this keeps the cdp fixture
+            // suite on the native path).
+            && (!native_dom_content_gate()
+                || wka4_inline_text_len(&doc) >= 200
+                || js_hints_from_html(html).script_count < 8)
             && doc
                 .query_selector_all("frame")
                 .map(|v| v.is_empty())
@@ -9833,10 +9930,37 @@ impl Dispatcher {
                         .ok()
                         .and_then(|v| v.to_json().as_str().map(String::from))
                         .unwrap_or_default();
+                    // KYVELIX-WKA4: bounded-fallback instrumentation. The ring
+                    // row records how much work the discarded attempt burned
+                    // (native_attach -> here: the wasted native pass) so the
+                    // fallback population stays measurable from the phase log.
+                    ky_phase_push(
+                        target_id,
+                        "native_fallback",
+                        "",
+                        __t_native_attach.elapsed().as_micros() as u64,
+                        0,
+                        1,
+                        0,
+                        0,
+                    );
                     if std::env::var_os("KYVELIX_NATIVE_DOM_DEBUG").is_some() {
+                        let degraded = locked
+                            .context
+                            .eval(
+                                "(function(){var I=globalThis[Symbol.for('kyvelix.internal')];if(!I)return '';return JSON.stringify({d:I.__kyNativeDomDegraded||[],s:I.__kyNativeDomScripts|0});})()",
+                                "ky-native-dom-degraded",
+                            )
+                            .ok()
+                            .and_then(|v| v.to_json().as_str().map(String::from))
+                            .unwrap_or_default();
                         eprintln!(
-                            "[W512A] native-dom fallback target={} url={} reason={}",
-                            target_id, final_url, reason
+                            "[W512A] native-dom fallback target={} url={} reason={} degraded={} wasted_ms={:.1}",
+                            target_id,
+                            final_url,
+                            reason,
+                            degraded,
+                            __t_native_attach.elapsed().as_secs_f64() * 1000.0
                         );
                     }
                     // KYVELIX-W566A/W567A: preserve the live CDP context/
@@ -10034,6 +10158,26 @@ impl Dispatcher {
                         .write()
                         .await
                         .insert(target_id.to_string());
+                    // KYVELIX-WKA4: pages that now stay native report what they
+                    // degraded (debug only; one eval per navigation).
+                    if __native_dom && std::env::var_os("KYVELIX_NATIVE_DOM_DEBUG").is_some() {
+                        let d = locked
+                            .context
+                            .eval(
+                                "(function(){var I=globalThis[Symbol.for('kyvelix.internal')];if(!I)return '';return JSON.stringify({d:I.__kyNativeDomDegraded||[],s:I.__kyNativeDomScripts|0});})()",
+                                "ky-native-dom-degraded-ok",
+                            )
+                            .ok()
+                            .and_then(|v| v.to_json().as_str().map(String::from))
+                            .unwrap_or_default();
+                        eprintln!(
+                            "[WKA4] native-dom ok target={} url={} degraded={} elapsed_ms={:.1}",
+                            target_id,
+                            final_url,
+                            d,
+                            __t_native_attach.elapsed().as_secs_f64() * 1000.0
+                        );
+                    }
                 } else {
                     self.native_dom_targets.write().await.remove(target_id);
                 }
@@ -13757,16 +13901,28 @@ fn install_dom_prelude(
 /// prelude calls `__kyResolveReferrerUrl`, `__kyDocOriginFor` and
 /// `__kyCspReferrerPolicy`, which are local to the fetch() closure — the bare
 /// names throw a ReferenceError there, so every `<link rel=compression-
-/// dictionary>` load silently dies before its request. Publish minimal
-/// document-scoped equivalents as globals (the keep-list in `KY_SWEEP_JS`
-/// stops the post-host-fn sweep from parking them in the internal registry).
+/// dictionary>` load silently dies before its request.
+///
+/// KYVELIX-W777A: publish them into the INTERNAL REGISTRY, never onto
+/// `globalThis`. The W381A version created three enumerable `window`
+/// properties (a one-line bot tell: `Object.keys(window).filter(/^__ky/)`),
+/// W759A turned them into self-deleting accessors (clean for `keys`/`in` in
+/// the shipped engine, but still three OWN properties a bare realm could see
+/// with `Object.getOwnPropertyNames`), and this version removes the global
+/// surface entirely: the prelude publishes the same three helpers eagerly
+/// into `__kyInt`, this snippet is registry-guarded so it never re-creates
+/// them, and the trailing `delete`s retire any stale global a pre-W777A
+/// prelude blob may still install. Nothing named `__ky*` is ever an own
+/// property of a window on either backend.
 const DICT_LINK_HELPERS_JS: &str = r#"(function(){
 const g=globalThis;
+const I=g[Symbol.for('kyvelix.internal')]||(g[Symbol.for('kyvelix.internal')]=Object.create(null));
 function href(){let h='';try{h=(g.location&&g.location.href)||''}catch(_){}
-if(h==='about:blank'||h==='about:srcdoc'){try{const b=g.__kyDocBaseURL&&g.document&&g.__kyDocBaseURL(g.document);if(b)h=b}catch(_){}}return h}
-if(typeof g.__kyDocOriginFor!=='function')g.__kyDocOriginFor=function(t){try{const h=href();const m=/^([a-zA-Z][\w+.\-]*:\/\/[^\/?#]*)/.exec(h);if(!m)return null;if(/^http:\/\//.test(h)&&h.indexOf('.https.')!==-1&&/^https:\/\//i.test(String(t)))return 'https://'+m[1].slice(7);return m[1]}catch(_){return null}};
-if(typeof g.__kyResolveReferrerUrl!=='function')g.__kyResolveReferrerUrl=function(r){try{let u=(r&&r.referrer)||'about:client';if(u==='no-referrer'||u==='')return null;if(u==='about:client')u=href();return u?String(u).split('#')[0]:null}catch(_){return null}};
-if(typeof g.__kyCspReferrerPolicy!=='function')g.__kyCspReferrerPolicy=function(){return ''};
+if(h==='about:blank'||h==='about:srcdoc'){try{const b=I.__kyDocBaseURL&&g.document&&I.__kyDocBaseURL(g.document);if(b)h=b}catch(_){}}return h}
+if(typeof I.__kyDocOriginFor!=='function')I.__kyDocOriginFor=function(t){try{const h=href();const m=/^([a-zA-Z][\w+.\-]*:\/\/[^\/?#]*)/.exec(h);if(!m)return null;if(/^http:\/\//.test(h)&&h.indexOf('.https.')!==-1&&/^https:\/\//i.test(String(t)))return 'https://'+m[1].slice(7);return m[1]}catch(_){return null}};
+if(typeof I.__kyResolveReferrerUrl!=='function')I.__kyResolveReferrerUrl=function(r){try{let u=(r&&r.referrer)||'about:client';if(u==='no-referrer'||u==='')return null;if(u==='about:client')u=href();return u?String(u).split('#')[0]:null}catch(_){return null}};
+if(typeof I.__kyCspReferrerPolicy!=='function')I.__kyCspReferrerPolicy=function(){return ''};
+try{delete g.__kyDocOriginFor}catch(_){}try{delete g.__kyResolveReferrerUrl}catch(_){}try{delete g.__kyCspReferrerPolicy}catch(_){}
 })();"#;
 
 /// KYVELIX-W70A: Body-mixin brand-slot patch, eval'd into every realm right
@@ -22255,9 +22411,9 @@ fn ky_decode_attr_entities(s: &str) -> String {
                 (b"&apos;", '\''),
             ];
             let mut done = false;
-            for (pat, ch) in named.iter() {
+            for &(pat, ch) in named.iter() {
                 if rest.len() >= pat.len() && rest[..pat.len()].eq_ignore_ascii_case(pat) {
-                    out.push(*ch);
+                    out.push(ch);
                     i += pat.len();
                     done = true;
                     break;

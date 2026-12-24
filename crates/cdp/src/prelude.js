@@ -99,24 +99,32 @@
             if (n.indexOf('__ky') === 0) { __kyInt[n] = globalThis[n]; try { delete globalThis[n]; } catch (_) {} }
         }
     })();
-    // KYVELIX-W759A: the three W381A compression-dictionary helpers.
+    // KYVELIX-W777A: the three W381A compression-dictionary helpers.
     //
-    // `dispatch.rs`'s DICT_LINK_HELPERS_JS publishes `__kyDocOriginFor`,
+    // `dispatch.rs`'s DICT_LINK_HELPERS_JS used to publish `__kyDocOriginFor`,
     // `__kyResolveReferrerUrl` and `__kyCspReferrerPolicy` as `globalThis`
-    // properties (an enumerable own prop on window, kept alive by the
-    // KY_SWEEP_JS keep-list) because a couple of dict-link call sites reach
-    // them by BARE NAME from a scope that does not close over the prelude's
-    // local definitions. That is three more `__ky*` names a detector can read
-    // with `Object.keys(window)`.
+    // properties (enumerable own props on window) because two dict-link call
+    // sites in `__kyLoadResource` reach them by BARE NAME from a scope that
+    // does not close over the fetch closure's local definitions.
     //
-    // The Rust snippet is guarded by `typeof g.__kyDocOriginFor !== 'function'`,
-    // so a self-deleting accessor is enough to satisfy it and leave NOTHING
-    // behind: the probe reads the getter, the getter drops the property and
-    // returns the implementation, `typeof` is "function", the snippet skips
-    // its assignment. Afterwards the name is not an own prop, not enumerable
-    // and not `in` window — and the bare-name call sites still resolve through
-    // the registry (published here) exactly as they did through the global.
-    (function __kyW759DictLinkHelpers() {
+    // W759A replaced the globals with three self-deleting globalThis
+    // ACCESSORS. That kept `Object.keys(window)` and `'x' in window` clean in
+    // the shipped engine (the Rust snippet's `typeof` probe is what retired
+    // them) but still left three OWN properties visible to
+    // `Object.getOwnPropertyNames(window)` in every realm where the snippet
+    // never ran — every jsrt unit world, and any realm whose snippet eval
+    // fails. jsrt's `w356a_*` suite is exactly such a world and went red.
+    //
+    // W777A publishes them into the internal registry ONLY. No `globalThis`
+    // property is ever created, so `Object.keys`, `Object.getOwnPropertyNames`,
+    // `in` and the prototype chain are clean in EVERY realm on BOTH backends,
+    // with no dependence on install order or on the Rust snippet running. The
+    // publication is eager (this IIFE is Tier-1, outside the Tier-2 carrier),
+    // so the `__kyLoadResource` call sites — which now read `__kyInt.__kyX` —
+    // always find it. `DICT_LINK_HELPERS_JS` is registry-guarded for the same
+    // reason and additionally deletes any stale global a pre-W777A prelude
+    // blob may have left behind.
+    (function __kyW777DictLinkHelpers() {
         const impl = {
             __kyDocOriginFor: function (t) {
                 try {
@@ -124,7 +132,8 @@
                     try { h = (globalThis.location && globalThis.location.href) || ''; } catch (_) {}
                     if (h === 'about:blank' || h === 'about:srcdoc') {
                         try {
-                            const b = globalThis.__kyDocBaseURL && globalThis.document && globalThis.__kyDocBaseURL(globalThis.document);
+                            const b = typeof __kyInt.__kyDocBaseURL === 'function' && globalThis.document
+                                ? __kyInt.__kyDocBaseURL(globalThis.document) : '';
                             if (b) h = b;
                         } catch (_) {}
                     }
@@ -150,19 +159,7 @@
             },
             __kyCspReferrerPolicy: function () { return ''; },
         };
-        for (const n of Object.keys(impl)) {
-            __kyInt[n] = impl[n];
-            try {
-                Object.defineProperty(globalThis, n, {
-                    configurable: true,
-                    enumerable: false,
-                    get: function () { try { delete globalThis[n]; } catch (_) {} return impl[n]; },
-                    set: function (v) {
-                        try { Object.defineProperty(globalThis, n, { value: v, writable: true, enumerable: true, configurable: true }); } catch (_) {}
-                    },
-                });
-            } catch (_) {}
-        }
+        for (const n of Object.keys(impl)) __kyInt[n] = impl[n];
     })();
     // KYVELIX-W82B: listener maps keyed by a symbol (not the `_listeners`
     // string prop, which leaked onto the global object — it is an event target).
@@ -8884,9 +8881,14 @@ __kyInt.__kyWptHtmlEscapeAttr = __kyWptHtmlEscapeAttr;
             // Chrome-shaped defaults
             if (!__hdrList.some(([n]) => n.toLowerCase() === 'accept')) __hdrList.push(['Accept', '*/*']);
             if (!__hdrList.some(([n]) => n.toLowerCase() === 'accept-language')) __hdrList.push(['Accept-Language', 'en-US,en;q=0.9']);
-            const __referrerUrl = __kyResolveReferrerUrl(req);
-            const __referrerPolicy = req.referrerPolicy || req._forceReferrerPolicy || (__kyInt.__kyDocReferrerPolicy || '') || __kyCspReferrerPolicy(req._forceCsp) || __kyCspReferrerPolicy(__kyInt.__kyDocCsp) || 'strict-origin-when-cross-origin';
-            const __docOrigin = (req._forceOrigin !== undefined && req._forceOrigin !== null) ? req._forceOrigin : __kyDocOriginFor(req.url);
+            // KYVELIX-W777A: resolve through the internal registry. The
+            // helpers are published there eagerly (Tier-1 IIFE at the top of
+            // this prelude); they are no longer `globalThis` properties at
+            // all, so a bare name would be a ReferenceError here (this branch
+            // is outside the fetch() closure that owns the local definitions).
+            const __referrerUrl = __kyInt.__kyResolveReferrerUrl(req);
+            const __referrerPolicy = req.referrerPolicy || req._forceReferrerPolicy || (__kyInt.__kyDocReferrerPolicy || '') || __kyInt.__kyCspReferrerPolicy(req._forceCsp) || __kyInt.__kyCspReferrerPolicy(__kyInt.__kyDocCsp) || 'strict-origin-when-cross-origin';
+            const __docOrigin = (req._forceOrigin !== undefined && req._forceOrigin !== null) ? req._forceOrigin : __kyInt.__kyDocOriginFor(req.url);
             const __cache = req.cache || 'default';
             const __credentials = req.credentials || 'same-origin';
             const __destTok = req._kyDestToken || req._destination || dest;
@@ -57447,7 +57449,22 @@ __kyInt.__kyvelix_dcl = function() {
                         const sr = Number(sampleRate) || this.sampleRate;
                         const buf = {
                             numberOfChannels: ch, length: len, sampleRate: sr,
-                            duration: len / sr,
+                            // KYVELIX-W777A: `(len) / (sr)` and not `len / sr`.
+                            // jsrt's W334A lazy-prelude splitter decides
+                            // regex-vs-division from the last significant
+                            // byte; after `:` (this key) it reads a `/` as a
+                            // REGEX START, swallows the rest of the object
+                            // literal as a "regex body" and never balances
+                            // the braces again — `lazy_prelude_scan` then
+                            // returns ZERO assignments for the whole 4 MB
+                            // prelude and every JSC world falls back to the
+                            // eager install (jsrt `w356a_real_prelude_is_a_
+                            // lazy_shape`). The parenthesised operands make
+                            // the preceding byte `)`, which is not in the
+                            // scanner's regex-start set, so the division is
+                            // recognised as a division. The value is
+                            // bit-identical.
+                            duration: (len) / (sr),
                             getChannelData: function () { return new Float32Array(len); },
                             copyToChannel: function () {}, copyFromChannel: function () {},
                         };
@@ -59122,15 +59139,16 @@ __kyInt.__kyvelix_dcl = function() {
             // dom wheel/mouse WPT family fell back to document.body
             // targeting and untrusted dispatchEvent). Keep those two names;
             // on QuickJS they are never own props, so this is a no-op there.
-            // KYVELIX-W759A: the three W381A dict-link helpers are
-            // self-deleting accessors installed at the top of this file
-            // (see __kyW759DictLinkHelpers); this sweep used to CONSUME
-            // them (it reads every own `__ky*` prop), after which the
-            // Rust dict-link snippet saw `undefined` and re-created all
-            // three as enumerable globals. Keep them so the snippet's own
-            // `typeof` probe is what retires them.
-            const __kyKeep = { __kyvelix_hit_test: 1, __kyTrustedDispatch: 1,
-                __kyDocOriginFor: 1, __kyResolveReferrerUrl: 1, __kyCspReferrerPolicy: 1 };
+            // KYVELIX-W759A: the three W381A dict-link helpers used to be
+            // self-deleting accessors installed at the top of this file and
+            // had to be kept here so the Rust dict-link snippet's own
+            // `typeof` probe retired them. KYVELIX-W777A moved them into the
+            // internal registry (no `globalThis` property is ever created),
+            // so the sweep must no longer keep them: anything named like them
+            // that is still an own prop (a stale pre-W777A prelude blob) is
+            // parked in the registry and deleted, exactly like every other
+            // `__ky*` leftover.
+            const __kyKeep = { __kyvelix_hit_test: 1, __kyTrustedDispatch: 1 };
             const ns = Object.getOwnPropertyNames(globalThis);
             for (let i = 0; i < ns.length; i++) {
                 const n = ns[i];
