@@ -5391,8 +5391,50 @@ __kyInt.__kyWptHtmlEscapeAttr = __kyWptHtmlEscapeAttr;
             get previousSibling() { return null; }
         };
     }
-    if (typeof globalThis.visualViewport === 'undefined') {
-        globalThis.visualViewport = { pageLeft: 0, pageTop: 0, width: 1280, height: 720, scale: 1 };
+    // KYVELIX-WKA23: `visualViewport` is a real `VisualViewport` EventTarget
+    // in Chrome 131, not a bare literal. React 19's react-dom ViewportMetrics
+    // and Next's top-window listener both subscribe with addEventListener
+    // during hydration; the literal had no add/remove/dispatchEvent, so the
+    // throw reached the framework error boundary, the document was replaced
+    // and extraction silently returned 0-70 chars (WKA11/WKA18 P0 #1).
+    if (typeof globalThis.VisualViewport === 'undefined') {
+        const __kyVvToken = {};
+        const __kyVV = class VisualViewport extends globalThis.EventTarget {
+            constructor(tok) {
+                super();
+                // WebIDL: VisualViewport is not constructible by page script.
+                if (tok !== __kyVvToken) throw new globalThis.TypeError('Illegal constructor');
+                this.width = 1280;
+                this.height = 720;
+                this.offsetLeft = 0;
+                this.offsetTop = 0;
+                this.pageLeft = 0;
+                this.pageTop = 0;
+                this.scale = 1;
+            }
+        };
+        Object.defineProperty(__kyVV, 'name', { value: 'VisualViewport', configurable: true });
+        Object.defineProperty(__kyVV.prototype, Symbol.toStringTag, { value: 'VisualViewport', configurable: true });
+        // The two event handler IDL attributes (dom spec / cssom-view).
+        for (const __kyVvH of ['onscroll', 'onresize']) {
+            Object.defineProperty(__kyVV.prototype, __kyVvH, {
+                configurable: true, enumerable: true,
+                get: function () { const h = this[__hsym] && this[__hsym][__kyVvH]; return h || null; },
+                set: function (v) { __setHandler(this, __kyVvH, typeof v === 'function' ? v : null); },
+            });
+        }
+        try {
+            Object.defineProperty(globalThis, 'VisualViewport', {
+                value: __kyVV, writable: true, configurable: true, enumerable: false,
+            });
+        } catch (_) { globalThis.VisualViewport = __kyVV; }
+        try { globalThis.visualViewport = new __kyVV(__kyVvToken); } catch (_) {
+            globalThis.visualViewport = { pageLeft: 0, pageTop: 0, offsetLeft: 0, offsetTop: 0, width: 1280, height: 720, scale: 1 };
+        }
+    } else if (typeof globalThis.visualViewport === 'undefined') {
+        try { globalThis.visualViewport = new globalThis.VisualViewport(); } catch (_) {
+            globalThis.visualViewport = { pageLeft: 0, pageTop: 0, offsetLeft: 0, offsetTop: 0, width: 1280, height: 720, scale: 1 };
+        }
     }
     const makeStorage = function(isSession) {
         const data = {};
@@ -5600,6 +5642,59 @@ __kyInt.__kyWptHtmlEscapeAttr = __kyWptHtmlEscapeAttr;
                 return [];
             }
         };
+    }
+    if (typeof globalThis.ResizeObserver === 'undefined') {
+        // KYVELIX-WKA23: Chrome 131 `ResizeObserver`. The presence stub the
+        // fingerprint pass installs had a constructor but NO prototype
+        // methods, so React 19's dev overlay / Next's router threw on
+        // `.observe` inside the hydration commit. This is a real observer:
+        // constructor callback validation plus per-observer target bookkeeping
+        // (`observe` is idempotent per target and keeps the options,
+        // `unobserve` removes one, `disconnect` clears all). Callbacks are not
+        // synthesised: this engine has no layout-driven size-change signal
+        // wired to the surface yet, and fabricating a ResizeObserverEntry would
+        // be a wrong-semantics bug — a silent observer is correct until a real
+        // box change exists. `takeRecords` (not in Chrome's surface) is
+        // deliberately absent.
+        const __kyRO = class ResizeObserver {
+            constructor(cb) {
+                if (typeof cb !== 'function') {
+                    throw new globalThis.TypeError("Failed to construct 'ResizeObserver': parameter 1 is not of type 'ResizeObserverCallback'.");
+                }
+                this._cb = cb;
+                this._targets = [];
+            }
+            observe(target, options) {
+                if (!target || typeof target !== 'object' || target.nodeType !== 1) {
+                    throw new globalThis.TypeError("Failed to execute 'observe' on 'ResizeObserver': parameter 1 is not of type 'Element'.");
+                }
+                const opts = (options !== null && typeof options === 'object') ? options : {};
+                const list = this._targets;
+                for (let i = 0; i < list.length; i++) {
+                    if (list[i].target === target) { list[i].options = opts; return; }
+                }
+                list.push({ target: target, options: opts });
+            }
+            unobserve(target) {
+                if (!target || typeof target !== 'object' || target.nodeType !== 1) {
+                    throw new globalThis.TypeError("Failed to execute 'unobserve' on 'ResizeObserver': parameter 1 is not of type 'Element'.");
+                }
+                const list = this._targets;
+                for (let i = 0; i < list.length; i++) {
+                    if (list[i].target === target) { list.splice(i, 1); return; }
+                }
+            }
+            disconnect() {
+                this._targets.length = 0;
+            }
+        };
+        Object.defineProperty(__kyRO, 'name', { value: 'ResizeObserver', configurable: true });
+        Object.defineProperty(__kyRO.prototype, Symbol.toStringTag, { value: 'ResizeObserver', configurable: true });
+        try {
+            Object.defineProperty(globalThis, 'ResizeObserver', {
+                value: __kyRO, writable: true, configurable: true, enumerable: false,
+            });
+        } catch (_) { globalThis.ResizeObserver = __kyRO; }
     }
     if (typeof globalThis.MutationObserver === 'undefined') {
         // dom spec MutationObserver: registered observers (a global list —
@@ -58845,7 +58940,11 @@ __kyInt.__kyvelix_dcl = function() {
         mkStub("SVGViewElement", "SVGElement", false);
         mkStub("Scheduler", null, false);
         mkStub("Scheduling", null, false);
-        mkStub("Screen", null, false);
+        // KYVELIX-WKA23: `Screen` is an EventTarget in Chrome 131 (the
+        // `screen` singleton has add/remove/dispatchEvent). The old bare stub
+        // left `window.screen.addEventListener` undefined; analytics and
+        // orientation libraries probe it during startup.
+        mkStub("Screen", "EventTarget", false);
         mkStub("ScreenDetailed", null, false);
         mkStub("ScreenDetails", null, false);
         mkStub("ScreenOrientation", null, false);
