@@ -300,7 +300,9 @@ unsafe fn setup_quic_ssl_extras(
             SSL_set_enable_ech_grease(ssl, 1);
         }
         if persona.alps {
-            SSL_set_alps_use_new_codepoint(ssl, 1);
+            // Chrome 131 sends ALPS on 17513; BoringSSL's "new" codepoint is
+            // 17613, so the flag comes from the shared constant (W769A).
+            SSL_set_alps_use_new_codepoint(ssl, boringssl::alps_use_new_codepoint_flag());
             for proto in ["h3"] {
                 let p = c_string(proto)?;
                 if SSL_add_application_settings(
