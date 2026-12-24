@@ -4517,6 +4517,21 @@ fn generate_prelude(persona: &Persona) -> String {
         }}
         if (__kyNoiseC2) __kyEagerNoiseHook(__kyNoiseC2.prototype, __kyNoiseC2);
         if (__kyNoiseOC) __kyEagerNoiseHook(__kyNoiseOC.prototype, __kyNoiseOC);
+        // KYVELIX-W764A (W772A bisect, defence in depth): the heavy 2D unit
+        // stays lazy at TOP LEVEL, but a FRAME realm's first fp touch runs
+        // `__kyAfterInstall` → `__kyEnsure('surface', __kyShapeFixSurface)`
+        // at that frame's post-load DCL, and the surface scan activates
+        // `case 'canvas'` — so a lazy rasteriser would compile INSIDE the
+        // frame's DCL. Measured cost of that (W772A bisect): 684–738 ms per
+        // realm on the cached-bytecode path (fp prelude `e08ba2cb`…`a2f497c5`)
+        // versus 221–242 ms for the RAW cache-OFF path, which pays the same
+        // compile at world setup, pre-DOM. So a frame realm takes the eager
+        // install here (identical work, moved off the DCL) and a top-level
+        // world keeps the cheap noise hook (~+0.10 ms/world). Extraction mode
+        // stays lazy: it never paints, so it must never compile a rasteriser.
+        if (__kyInt.__kyIsFrameRealm === true && __kyInt.__kyExtractMode !== true) {{
+            try {{ __kyEnsure('canvas', __kyInstallCanvas2D); }} catch (_) {{}}
+        }}
     }})();
 
     // ========================================================================
@@ -6500,6 +6515,44 @@ mod tests {
         // the body with no arguments, so a parameter would never arrive).
         assert!(prelude.contains("let __kyCanvasGLOnly = false;"));
         assert!(prelude.contains("const glOnly = __kyCanvasGLOnly;"));
+    }
+
+    /// W764A (W772A bisect): a FRAME realm must pay the rasteriser compile at
+    /// world setup, never inside its post-load DCL. W757A left the heavy 2D
+    /// unit lazy, so a frame's first fp touch (`__kyAfterInstall` →
+    /// `__kyEnsure('surface', …)`) activated `case 'canvas'` at the frame DCL:
+    /// 684–738 ms/realm cache-ON vs 221–242 ms cache-OFF (W772A bisect on
+    /// `e08ba2cb`…`a2f497c5`). The eager install is therefore gated to frame
+    /// realms in full_compat; the top-level world keeps the cheap noise hook.
+    #[test]
+    fn test_w764a_frame_realm_installs_canvas_eagerly() {
+        for profile in PersonaProfile::all() {
+            let prelude = fingerprint_prelude(&Persona::from_profile(*profile, 0x764A_0005));
+            // The gate is the W762A realm marker, and extraction stays lazy.
+            assert!(
+                prelude.contains("if (__kyInt.__kyIsFrameRealm === true && __kyInt.__kyExtractMode !== true) {"),
+                "{}: frame-realm gate missing",
+                profile.name()
+            );
+            let gate = prelude.find("__kyIsFrameRealm === true").expect("gate");
+            let eager = prelude.find("try { __kyEnsure('canvas', __kyInstallCanvas2D); } catch (_) {}")
+                .expect("gated eager canvas install");
+            assert!(gate < eager, "{}: the eager install must sit inside the gate", profile.name());
+            // Exactly two activations of the 2D unit: the host-facing switch and
+            // the gated setup call — never an UNCONDITIONAL world-setup install.
+            assert_eq!(
+                prelude.matches("__kyEnsure('canvas', __kyInstallCanvas2D)").count(),
+                2,
+                "{}: unexpected canvas activation sites",
+                profile.name()
+            );
+            // The top-level cheap path is unchanged: noise hook only, and the
+            // gated call comes AFTER both hooks (so the repair still captures
+            // fp's wrapper as a DATA property).
+            let h1 = prelude.find("__kyEagerNoiseHook(__kyNoiseC2.prototype, __kyNoiseC2)").expect("hook2d");
+            let h2 = prelude.find("__kyEagerNoiseHook(__kyNoiseOC.prototype, __kyNoiseOC)").expect("hookoc");
+            assert!(h1 < eager && h2 < eager, "{}: hooks must precede the eager install", profile.name());
+        }
     }
 
     /// `measureText` must not be `len × fontSize × constant`.
