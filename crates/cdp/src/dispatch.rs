@@ -8048,7 +8048,15 @@ impl Dispatcher {
                     .get(target_id)
                     .and_then(|s| s.cookie_jar.header_for(&parsed))
             };
-            let mut req = build_nav_request(&parsed, referrer, &user_agent);
+            // KYVELIX-W776A: the client-hint trio + `Accept-Language` come
+            // from the SAME persona that molds the TLS ClientHello and the JS
+            // surface (hard constraint 3), so `sec-ch-ua` can never drift from
+            // `navigator.userAgentData`.
+            let nav_persona = {
+                let profile = *self.active_profile.read().await;
+                persona_for(profile)
+            };
+            let mut req = build_nav_request(&parsed, referrer, &user_agent, &nav_persona);
             if let Some(c) = cookie_header {
                 req.headers.append("Cookie", c);
             }
@@ -22214,11 +22222,84 @@ fn ky_prefetch_wait_budget() -> std::time::Duration {
     })
 }
 
+/// KYVELIX-WKA1: decode the HTML character references that appear in URL
+/// attribute values, so the Rust pre-parse prefetch resolves the SAME URL the
+/// JS parser does.
+///
+/// `ky_scan_tags` returns raw attribute text; the prelude's attribute parser
+/// decodes `&amp;`→`&` (and the other named/numeric refs) before resolving.
+/// Without this decode, a Drupal/WordPress `<script src="...?a=1&amp;b=2">`
+/// prefetched the literal `&amp;` URL while the parser fetched the `&` URL —
+/// the dedup key missed, the wasted prefetch fetched a wrong URL, and the
+/// parser cold-fetched the right one. Measured on usa.gov: the aggregate
+/// script `js_…js?scope=footer&amp;delta=1…` was a `reuse=false wait_ms=2103`
+/// cold fetch after a wasted prefetch (the other 5 scripts reused at
+/// `wait_ms=0`). Covers the common named refs + numeric refs; anything else
+/// is left as-is (a miss only costs a cold fetch, never correctness).
+fn ky_decode_attr_entities(s: &str) -> String {
+    if !s.as_bytes().contains(&b'&') {
+        return s.to_string();
+    }
+    let b = s.as_bytes();
+    let n = b.len();
+    let mut out = String::with_capacity(n);
+    let mut i = 0usize;
+    while i < n {
+        if b[i] == b'&' {
+            let rest = &b[i..];
+            let named: [(&[u8], char); 5] = [
+                (b"&amp;", '&'),
+                (b"&lt;", '<'),
+                (b"&gt;", '>'),
+                (b"&quot;", '"'),
+                (b"&apos;", '\''),
+            ];
+            let mut done = false;
+            for &(pat, ch) in named.iter() {
+                if rest.len() >= pat.len() && rest[..pat.len()].eq_ignore_ascii_case(pat) {
+                    out.push(ch);
+                    i += pat.len();
+                    done = true;
+                    break;
+                }
+            }
+            if done {
+                continue;
+            }
+            if rest.len() >= 4 && rest[1] == b'#' {
+                let hex = rest[2] == b'x' || rest[2] == b'X';
+                let mut k = if hex { i + 3 } else { i + 2 };
+                let ds = k;
+                while k < n && (if hex { b[k].is_ascii_hexdigit() } else { b[k].is_ascii_digit() }) {
+                    k += 1;
+                }
+                if k > ds && k < n && b[k] == b';' {
+                    let cp = std::str::from_utf8(&b[ds..k])
+                        .ok()
+                        .and_then(|t| u32::from_str_radix(t, if hex { 16 } else { 10 }).ok());
+                    if let Some(c) = cp.and_then(char::from_u32) {
+                        out.push(c);
+                        i = k + 1;
+                        continue;
+                    }
+                }
+            }
+            out.push('&');
+            i += 1;
+        } else {
+            let ch = s[i..].chars().next().unwrap();
+            out.push(ch);
+            i += ch.len_utf8();
+        }
+    }
+    out
+}
+
 /// KYVELIX-W486A: minimal HTML start-tag/attribute scanner for the pre-parse
 /// prefetch (mirrors the prelude's __kySpecScriptUrls / __kySpecResourceUrls
 /// regex sweep). Returns (tag_lower, attrs) for each start tag whose name is
-/// in `wanted`. Attribute names are lowercased; values are raw (entities are
-/// not decoded — the prelude's regex sweep does not decode them either).
+/// in `wanted`. Attribute names are lowercased; values are entity-decoded
+/// (KYVELIX-WKA1) so they resolve to the same URL the JS parser fetches.
 fn ky_scan_tags(html: &str, wanted: &[&str]) -> Vec<(String, Vec<(String, String)>)> {
     let bytes = html.as_bytes();
     let n = bytes.len();
@@ -22289,7 +22370,7 @@ fn ky_scan_tags(html: &str, wanted: &[&str]) -> Vec<(String, Vec<(String, String
                     while j < n && bytes[j] != q {
                         j += 1;
                     }
-                    av = html[vs..j].to_string();
+                    av = ky_decode_attr_entities(&html[vs..j]);
                     if j < n {
                         j += 1;
                     }
@@ -22298,7 +22379,7 @@ fn ky_scan_tags(html: &str, wanted: &[&str]) -> Vec<(String, Vec<(String, String
                     while j < n && !bytes[j].is_ascii_whitespace() && bytes[j] != b'>' {
                         j += 1;
                     }
-                    av = html[vs..j].to_string();
+                    av = ky_decode_attr_entities(&html[vs..j]);
                 }
             }
             attrs.push((an, av));
@@ -26971,21 +27052,105 @@ async fn fetch_subresource(url: &str, user_agent: &str, identity: &str) -> Optio
     join.ok()
 }
 
+/// Chrome 131's `Accept-Language` serialisation for a persona's language list.
+///
+/// Captured: a stock Chrome with `navigator.languages === ["en-US"]` sends
+/// `Accept-Language: en-US,en;q=0.9` — the base language is ALWAYS offered a
+/// second time at `q=0.9` (Chrome's `HttpUtil::GenerateAcceptLanguageHeader`).
+/// A naive join of the persona list would emit a bare `en-US` and be a visible
+/// divergence, so the rule lives here:
+///
+/// * the primary language first (no `q`),
+/// * its base subtag (`en` for `en-US`) at `q=0.9` unless it IS the primary,
+/// * every remaining language at `q=0.9`, duplicates skipped.
+fn chrome_accept_language(languages: &[String]) -> String {
+    fn push(tok: String, out: &mut Vec<String>) {
+        let name = tok
+            .split(';')
+            .next()
+            .unwrap_or("")
+            .trim()
+            .to_ascii_lowercase();
+        if name.is_empty()
+            || out
+                .iter()
+                .any(|e| e.split(';').next().unwrap_or("").eq_ignore_ascii_case(&name))
+        {
+            return;
+        }
+        out.push(tok);
+    }
+    if languages.is_empty() {
+        return "en-US,en;q=0.9".to_string();
+    }
+    let mut out: Vec<String> = Vec::new();
+    let primary = languages[0].clone();
+    push(primary.clone(), &mut out);
+    if let Some((base, _)) = primary.split_once('-') {
+        push(format!("{base};q=0.9"), &mut out);
+    }
+    for l in &languages[1..] {
+        push(format!("{l};q=0.9"), &mut out);
+    }
+    out.join(",")
+}
+
 /// Build a Chrome-131-shaped navigation GET request.
-fn build_nav_request(url: &url::Url, referrer: Option<&str>, user_agent: &str) -> NetRequest {
+///
+/// KYVELIX-W776A: the emitted head is now the exact ordered list Chrome 131
+/// writes for a top-level document navigation, pinned by
+/// `crates/cdp/tests/w776a_nav_head.rs` against the two captured goldens
+/// (`crates/net/tests/fixtures/request-will-be-sent/wire-order.json`
+/// `document-navigation` and `tests/chrome-reference/chrome/h2.json` frame 0):
+///
+/// ```text
+/// sec-ch-ua, sec-ch-ua-mobile, sec-ch-ua-platform, Accept-Language,
+/// Upgrade-Insecure-Requests, User-Agent, Accept,
+/// sec-fetch-site, sec-fetch-mode, sec-fetch-user, sec-fetch-dest,
+/// [Referer], Accept-Encoding (net), priority (net)
+/// ```
+///
+/// Three measured W773A diffs are fixed here, all of them caller-side (net was
+/// already Chrome-faithful: it appends `Accept-Encoding` after the caller's
+/// headers and the h2 transport appends `priority: u=0, i` last, and its
+/// `fetch_metadata::splice` defers to a caller-set `Sec-Fetch-*` pair):
+///
+/// 1. the `sec-ch-ua*` client-hint trio is present — values come from the
+///    active `fp` persona (`net_dispatch::PersonaHeaders`), never hardcoded
+///    (readme.md hard constraint 3: profile-consistent everywhere);
+/// 2. **no `Cache-Control`** — Chrome sends none on a normal navigation (it
+///    only appears on a form POST; see the `form-post` row of the golden);
+/// 3. the `Sec-Fetch-*` group is ordered site, mode, user, dest.
+///
+/// `persona` supplies the client hints + language list (so `sec-ch-ua` can
+/// never drift from `navigator.userAgentData`); `user_agent` is passed
+/// separately because `Emulation.setUserAgentOverride` may override the UA
+/// without touching the rest of the persona surface.
+pub fn build_nav_request(
+    url: &url::Url,
+    referrer: Option<&str>,
+    user_agent: &str,
+    persona: &Persona,
+) -> NetRequest {
+    let hints = net_dispatch::PersonaHeaders::from_persona(persona);
+    let accept_language = chrome_accept_language(&persona.languages);
     let mut req = NetRequest::get(url.clone());
+    req.headers.append("sec-ch-ua", hints.sec_ch_ua.as_str());
+    req.headers
+        .append("sec-ch-ua-mobile", hints.sec_ch_ua_mobile.as_str());
+    req.headers
+        .append("sec-ch-ua-platform", hints.sec_ch_ua_platform.as_str());
+    req.headers.append("Accept-Language", accept_language);
+    req.headers.append("Upgrade-Insecure-Requests", "1");
     req.headers.append("User-Agent", user_agent);
     req.headers.append(
         "Accept",
         "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7",
     );
-    req.headers.append("Accept-Language", "en-US,en;q=0.9");
-    req.headers.append("Cache-Control", "max-age=0");
-    req.headers.append("Upgrade-Insecure-Requests", "1");
-    req.headers.append("Sec-Fetch-Dest", "document");
-    req.headers.append("Sec-Fetch-Mode", "navigate");
     req.headers.append("Sec-Fetch-Site", "none");
+    req.headers.append("Sec-Fetch-Mode", "navigate");
     req.headers.append("Sec-Fetch-User", "?1");
+    req.headers.append("Sec-Fetch-Dest", "document");
     if let Some(r) = referrer {
         if !r.is_empty() {
             req.headers.append("Referer", r);
@@ -31491,5 +31656,47 @@ mod w728a_measured_pages {
         wiki.push_str("</body></html>");
         let h = js_hints_from_html(&wiki);
         assert!(!t.is_heavy(&h), "wikipedia must stay QuickJS: {h:?}");
+    }
+}
+
+#[cfg(test)]
+mod wka1_attr_entities {
+    use super::*;
+
+    /// KYVELIX-WKA1: the pre-parse prefetch must resolve the SAME URL the JS
+    /// parser does, so a `<script src>` / `<link href>` carrying `&amp;` (the
+    /// Drupal/WordPress query-string shape) dedupes instead of cold-fetching.
+    /// usa.gov's aggregate script was a 2103 ms cold fetch purely because the
+    /// scan left `&amp;` literal.
+    #[test]
+    fn wka1_decodes_url_attribute_entities() {
+        assert_eq!(
+            ky_decode_attr_entities("/js/a.js?scope=footer&amp;delta=1&amp;language=en"),
+            "/js/a.js?scope=footer&delta=1&language=en"
+        );
+        // no entity ⇒ byte-identical (the 5 already-reusing scripts take this path)
+        assert_eq!(ky_decode_attr_entities("/core/jquery.min.js?v=4.0.0"), "/core/jquery.min.js?v=4.0.0");
+        // numeric refs + the other common named refs
+        assert_eq!(ky_decode_attr_entities("a&#38;b&#x26;c"), "a&b&c");
+        assert_eq!(ky_decode_attr_entities("&lt;&gt;&quot;&apos;"), "<>\"'");
+        // a bare '&' that is not an entity is preserved
+        assert_eq!(ky_decode_attr_entities("a&b=1"), "a&b=1");
+        // non-ASCII passes through untouched
+        assert_eq!(ky_decode_attr_entities("/café/x.js?a=1&amp;b=2"), "/café/x.js?a=1&b=2");
+    }
+
+    /// End-to-end: `ky_scan_tags` returns the DECODED src, so the prefetch key
+    /// matches the parser's resolved URL.
+    #[test]
+    fn wka1_scan_tags_decodes_script_src() {
+        let html = r#"<html><head><script src="/js/a.js?scope=footer&amp;delta=1"></script></head></html>"#;
+        let tags = ky_scan_tags(html, &["script"]);
+        let src = tags
+            .iter()
+            .flat_map(|(_, attrs)| attrs.iter())
+            .find(|(k, _)| k == "src")
+            .map(|(_, v)| v.clone())
+            .expect("src attr");
+        assert_eq!(src, "/js/a.js?scope=footer&delta=1", "prefetch src must be entity-decoded");
     }
 }
