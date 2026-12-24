@@ -255,6 +255,28 @@ impl Context {
         self.eval_value(code, filename)
     }
 
+    /// KYVELIX-W716A: arm the watchdog budget for a page-driven engine call
+    /// (script eval or microtask drain) without extending a stricter deadline
+    /// an outer caller already armed.
+    ///
+    /// Returns `None` for borrowed facades (host-fn trampolines carry no
+    /// runtime handle) — those remain bounded by whatever runtime-global
+    /// deadline the surrounding engine call armed.
+    ///
+    /// The `bool` is `true` when an OUTER deadline was already armed (so an
+    /// `InternalError: interrupted` may belong to that caller, not to this
+    /// watchdog) — the eval funnel uses it to keep its one-shot diagnostic
+    /// honest.
+    pub(crate) fn arm_watchdog_budget(
+        &self,
+        budget: std::time::Duration,
+    ) -> Option<(crate::runtime::DeadlineGuard<'_>, bool)> {
+        self.inner.as_ref().map(|inner| {
+            let outer_armed = inner.deadline_armed();
+            (inner.arm_deadline_at_most(budget), outer_armed)
+        })
+    }
+
     /// Evaluate and keep the raw value (for jobs, host calls, DOM bindings).
     ///
     /// KYVELIX-W140A: the funnel for every eval path (`eval`,
@@ -273,6 +295,14 @@ impl Context {
         // KYVELIX-W82A: guard must track THIS thread's stack (engine evals run
         // on tokio workers, not the runtime-creating thread).
         self.refresh_stack_top();
+        // KYVELIX-W716A: script watchdog (see `jobs::DEFAULT_SCRIPT_BUDGET_MS`).
+        // Armed at the funnel so every eval path — page scripts, nested
+        // `__kyvelix_eval_script` re-entries, host-fn evals — is bounded, and
+        // armed "at most" so an explicit `eval_with_timeout` / test262 deadline
+        // is never loosened. Nested evals inherit the outer (earlier) deadline.
+        let watchdog = crate::jobs::script_budget().and_then(|b| self.arm_watchdog_budget(b));
+        let outer_deadline_armed = watchdog.as_ref().map_or(true, |(_, outer)| *outer);
+        let _budget = watchdog.map(|(guard, _)| guard);
         crate::profile::add(&crate::profile::EVAL_ENTRY_NS, t_entry);
         let mut fbuf = [0u8; 128];
         let (c_file_ptr, _c_file_guard) = c_filename(filename, &mut fbuf);
@@ -283,6 +313,15 @@ impl Context {
         crate::profile::add(&crate::profile::EVAL_NS, t_eval);
         if let Some(t) = t_eval {
             crate::profile::eval_record(filename, t.elapsed().as_nanos() as u64, code.len() as u64);
+        }
+        // KYVELIX-W716A: a watchdog cut is the expected fail-open path (the
+        // page script dies, the document keeps loading) — say so once.
+        if !outer_deadline_armed {
+            if let Err(e) = &v {
+                if e.name == "InternalError" && e.message == "interrupted" {
+                    crate::jobs::note_script_budget_hit(filename, code.len());
+                }
+            }
         }
         v.map(|raw| JsValue::from_raw(self.ctx, raw))
     }
