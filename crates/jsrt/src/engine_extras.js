@@ -129,11 +129,19 @@
   // `Object.defineProperty` at run time, so it sees this wrapper.
   //
   // The guard also refuses a global whose name is not a JavaScript
-  // identifier. Such a name can only come from an engine bug, no page can
-  // ever observe it on Chrome, and it is a one-line tell (W763A found 31 of
-  // them — `NodeIteratorNod~eList` etc. — from a prelude name table that
-  // lost its line separators; that table is cdp-owned, the refusal here is
-  // the engine-side invariant). Refused names are recorded in
+  // identifier — with one exception: a WebIDL **array index** (`'0'`, `'1'`,
+  // … up to 2^32-2). Those are the Window object's own indexed properties
+  // (its child browsing contexts: `window[0] === frames[0]`), installed by
+  // the dom prelude through this very `defineProperty`, and they are legal
+  // global names in Chrome (`0 in window` is true). Refusing them deleted
+  // `window[0]`/`window[1]` on every page with frames — WPT
+  // `dom/nodes/insertion-removing-steps/frame-post-connection-steps` failed
+  // on `assert_equals(win[0], frame.contentWindow)` (WKA2). Any other
+  // non-identifier name can only come from an engine bug, no page can ever
+  // observe it on Chrome, and it is a one-line tell (W763A found 31 of them —
+  // `NodeIteratorNod~eList` etc. — from a prelude name table that lost its
+  // line separators; that table is cdp-owned, the refusal here is the
+  // engine-side invariant). Refused names are recorded in
   // `INT.__kyBadGlobalNames` so tests/diagnostics can report them.
   //
   // Cost: one identity compare for the overwhelmingly common
@@ -165,6 +173,31 @@
     }
     return true;
   }
+  // KYVELIX-WKA2 — a WebIDL "array index": a canonical numeric string in
+  // [0, 2^32-2]. The Window object's **own indexed properties** are its child
+  // browsing contexts (`window[0] === frames[0]`, `0 in window` is true in
+  // Chrome), and the dom prelude installs them with
+  // `Object.defineProperty(globalThis, '0', …)` (`__kyDefineNamedProp`). They
+  // are therefore LEGAL global names even though they are not identifiers:
+  // refusing them deleted `window[0]`/`window[1]` for every page with frames
+  // (WPT dom/nodes/insertion-removing-steps/frame-post-connection-steps:
+  // `assert_equals(win[0], frame.contentWindow)` got `undefined`; the guard
+  // recorded `["0","1"]` in `__kyBadGlobalNames`). Only NON-index junk is
+  // refused.
+  function isArrayIndexName(k) {
+    var n = k.length;
+    if (n === 0 || n > 10) return false;
+    var c = k.charCodeAt(0);
+    if (c === 48) return n === 1; // "0" only: no leading zeros
+    if (c < 49 || c > 57) return false;
+    for (var i = 1; i < n; i++) {
+      c = k.charCodeAt(i);
+      if (c < 48 || c > 57) return false;
+    }
+    // 2^32-2 = 4294967294; a 10-digit candidate compares correctly as a
+    // string because neither side has leading zeros.
+    return n < 10 || k <= '4294967294';
+  }
   function refuseJunk(k) {
     if (badNames === null) { badNames = []; hide(INT, '__kyBadGlobalNames', badNames); }
     if (badNames.length < 64) badNames.push(k);
@@ -180,7 +213,7 @@
         if (typeof d.value === 'function' && typeof INT[k] !== 'function') INT[k] = d.value;
         return true;
       }
-      if (!isIdentName(k)) return refuseJunk(k);
+      if (!isIdentName(k)) return isArrayIndexName(k) ? false : refuseJunk(k);
       return false;
     }
     if (k.charCodeAt(0) === 95 && k.charCodeAt(1) === 95 && HIDDEN_HOOKS[k] === 1 && isGlobalTarget(o)) {
