@@ -4,6 +4,7 @@
 pub mod persona;
 pub mod linter;
 pub mod entropy;
+pub mod fontmetrics;
 pub mod prelude;
 pub mod registry;
 pub mod scrape;
