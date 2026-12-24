@@ -21,12 +21,14 @@
 //!   frees nothing. 1 MiB keeps the worst-case uncollected garbage bounded
 //!   to ~1 MiB per runtime while removing those mid-parse pauses.
 //! - **The memory limit is unchanged** — `RuntimeOptions::memory_limit`
-//!   (32 MiB for `Runtime::new()`; the engine path maps `None` to
-//!   *unlimited*, see `runtime::engine_default_memory_limit`).
+//!   (512 MiB for `Runtime::new()`; the engine path now applies its own
+//!   1 GiB budget by default, see `runtime::engine_default_memory_limit`
+//!   and the WKA13 note below).
 //!
 //! | variable               | effect                                          | default |
 //! | ---------------------- | ----------------------------------------------- | ------- |
 //! | `KYVELIX_GC_MEM_LIMIT` | `JS_SetMemoryLimit` (bytes; `0` = unlimited)     | unset → `RuntimeOptions::memory_limit` |
+//! | `KYVELIX_JS_MEMORY_LIMIT_MB` | engine-path budget in MiB (`0` = unlimited) | unset → 1024 (WKA13) |
 //! | `KYVELIX_GC_THRESHOLD` | `JS_SetGCThreshold` (bytes of growth per GC)     | unset → [`DEFAULT_GC_THRESHOLD`] (1 MiB) |
 //! | `KYVELIX_GC_ON_DROP`   | one `JS_RunGC` when a `Context` is dropped       | on (`0` disables) |
 //!
