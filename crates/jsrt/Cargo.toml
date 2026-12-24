@@ -47,9 +47,13 @@ workspace = true
 optional = true
 
 # KYVELIX-W246A: `backend-node` uses libc for process.kill(2) and
-# utimensat(2) (fs.utimesSync). Already in the dependency tree; unix-only.
+# utimensat(2) (fs.utimesSync).
+# KYVELIX-W737A: libc is now a HARD unix dependency — the per-world QuickJS
+# allocator (`src/world_alloc.rs`) needs `mmap`/`munmap` so a closed world can
+# hand its pages back to the OS instead of leaving them in a glibc arena.
+# Already in the dependency tree (net/rustls), so no new crate.
 [target.'cfg(unix)'.dependencies]
-libc = { version = "0.2", optional = true }
+libc = "0.2"
 
 # KYVELIX-W279A-FU/W439A: `build.rs`'s `backend-jsc` probe shells out to
 # the `pkg-config` binary directly (`std::process::Command`) to discover and
@@ -133,7 +137,9 @@ default = []
 # selector's availability gate falls back to QuickJS, and tests assert the
 # gate behavior. Flip to `["dep:v8"]` when the real backend lands.
 backend-v8 = []
-backend-node = ["dep:libc"]
+# KYVELIX-W737A: `libc` is no longer optional (the world allocator needs
+# mmap/munmap on unix), so `backend-node` only gates its own code.
+backend-node = []
 # KYVELIX-W87B: real WebAssembly execution (wasmtime) inside QuickJS contexts.
 wasm-wasmtime = ["dep:wasmtime", "dep:anyhow"]
 # Bun-compatible surface on top of QuickJS. Bun inherits the Node compat
