@@ -937,9 +937,77 @@ extern "C" {
         val: ffi::JSValue,
         flags: i32,
     ) -> i32;
+    /// KYVELIX-WKA25: QuickJS's own JSON parser (declared here like the two
+    /// bindings above — the vendored `quickjs-ng` Rust crate does not bind
+    /// it). Used for wide compound host-fn replies.
+    fn JS_ParseJSON(
+        ctx: *mut ffi::JSContext,
+        buf: *const std::os::raw::c_char,
+        buf_len: usize,
+        filename: *const std::os::raw::c_char,
+    ) -> ffi::JSValue;
+}
+
+/// KYVELIX-WKA25: build a wide compound reply with ONE native JSON parse
+/// instead of N atom-interning property definitions.
+///
+/// A DOM host fn's reply is a JSON tree (`[slot, gen, …]` handle lists, an
+/// attribute map, a computed-style object). Building it element by element
+/// costs one atom intern + one shape transition per property; QuickJS's own
+/// parser does the same work with a tight loop and no per-key atom lookups.
+/// Measured on the QuickJS backend: host-reply marshalling was 1.45 s of
+/// 4.0 s of host-call wall time on react.dev (93 k calls).
+///
+/// `None` means "not worth it / not usable": the caller keeps the direct
+/// builder (which is faster for small values and for flat scalar arrays,
+/// where `JS_NewArray` + N index defines is already one pass).
+fn json_via_native_parse(ctx: *mut ffi::JSContext, v: &Json) -> Option<ffi::JSValue> {
+    // Below this property/element count the direct builder wins (it avoids
+    // the serialise + parse pair entirely).
+    const WIDE: usize = 8;
+    // KYVELIX-WKA25: one env kill switch for the whole native-parse fast
+    // path (`0` = always use the direct builder). Also the A/B control for
+    // measuring the change on a single artifact.
+    if !crate::host_json_native() {
+        return None;
+    }
+    let wide = match v {
+        Json::Object(m) => m.len() >= WIDE,
+        // A flat scalar array (`[s, g, s, g, …]`) is the hot DOM shape; the
+        // direct path is one C call per element with no text, so only much
+        // wider arrays take the parser.
+        Json::Array(a) => a.len() >= WIDE * 4,
+        _ => false,
+    };
+    if !wide {
+        return None;
+    }
+    let text = serde_json::to_string(v).ok()?;
+    // NUL-terminated file name for the parser's error messages (static).
+    const FILENAME: &[u8] = b"kyvelix-host-reply\0";
+    let parsed = unsafe {
+        JS_ParseJSON(
+            ctx,
+            text.as_ptr().cast(),
+            text.len(),
+            FILENAME.as_ptr().cast(),
+        )
+    };
+    if ffi::js_value_get_tag(parsed) == ffi::JS_TAG_EXCEPTION as i32 {
+        // Free the pending exception and fall back to the direct builder.
+        unsafe {
+            let e = ffi::JS_GetException(ctx);
+            ffi::JS_FreeValue(ctx, e);
+        }
+        return None;
+    }
+    Some(parsed)
 }
 
 pub(crate) fn json_to_js(ctx: *mut ffi::JSContext, v: &Json) -> ffi::JSValue {
+    if let Some(parsed) = json_via_native_parse(ctx, v) {
+        return parsed;
+    }
     match v {
         Json::Null => ffi::JS_NULL,
         Json::Bool(b) => ffi::js_mkval(ffi::JS_TAG_BOOL, i32::from(*b)),
