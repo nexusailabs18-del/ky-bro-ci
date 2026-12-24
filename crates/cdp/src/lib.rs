@@ -24,6 +24,7 @@ pub mod protocol;
 pub mod runtime_dispatch;
 pub mod scrape_wire;
 pub mod ssr_json;
+pub mod vis_extract;
 pub mod vis_index;
 pub mod server;
 pub mod webdriver;
