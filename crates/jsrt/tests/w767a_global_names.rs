@@ -220,8 +220,9 @@ fn w767a_window_namespace_has_no_junk_identifiers() {
     let junk = probe(
         &mut ctx,
         "(function(){var re=/^[A-Za-z_$][A-Za-z0-9_$]*$/;\
+          var idx=/^(0|[1-9][0-9]*)$/;\
           var names=Object.getOwnPropertyNames(globalThis).concat(Object.keys(globalThis));\
-          var bad=[];for(var i=0;i<names.length;i++){if(typeof names[i]==='string'&&!re.test(names[i])&&bad.indexOf(names[i])<0)bad.push(names[i]);}\
+          var bad=[];for(var i=0;i<names.length;i++){if(typeof names[i]==='string'&&!re.test(names[i])&&!idx.test(names[i])&&bad.indexOf(names[i])<0)bad.push(names[i]);}\
           return bad.join(',');})()",
     );
     assert_eq!(
@@ -262,6 +263,78 @@ fn w767a_window_namespace_has_no_junk_identifiers() {
         ),
         "\"7/5/9\"",
         "the guard must not block legal definitions outside the global namespace"
+    );
+}
+
+/// KYVELIX-WKA2 — a WebIDL **array index** is a legal global name.
+///
+/// The Window object's own indexed properties are its child browsing
+/// contexts (`window[0] === frames[0]`, `0 in window` is true in Chrome) and
+/// the dom prelude installs them with
+/// `Object.defineProperty(globalThis, '0', …)` (`__kyDefineNamedProp`). The
+/// W767A guard refused every non-identifier global name, so the definition
+/// was swallowed: `window[0]`/`window[1]` were `undefined` on every page
+/// with frames and `__kyBadGlobalNames` recorded `["0","1"]` (measured on the
+/// `08539618` artifact, extras ON vs OFF). WPT
+/// `dom/nodes/insertion-removing-steps/frame-post-connection-steps` failed on
+/// `assert_equals(win[0], frame.contentWindow)` because of it. Only
+/// NON-index junk may be refused.
+#[test]
+fn wka2_window_array_index_globals_are_not_refused() {
+    let mut ctx = world();
+    assert_extras_live(&mut ctx);
+
+    // The definition lands (getter, enumerable, configurable) and reads back.
+    assert_eq!(
+        probe(
+            &mut ctx,
+            "(function(){Object.defineProperty(globalThis,'0',{configurable:true,enumerable:true,\
+             get:function(){return 7;}});\
+             var d=Object.getOwnPropertyDescriptor(globalThis,'0');\
+             return ('0' in globalThis)+'/'+globalThis[0]+'/'+(typeof d.get==='function')+'/'+d.enumerable;})()"
+        ),
+        "\"true/7/true/true\"",
+        "an array-index global must be installed like any other own property"
+    );
+    // ...and `delete` still works, so the dom prelude can retire it when the
+    // frame goes away (`assert_false(0 in win)` in the WPT test).
+    assert_eq!(
+        probe(
+            &mut ctx,
+            "(function(){var ok=delete globalThis[0];return ok+'/'+('0' in globalThis);})()"
+        ),
+        "\"true/false\"",
+        "an array-index global must be deletable (frame removal retires it)"
+    );
+    // 2^32-2 is an array index; 2^32-1 is out of range and stays refused.
+    assert_eq!(
+        probe(
+            &mut ctx,
+            "(function(){Object.defineProperty(globalThis,'4294967294',{value:1,configurable:true});\
+             Object.defineProperty(globalThis,'4294967295',{value:2,configurable:true});\
+             return ('4294967294' in globalThis)+'/'+('4294967295' in globalThis);})()"
+        ),
+        "\"true/false\"",
+        "the array-index range must end at 2^32-2"
+    );
+    // Non-canonical numeric names and the `~`-bearing table tokens are junk.
+    assert_eq!(
+        probe(
+            &mut ctx,
+            "(function(){['01','1.5','-1','Evil~Name'].forEach(function(n){\
+             Object.defineProperty(globalThis,n,{value:1,configurable:true});});\
+             return ['01','1.5','-1','Evil~Name'].filter(function(n){return n in globalThis;}).join(',');})()"
+        ),
+        "\"\"",
+        "non-canonical numeric and `~`-bearing global names must stay refused"
+    );
+    assert_eq!(
+        probe(
+            &mut ctx,
+            "String((globalThis[Symbol.for('kyvelix.internal')].__kyBadGlobalNames||[]).indexOf('01') >= 0)"
+        ),
+        "\"true\"",
+        "refused non-index names must still be recorded for diagnostics"
     );
 }
 
@@ -403,8 +476,9 @@ mod jsc_arm {
             p(
                 &mut ctx,
                 "(function(){var re=/^[A-Za-z_$][A-Za-z0-9_$]*$/;\
+                  var idx=/^(0|[1-9][0-9]*)$/;\
                   var names=Object.getOwnPropertyNames(globalThis).concat(Object.keys(globalThis));\
-                  var bad=[];for(var i=0;i<names.length;i++){if(typeof names[i]==='string'&&!re.test(names[i])&&bad.indexOf(names[i])<0)bad.push(names[i]);}\
+                  var bad=[];for(var i=0;i<names.length;i++){if(typeof names[i]==='string'&&!re.test(names[i])&&!idx.test(names[i])&&bad.indexOf(names[i])<0)bad.push(names[i]);}\
                   return bad.join(',');})()"
             ),
             "\"\"",
