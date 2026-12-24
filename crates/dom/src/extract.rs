@@ -35,6 +35,24 @@
 //! `hidden` attribute are always honored (same W410A semantics as the JS
 //! shim's inline filter).
 //!
+//! ## KYVELIX-W760A rendered text (the extraction `text` contract)
+//!
+//! `text` is the **rendered** text of the extracted subtree, produced with the
+//! same html "rendered text collection" rules as `Document::innerText`
+//! (`crate::inner_text`): elements that generate no box (`script`, `style`,
+//! `template`, `noscript`, `head`, `title`, `meta`, `link`, …, and a closed
+//! `<dialog>`) contribute nothing; block-level boxes emit their required line
+//! break count before and after their children (2 for `<p>`, 1 otherwise,
+//! runs collapse to max), `<br>` is one LF, table cells end with a TAB / rows
+//! with an LF (except the last), collapsible whitespace collapses to one space
+//! and is removed at line edges, and `white-space: pre*` (`<pre>`, `listing`,
+//! `xmp`, `plaintext`, `textarea`) is preserved. `normalize_whitespace` then
+//! collapses the rendered result to single spaces (JS `norm()` parity);
+//! `only_visible: false` keeps the raw textContent-parity concatenation
+//! (no separators, no collapsing — non-rendered elements are still excluded).
+//! This is what makes a script-heavy page (YouTube/BBC) report its visible
+//! text instead of tens of KB of bundle source (W758A §5 / W760A).
+//!
 //! ## KYVELIX-W428A allocation cleanup
 //!
 //! The owned [`NativeExtraction`] API keeps its exact shape (String fields)
@@ -74,6 +92,10 @@ pub struct ExtractionOptions {
     pub include_links: bool,
     /// Skip inline-hidden elements/text (`display:none`, `hidden`,
     /// `visibility:hidden|collapse`) using the W410A fast path. No CSS.
+    ///
+    /// KYVELIX-W760A: `true` also renders `text` with the html "rendered text
+    /// collection" rules (shared with `Document::innerText`); `false` keeps the
+    /// raw textContent-parity concatenation.
     pub only_visible: bool,
 }
 
@@ -158,6 +180,15 @@ pub struct NativeExtractOptions {
     /// Inline-visibility filtering (`display:none`, `hidden`,
     /// `visibility:hidden|collapse`). Stylesheet (class) hiding is NOT
     /// resolved; see the module escalation rule.
+    ///
+    /// KYVELIX-W760A: this also selects the **text contract**. `true` (the
+    /// default, and what every scraper uses) returns the *rendered* text — the
+    /// html "rendered text collection" rules shared with `Document::innerText`
+    /// (no `script`/`style`/`template`/`noscript`/`head` content, block line
+    /// breaks, `<br>`, table tab/row separators, collapsed whitespace,
+    /// `<pre>` preserved). `false` keeps the raw textContent-parity
+    /// concatenation (no separators, no collapsing; non-rendered elements are
+    /// still excluded).
     pub only_visible: bool,
     /// Truncate `text` to at most this many UTF-8 bytes (char-boundary safe).
     pub max_text_len: Option<usize>,
@@ -172,7 +203,8 @@ pub struct NativeExtractOptions {
     /// for this extraction; absolute hrefs still parse directly).
     pub base_url: Option<String>,
     /// Collapse whitespace runs to single spaces and trim `text`
-    /// (JS `norm()` parity for scraper comparisons).
+    /// (JS `norm()` parity for scraper comparisons). Applied on top of the
+    /// rendered text, so the block line breaks collapse to single spaces too.
     pub normalize_whitespace: bool,
 }
 
@@ -811,6 +843,50 @@ impl TextAccum {
     }
 }
 
+/// KYVELIX-W760A: the extraction-text accumulator. The default (`only_visible`)
+/// path renders with the html innerText rules ([`crate::inner_text`]); the
+/// `only_visible: false` path keeps the raw textContent-parity concatenation.
+enum Acc {
+    Rendered(crate::inner_text::RenderedAccum),
+    Raw(TextAccum),
+}
+
+impl Acc {
+    #[inline]
+    fn text(&mut self, s: &str, pre: bool) {
+        match self {
+            Acc::Rendered(a) => a.push_text(s, pre),
+            Acc::Raw(a) => a.push(s),
+        }
+    }
+
+    #[inline]
+    fn sep(&mut self, sep: crate::inner_text::Sep) {
+        if let Acc::Rendered(a) = self {
+            a.push_sep(sep);
+        }
+    }
+
+    /// `(text, truncated)`.
+    fn finish(self) -> (String, bool) {
+        match self {
+            Acc::Rendered(a) => a.finish(),
+            Acc::Raw(a) => {
+                let truncated = a.truncated;
+                (a.out, truncated)
+            }
+        }
+    }
+}
+
+/// DFS step for [`Document::walk_extract`]: visit a node, or emit a trailing
+/// rendered separator once its subtree is done (the "after the children" half
+/// of the html block rule, shared with `inner_text.rs`).
+enum Step {
+    Node(NodeId, bool, bool, u16, bool),
+    Emit(crate::inner_text::Sep),
+}
+
 /// Collapse runs of JS-relevant whitespace to one space and trim.
 #[cfg(test)]
 fn normalize_ws(s: &str) -> String {
@@ -915,7 +991,12 @@ impl Document {
                         count += 1;
                     }
                 }
-                NodeData::Element(_) => {
+                NodeData::Element(elem) => {
+                    // KYVELIX-W758A: `script`/`style`/`template`/`noscript`/…
+                    // never render, so their text is not visible text.
+                    if crate::inner_text::is_non_rendered_tag(elem.tag_name.as_str()) {
+                        continue;
+                    }
                     let (dn, own_vis) = self.arena.inline_visibility_own_state(cur);
                     // display:none / hidden attr prunes the whole subtree.
                     if dn {
@@ -1086,7 +1167,28 @@ impl Document {
         text_out: String,
     ) -> WalkResult {
         let opts = plan.opts;
-        let mut acc = TextAccum::new(text_out, plan.normalize_whitespace, plan.max_text_len);
+        // KYVELIX-W760A: the extraction `text` is the *rendered* text — the
+        // SAME html "rendered text collection" rules as `Document::innerText`
+        // (`inner_text.rs`, shared `kind_and_pre` / `RenderedAccum`): no
+        // `script`/`style`/`template`/`noscript`/`head` content, block-level
+        // line breaks, `<br>`, table tab/row separators, collapsed whitespace
+        // and `<pre>` preserved. `only_visible: false` keeps the raw
+        // textContent-parity concatenation (no separators, no collapsing) that
+        // the W405A reference fixtures were captured with.
+        let rendered = opts.only_visible;
+        let mut acc = if rendered {
+            Acc::Rendered(crate::inner_text::RenderedAccum::new(
+                text_out,
+                plan.normalize_whitespace,
+                plan.max_text_len,
+            ))
+        } else {
+            Acc::Raw(TextAccum::new(
+                text_out,
+                plan.normalize_whitespace,
+                plan.max_text_len,
+            ))
+        };
         let mut res = WalkResult {
             elements_visited: 0,
             text_nodes: 0,
@@ -1096,7 +1198,9 @@ impl Document {
             text: String::new(),
         };
         if !self.arena.is_live(root) {
-            res.text = acc.out;
+            let (text, truncated) = acc.finish();
+            res.text = text;
+            res.truncated = truncated;
             return res;
         }
         if plan
@@ -1105,7 +1209,9 @@ impl Document {
             .unwrap_or(false)
         {
             res.excluded_nodes_skipped += 1;
-            res.text = acc.out;
+            let (text, truncated) = acc.finish();
+            res.text = text;
+            res.truncated = truncated;
             return res;
         }
         let (anc_dn, anc_vh) = if opts.only_visible {
@@ -1115,7 +1221,9 @@ impl Document {
         };
         if opts.only_visible && anc_dn {
             res.hidden_nodes_skipped += 1;
-            res.text = acc.out;
+            let (text, truncated) = acc.finish();
+            res.text = text;
+            res.truncated = truncated;
             return res;
         }
         let has_include = plan.include.map(|m| m.iter().any(|&b| b)).unwrap_or(false);
@@ -1123,15 +1231,24 @@ impl Document {
             .include
             .and_then(|m| m.get(root.0 as usize).copied())
             .unwrap_or(false);
-        // Stack entry: (node, inherited visibility:hidden, inside include, depth).
-        let mut stack: SmallVec<[(NodeId, bool, bool, u16); 128]> = SmallVec::new();
-        stack.push((
+        // Stack entry: (node, inherited visibility:hidden, inside include,
+        // depth, inherited `white-space: pre*`).
+        let mut stack: SmallVec<[Step; 128]> = SmallVec::new();
+        stack.push(Step::Node(
             root,
             if opts.only_visible { anc_vh } else { false },
             !has_include || inside0 || root_included,
             0,
+            false,
         ));
-        while let Some((cur, inh_hidden, inside, depth)) = stack.pop() {
+        while let Some(step) = stack.pop() {
+            let (cur, inh_hidden, inside, depth, pre_in) = match step {
+                Step::Emit(sep) => {
+                    acc.sep(sep);
+                    continue;
+                }
+                Step::Node(n, h, i, d, p) => (n, h, i, d, p),
+            };
             let Some(node) = self.node(cur) else { continue };
             match &node.data {
                 NodeData::Element(elem) => {
@@ -1143,12 +1260,28 @@ impl Document {
                         res.excluded_nodes_skipped += 1;
                         continue;
                     }
+                    // KYVELIX-W758A: an element that generates no box
+                    // (`script`/`style`/`template`/`noscript`/`head`/`title`/
+                    // `meta`/`link`/…) contributes NO visible text. This was
+                    // the "61 KB of script text" half of the extraction text
+                    // bug (YouTube/BBC reported their bundle source as page
+                    // text, example.com reported its `<style>` block).
+                    if crate::inner_text::is_non_rendered_tag(elem.tag_name.as_str()) {
+                        res.hidden_nodes_skipped += 1;
+                        continue;
+                    }
                     let (dn, own_vis) = if opts.only_visible {
                         self.arena.inline_visibility_own_state(cur)
                     } else {
                         (false, None)
                     };
                     if opts.only_visible && dn {
+                        res.hidden_nodes_skipped += 1;
+                        continue;
+                    }
+                    let tag = elem.tag_name.as_str();
+                    // KYVELIX-W760A: a closed `<dialog>` generates no box.
+                    if opts.only_visible && tag == "dialog" && elem.get_attr("open").is_none() {
                         res.hidden_nodes_skipped += 1;
                         continue;
                     }
@@ -1163,21 +1296,51 @@ impl Document {
                             .include
                             .and_then(|m| m.get(cur.0 as usize).copied())
                             .unwrap_or(false);
+                    // Rendered separators: a block box emits its required line
+                    // break count before AND after its children (the post half
+                    // is staged as `Step::Emit` and pops after the subtree),
+                    // `<br>` is one LF, a table cell a TAB (unless last in its
+                    // row) and a row an LF (unless last in its table).
+                    //
+                    // `visibility:hidden` does NOT suppress the box (only
+                    // `display:none`/`hidden`, already pruned above) — Chrome
+                    // keeps a hidden block's line breaks, and so does
+                    // `Document::innerText`; gating on the inherited hidden
+                    // state here made the two text paths disagree (W760A).
+                    let (kind, pre) = if rendered && opts.include_text {
+                        crate::inner_text::kind_and_pre(elem, pre_in)
+                    } else {
+                        (crate::inner_text::Kind::Inline, pre_in)
+                    };
+                    if rendered && opts.include_text && included_here {
+                        if tag == "br" {
+                            acc.sep(crate::inner_text::Sep::Br);
+                        } else if let crate::inner_text::Kind::Block(n) = kind {
+                            acc.sep(crate::inner_text::Sep::Rlc(n));
+                            stack.push(Step::Emit(crate::inner_text::Sep::Rlc(n)));
+                        } else if kind == crate::inner_text::Kind::Cell {
+                            if self.cell_has_next(cur) {
+                                stack.push(Step::Emit(crate::inner_text::Sep::Tab));
+                            }
+                        } else if kind == crate::inner_text::Kind::Row {
+                            if self.row_has_next(cur) {
+                                stack.push(Step::Emit(crate::inner_text::Sep::Lf));
+                            }
+                        }
+                    }
                     if eff_hidden {
                         res.hidden_nodes_skipped += 1;
                     } else if included_here {
                         res.elements_visited += 1;
                         if plan.collect_nodes {
-                            sink.push_node(cur, &elem.tag_name, depth);
+                            sink.push_node(cur, tag, depth);
                         }
                         if opts.include_attrs {
                             for attr in elem.attrs.iter() {
-                                sink.push_attr(cur, &elem.tag_name, &attr.name, &attr.value);
+                                sink.push_attr(cur, tag, &attr.name, &attr.value);
                             }
                         }
-                        if opts.include_links
-                            && (elem.tag_name == "a" || elem.tag_name == "area")
-                        {
+                        if opts.include_links && (tag == "a" || tag == "area") {
                             if let Some(href) = elem.get_attr("href") {
                                 sink.push_link(
                                     self,
@@ -1193,7 +1356,7 @@ impl Document {
                         let child_inside = included_here;
                         let next_depth = depth.saturating_add(1);
                         for &c in children.iter().rev() {
-                            stack.push((c, eff_hidden, child_inside, next_depth));
+                            stack.push(Step::Node(c, eff_hidden, child_inside, next_depth, pre));
                         }
                     }
                 }
@@ -1211,7 +1374,7 @@ impl Document {
                     } else if inside {
                         res.text_nodes += 1;
                         if opts.include_text {
-                            acc.push(text);
+                            acc.text(text, pre_in);
                         }
                     }
                 }
@@ -1219,15 +1382,16 @@ impl Document {
                     if let Some(children) = self.children(cur) {
                         let next_depth = depth.saturating_add(1);
                         for &c in children.iter().rev() {
-                            stack.push((c, inh_hidden, inside, next_depth));
+                            stack.push(Step::Node(c, inh_hidden, inside, next_depth, pre_in));
                         }
                     }
                 }
                 _ => {}
             }
         }
-        res.truncated = acc.truncated;
-        res.text = acc.out;
+        let (text, truncated) = acc.finish();
+        res.text = text;
+        res.truncated = res.truncated || truncated;
         res
     }
 
