@@ -53,6 +53,21 @@ pub mod w425;
 /// discriminator), derived fixtures (ecom-no-img / ecom64 / large-no-img),
 /// `[perf] parseFragment spans` attribution and per-request-type rollups.
 pub mod w434;
+/// KYVELIX-WKA15: artifact-runnable W434 extraction-resource-policy gate —
+/// `kyvelix-gate-runner w434` (alias `policy`). Embeds its own clean /
+/// external-resource fixture corpus, drives the shipped engine over CDP in
+/// extraction, extraction+visual-block and full-render (negative control)
+/// modes, and reuses the [`w434`] policy predicates so "0 violations" can be
+/// re-derived from a release artifact instead of a source build.
+pub mod policy_gate;
+/// KYVELIX-WKA18: artifact-runnable **hydration gate** + **API-surface gate**
+/// (`kyvelix-gate-runner hydration`, alias `wka18`). Embeds the WKA11
+/// React-19-shaped and Next-App-Router-shaped hydration fixtures plus a
+/// curated Chrome-131 API name table, drives the shipped engine over CDP on
+/// **both** DOM models (native arena / prelude JS DOM) and fails when a page's
+/// hydration breaks - the "silently 0-70 chars" class neither the fingerprint
+/// nor the frame gate can see.
+pub mod hydration_gate;
 /// KYVELIX-W453A: async content readiness contract (visible-text predicate +
 /// timer/task/DOM quiescence, bounded grace) and deterministic async fixtures.
 pub mod async_ready;
