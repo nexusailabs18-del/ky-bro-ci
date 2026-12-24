@@ -168,7 +168,11 @@ pub fn is_quiescent(state: &ReadinessState, quiet_ms: u64) -> bool {
 
 /// JS helper: walk rendered text nodes, skipping non-rendered containers and
 /// hidden elements, descending into open shadow roots and same-origin iframes.
-fn visible_walk_js(include_shadow: bool, include_iframes: bool) -> String {
+///
+/// `pub(crate)` since KYVELIX-W711A: the scrape block/interstitial probe
+/// (`crate::scrape::page_facts_expr`) reuses the exact same visible-text walk,
+/// so "visible text length" means one thing across the harness.
+pub(crate) fn visible_walk_js(include_shadow: bool, include_iframes: bool) -> String {
     format!(
         r#"
   const __kyWalk = (root, parts) => {{

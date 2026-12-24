@@ -687,8 +687,34 @@ thread_local! {
     /// concatenated sheets + sheet count). Geometry probes rebuild a fresh
     /// dom::Document per call with the same CSS, so the parse happens once per
     /// document/CSS rather than once per probe.
-    static INDEX_CACHE: RefCell<Option<(u64, Option<std::sync::Arc<VisibilityIndex>>)>> =
+    ///
+    /// KYVELIX-W745A: the entry also carries the epoch it was built under.
+    /// W739A/W740A measured that this one-entry cache kept the **last closed
+    /// page's** CSS index (its sheets + parsed rules) alive for the life of the
+    /// process; a close of the last live target bumps the epoch and the entry
+    /// is dropped on next use.
+    static INDEX_CACHE: RefCell<Option<(u64, u64, Option<std::sync::Arc<VisibilityIndex>>)>> =
         const { RefCell::new(None) };
+}
+
+/// KYVELIX-W745A: bumped when the last live target closes (see
+/// `note_last_target_closed`); an index built under an older epoch is dropped
+/// instead of reused.
+static INDEX_EPOCH: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// KYVELIX-W745A: drop this thread's cached CSS index now; every other
+/// thread's is dropped on its next lookup (called from `Target.closeTarget`
+/// when the last live page target went away).
+pub fn note_last_target_closed() {
+    INDEX_EPOCH.fetch_add(1, std::sync::atomic::Ordering::AcqRel);
+    INDEX_CACHE.with(|c| {
+        *c.borrow_mut() = None;
+    });
+}
+
+#[inline]
+fn current_epoch() -> u64 {
+    INDEX_EPOCH.load(std::sync::atomic::Ordering::Acquire)
 }
 
 fn fnv1a_parts(texts: &[String]) -> u64 {
@@ -739,12 +765,21 @@ pub fn cached_index_with(
             key = key.wrapping_mul(0x0000_0100_0000_01b3);
         }
     }
-    if let Some(hit) = INDEX_CACHE.with(|c| {
-        c.borrow()
-            .as_ref()
-            .filter(|(k, _)| *k == key)
-            .map(|(_, v)| v.clone())
-    }) {
+    let epoch = current_epoch();
+    let hit = INDEX_CACHE.with(|c| {
+        let mut slot = c.borrow_mut();
+        match slot.as_ref() {
+            // KYVELIX-W745A: an entry built before the last target close is
+            // stale (it pins that page's sheets + parsed rules) - drop it.
+            Some((e, _, _)) if *e != epoch => {
+                *slot = None;
+                None
+            }
+            Some((_, k, v)) if *k == key => Some(v.clone()),
+            _ => None,
+        }
+    });
+    if let Some(hit) = hit {
         return hit;
     }
     let opts = css::scrape::VisScanOptions {
@@ -755,7 +790,7 @@ pub fn cached_index_with(
     };
     let built = VisibilityIndex::build_with(texts, &opts, None).map(std::sync::Arc::new);
     INDEX_CACHE.with(|c| {
-        *c.borrow_mut() = Some((key, built.clone()));
+        *c.borrow_mut() = Some((epoch, key, built.clone()));
     });
     built
 }
