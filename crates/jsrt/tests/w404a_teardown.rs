@@ -46,7 +46,23 @@ fn w404a_100_open_close_cycles_rss_and_heap_plateau() {
 
     let rt = JscRuntime::new();
     let mut root = rt.new_context_concrete().expect("root context");
-    let base_heap = root.heap_stats().map(|s| s.heap_size).unwrap_or(0);
+    // KYVELIX-W755A: `heap_stats()` used to be able to answer a struct full of
+    // zeros (and the assertions below then compared 0 with 0 and passed
+    // vacuously). Ask the instrument whether it can measure at all; if it
+    // cannot, say so and skip the heap assertions instead of "passing".
+    let base_stats = root.heap_stats();
+    let instrument_ok = base_stats.as_ref().map(|s| s.available()).unwrap_or(false);
+    eprintln!(
+        "W404A heap-instrument available={} stats={:?}",
+        instrument_ok, base_stats
+    );
+    let base_heap = base_stats.as_ref().and_then(|s| s.bytes_used()).unwrap_or(0);
+    if instrument_ok {
+        assert!(
+            base_heap > 0,
+            "heapSize must be a real byte count when available (got {base_heap})"
+        );
+    }
     let base_rss = rss_kib();
     assert_eq!(live_context_count(), 1, "only the root world is live");
 
@@ -85,14 +101,14 @@ fn w404a_100_open_close_cycles_rss_and_heap_plateau() {
         }
         if cycle == 99 {
             rss_at_99 = rss_kib();
-            heap_at_99 = root.heap_stats().map(|s| s.heap_size).unwrap_or(0);
+            heap_at_99 = root.heap_stats().and_then(|s| s.bytes_used()).unwrap_or(0);
         }
     }
 
     // Explicit root collection must also collect synchronously (the same
     // hook backs JsContextHandle::gc), leaving only constant cache/VM cost.
     root.gc();
-    let final_heap = root.heap_stats().map(|s| s.heap_size).unwrap_or(0);
+    let final_heap = root.heap_stats().and_then(|s| s.bytes_used()).unwrap_or(0);
     let final_rss = rss_kib();
     let growth_10_to_99 = mb(rss_at_99.saturating_sub(rss_at_10));
     let retained_heap = (heap_at_99 as f64 - base_heap as f64) / (1024.0 * 1024.0);
@@ -116,14 +132,25 @@ fn w404a_100_open_close_cycles_rss_and_heap_plateau() {
         growth_10_to_99 < 24.0,
         "RSS grew {growth_10_to_99:.2}MB from cycle 10 to 99 (expected plateau <24MB)"
     );
-    assert!(
-        retained_heap < 24.0,
-        "JSC heap retained after close {retained_heap:+.2}MB (expected one-generation plateau <24MB)"
-    );
-    assert!(
-        final_heap_mb < 12.0,
-        "JSC heap after explicit root gc {final_heap_mb:.2}MB (expected reclaimed <12MB)"
-    );
+    // KYVELIX-W755A: the heap assertions are only meaningful with a live
+    // instrument; a zero reading is reported as "unavailable" (see
+    // JscHeapStats::available), never compared against another zero.
+    if instrument_ok {
+        assert!(
+            heap_at_99 > 0 && final_heap > 0,
+            "heap instrument reported {heap_at_99} / {final_heap} bytes after 100 cycles"
+        );
+        assert!(
+            retained_heap < 24.0,
+            "JSC heap retained after close {retained_heap:+.2}MB (expected one-generation plateau <24MB)"
+        );
+        assert!(
+            final_heap_mb < 12.0,
+            "JSC heap after explicit root gc {final_heap_mb:.2}MB (expected reclaimed <12MB)"
+        );
+    } else {
+        eprintln!("W404A heap assertions SKIPPED: JSGetMemoryUsageStatistics reports no heap bytes");
+    }
 
     drop(root);
     drop(rt);
