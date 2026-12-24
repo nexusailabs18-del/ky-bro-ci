@@ -241,6 +241,53 @@ pub fn fix_fp_lazy_prop_source(src: &str) -> Option<String> {
     Some(src.replacen(FP_LAZY_PROP_FAIL_OLD, FP_LAZY_PROP_FAIL_NEW, 1))
 }
 
+/// KYVELIX-W634A: env gate for [`compat_trim`]
+/// (`KYVELIX_JSC_TRIM_COMPAT=0` rolls the JSC prelude back to the untrimmed
+/// source — byte-identical to every build before this wave).
+#[allow(dead_code)]
+pub fn compat_trim_enabled() -> bool {
+    env_enabled("KYVELIX_JSC_TRIM_COMPAT")
+}
+
+/// KYVELIX-W634A: the **self-contained** compatibility-tail trim.
+///
+/// This is the same rewrite [`split_with_strip`] applies to the QuickJS dom
+/// prelude (`__kyEnumPass`'s duplicate global enumeration + `__kyStubGlobals`'
+/// redundant `prototype.constructor` redefinition), with the **table lift
+/// disabled**: the returned source is one standalone script with the
+/// encoding/IDNA/entity tables still inline, so a backend that has no
+/// lazy-table host fn (JSC has no bytecode serializer and never installs
+/// `__kyvelix_load_lazy_tables`) can compile and evaluate it unchanged.
+///
+/// Why this exists: the QuickJS path has run the trimmed prelude since
+/// W385A/W392A, but `JscEngine::compile_prelude` compiled the raw 4.18 MB
+/// source, so every JSC world — and every `<iframe>` realm — paid the
+/// untrimmed compatibility tail (two full `globalThis` enumerations and 617
+/// stub redefinitions). The rewrite is behaviour-neutral by construction and
+/// fail-closed: any missing anchor returns `None` and the caller compiles the
+/// source untouched.
+///
+/// `strip_source = false` on purpose: JSC keeps function source text visible
+/// (`Function.prototype.toString`), so the class-mask **candidate** pass must
+/// run; the strip variant of the rewrite (which deletes it) is QuickJS-only.
+#[allow(dead_code)]
+pub fn compat_trim(source: &str) -> Option<String> {
+    if !compat_trim_enabled() {
+        return None;
+    }
+    let flags = split_flags();
+    let enum_enabled = flags & 2 != 0;
+    let stubs_enabled = flags & 4 != 0;
+    if !enum_enabled && !stubs_enabled {
+        return None;
+    }
+    let mut out = source.to_string();
+    if !trim_compat_tail(&mut out, enum_enabled, stubs_enabled, false) {
+        return None;
+    }
+    Some(out)
+}
+
 /// The result of rewriting one prelude source.
 #[derive(Debug)]
 #[allow(dead_code)]
@@ -806,5 +853,36 @@ mod tests {
         let split = split(&src).expect("real dom prelude must be a split shape");
         assert!(!split.fp_lazy_trimmed, "dom prelude must be untouched by the fp trim");
         assert!(!split.source.contains("KYVELIX-W412A"));
+    }
+
+    /// KYVELIX-W634A: the JSC-side trim must be **self-contained** (tables stay
+    /// inline, no lazy-table host fn) and fail closed on any other source.
+    #[test]
+    fn w634a_compat_trim_is_self_contained_and_fail_closed() {
+        if !compat_trim_enabled() {
+            return;
+        }
+        // Fail closed: no compatibility anchors → compile the source as-is.
+        assert!(compat_trim("'use strict'; var x = 1;").is_none());
+        let Ok(src) = std::fs::read_to_string("../cdp/src/prelude.js") else {
+            return;
+        };
+        let trimmed = compat_trim(&src).expect("real dom prelude must carry the compat anchors");
+        assert_ne!(trimmed, src, "the trim must rewrite the compatibility tail");
+        // Self-contained: the eight tables stay inline and nothing references
+        // the QuickJS lazy-table host fn (JSC never registers it).
+        for name in TABLE_NAMES {
+            assert!(
+                trimmed.contains(&format!("const {name} =")),
+                "{name} must stay inline in the JSC variant"
+            );
+        }
+        assert!(!trimmed.contains(LAZY_TABLE_HOST));
+        assert!(!trimmed.contains("__kyLazyTables"));
+        // The enum pass keeps its class-mask candidate pass: JSC keeps function
+        // source text visible, so the strip-only deletion must not have run.
+        assert!(trimmed.contains("__kyMaskCand"));
+        // Idempotent: a second pass finds the anchors gone and fails closed.
+        assert!(compat_trim(&trimmed).is_none());
     }
 }

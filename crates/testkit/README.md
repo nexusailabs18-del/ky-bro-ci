@@ -1,0 +1,235 @@
+# testkit — release verification harness
+
+`testkit` hosts the release gates (`kyvelix-gate-runner`), the soak driver
+(`kyvelix-soak`), the scrape/TTE benchmark (`kyvelix-scrape`), the WPT
+runner and the replay harness.
+
+## One-command release verification (W753A)
+
+`kyvelix-gate-runner verify` reproduces the published release claims from
+**prebuilt bins only** — no workspace source, no `cargo`, no Node, no test
+corpus. The engine is driven entirely over CDP.
+
+```sh
+# full run (default): 7-site matrix × 3 TTE runs, 200 retention cycles, 100 tabs
+kyvelix-gate-runner verify --artifact /path/to/release-artifact/
+
+# CI-sized smoke run (4 sites × 1 run, 20 cycles, 10 tabs)
+kyvelix-gate-runner verify --profile smoke --artifact /path/to/release-artifact/ --json -
+
+# explicit engine binary (e.g. a pinned refreeze) + JSON report
+kyvelix-gate-runner verify --engine-bin /path/to/artifact/kyvelix \
+    --json /tmp/verify.json --quiet
+```
+
+The artifact directory only needs the `kyvelix` engine bin; when
+`source-commit.txt` sits next to it the commit is recorded in the report and
+the engine sha256 is always reported (measured with `sha256sum`).
+
+### What it measures
+
+| # | arm | claim |
+|---|---|---|
+| 1 | **startup** | `spawn → /json/version` (banner and CDP-ready, min/med/max over N runs), gate ≤150 ms |
+| 2 | **auto engine selection** | heavy-JS hint (W728A): `quickjs` for `example.com`, `news.ycombinator.com`, `wikipedia.org`; `jsc` for `usa.gov`, `react.dev`, `aliexpress`, `bbc`; plus `--js-backend quickjs` on `react.dev` and `--js-backend jsc` on `example.com` still overriding |
+| 3 | **TTE** | time-to-correct-extraction med/p95 per site, block-aware (challenge/captcha/consent pages excluded) |
+
+TTE predicate per site (measured empirically on the refrozen artifact, not
+assumed):
+
+| site | engine | marker | predicate |
+|---|---|---|---|
+| `example.com` | quickjs | `Example Domain` | title-or-text (static; locale-proof) |
+| `news.ycombinator.com` | quickjs | `Hacker News` | title-or-text |
+| `wikipedia.org` | quickjs | `Wikipedia` | title-or-text |
+| `usa.gov` | jsc | `USAGov` | text-only (hydration must render it) |
+| `react.dev` | jsc | `The library for web and native user interfaces` | text-only |
+| `aliexpress` | jsc | `AliExpress` | text-only |
+| `bbc` | jsc | `BBC` | text-only (hydration never runs ⇒ censored, see W714A) |
+
+Static pages count the `<title>` because the delivered document *is* the
+extraction result; JS-heavy pages require rendered body text so a parse-time
+`<title>` cannot fake a fast TTE.
+| 4 | **sequential retention** | N `createTarget → Page.navigate → Kyvelix.ready → Kyvelix.extract → closeTarget` cycles in ONE process: per-100-cycle RSS deltas, tail-50 least-squares slope, plateau / bounded / slope verdict |
+| 5 | **100-tab soak** | marginal MB per tab (sum of per-tab RSS deltas ÷ tabs) against the 2048 MB budget |
+| 6 | **fingerprint gate** (W763A) | engine-only canvas/WebGL/realm/leak contract across `quickjs`×`jsc` × personas — see [Regression gates](#regression-gates-w763a-fingerprint--frame-realms) |
+| 7 | **frame-realm perf gate** (W763A) | 20-iframe install cost (≤9000 ms total, ≤400 ms per realm) and a plain control page — the W759A regression |
+
+Everything is sequential in one process per arm on the CDP port
+`--port` (default **10780**; the harness refuses a busy port rather than
+reuse another process). Every arm sets
+`KYVELIX_EXTRACTION_MODE=1 KYVELIX_NAV_DEADLINE_MS=20000`, i.e. the published
+scraping configuration, regardless of the reviewer's shell — **except** arms 6
+and 7, which unset extraction mode because they measure the full render/realm
+surface (see the W763A section).
+
+### Engine identity
+
+Per-run engine identity is the **stack-format probe**
+(`null.x` caught, `String(e.stack)` classified: `    at …` = QuickJS,
+`fn@url` = JSC). When the probe cannot answer, the identity falls back to the
+selector decision parsed out of the engine log (`[backend] … backend=jsc`
+with `KYVELIX_BACKEND_DEBUG=1`, and the `[W728A] heavy-js hint … backend=jsc`
+line). The report records `detected`, `decision` and `identity_source`
+(`stack-probe` / `selector-log` / `none`) so a mismatch is diagnosable.
+
+### Counters: `readyTimeouts` semantics (W740A fix)
+
+W740A reported `readyTimeouts = <cycle count>` for every healthy run because
+it counted `Kyvelix.ready` replies with `ready:false`. That reply is
+**documented behaviour** — for a script-bearing page the native readiness
+probe answers `ready:false` immediately and the call serves as the nav-idle
+barrier; hydration continues.
+
+The verify report (and the JSON) therefore separates:
+
+| field | meaning |
+|---|---|
+| `ready_polls` | `Kyvelix.ready` round trips attempted (≈ one per cycle) |
+| `ready_timeout` | the barrier never answered inside its budget — a **true failure** |
+| `nav_failures` | `Page.navigate` returned `errorText` / failed |
+| `extract_failures` | `Kyvelix.extract` failed / answered `ok:false` |
+| `extract_empty` | extraction answered but the text was empty (reported, **not** a failure) |
+| `create_failures` / `close_failures` | target lifecycle failures |
+
+TTE medians and p95 **exclude timed-out runs explicitly**
+(`n_excluded_timeout`), blocked runs (`n_excluded_blocked`) and navigations
+that failed (`n_excluded_nav`). A site whose every run timed out is reported
+`censored: true` with `med_ms: null` — never a fabricated number.
+
+### Output
+
+A compact table goes to stdout and one JSON object is written
+(`--json PATH`; `--json -` prints JSON instead of the table; default
+`kyvelix-verify.json` in the cwd). Exit codes: **0** every arm passed,
+**1** a claim failed, **2** setup error (bad args, missing engine, busy port).
+
+JSON top-level keys: `wave`, `profile`, `port`, `engine` (path/size/sha256/
+source_commit), `startup`, `engine_selection` (`auto`, `overrides`),
+`fingerprint` (W763A arms + checks, null when `--no-fp-gate`),
+`frame_realms` (W763A arm timings + checks, null when `--no-frame-gate`),
+`tte` (`runs`, `sites`, `overall`, `exclusion_policy`), `retention`
+(`rss_kb`, `per_100_delta_mb`, slopes, `verdict`, `counters`), `soak`,
+`checks`, `failures`, `pass`.
+
+### Example run (refrozen artifact `7838e8d4`, bins only)
+
+Command actually run for W753A (gate-runner from the W753A CI build
+`f4031e52`, engine = the refrozen `7838e8d4` bins, host load 0.44):
+
+```sh
+kyvelix-gate-runner verify \
+  --artifact /mnt/sharedata/kybro-ci-artifacts/7838e8d4ca8b9b5eaaba2a658d13254eeed1aeb9/ \
+  --port 10780 --json /tmp/w753a-verify.json
+```
+
+```
+engine   : …/7838e8d4…/kyvelix (25,017,960 B, sha256 82e4cfb7e6c3…)
+commit   : 7838e8d4ca8b9b5eaaba2a658d13254eeed1aeb9
+[1] STARTUP            banner med 3.86 ms · CDP-ready med 4.26 ms (≤150)      PASS
+[2] ENGINE SELECTION   7/7 matrix (quickjs example/hn/wiki, jsc usa/react/ali/bbc,
+                       identity = stack-probe on all 7) · overrides 2/2        PASS
+[3] TTE med/p95 ms     example 26.8/47.7 · hn 313.4/588.2 · wiki 1240.9/1475.9
+                       usa 5755.2/7817.0 · react 2856.6/3050.9 ·
+                       aliexpress 15906.0/16972.4 · bbc CENSORED (3/3 timeout)
+                       overall 18 includable runs, med 2115.1                   PASS
+[4] RETENTION quickjs  10.8 → 39.6 MB (HWM 45.6) · per-100 Δ +33.1, +0.1 MB
+                       tail-50 0.026 MB/cyc · PLATEAU · ready_polls 200,
+                       ready_timeout 0, nav_failures 0, extract_empty 0        PASS
+[5] SOAK quickjs       100 tabs · high-water 639.2 MB / 2048 · marginal 628.5 MB
+                       · 6435 kB/tab · nav failures 0                          PASS
+VERDICT: PASS
+```
+
+Notes: the first per-100 retention delta carries the process warm-up (baseline
+is sampled at 0 tabs); the plateau claim is the tail-50 slope. `bbc` is
+censored by design — its visible text is empty until hydration, which never
+runs (W714A); `Kyvelix.extract.json` is the supported path there. Full JSON:
+`w753a-verify.json` in the W753A worktrack directory.
+
+### Regression gates (W763A): fingerprint + frame realms
+
+Two regressions reached a pin because no gate looked at them, so `verify` now
+runs two more gates. Both are **engine-only** (no Chrome, no Node, no corpus):
+the fixture pages are embedded in the gate-runner binary and served from an
+in-process `127.0.0.1` socket by `testkit::verify_probe`.
+
+```sh
+# both gates, full profile (3 personas × 2 backends, 20 iframes × 3 reps)
+kyvelix-gate-runner verify --artifact /path/to/release-artifact/
+
+# CI-sized: 2 personas × 2 backends, 10 iframes × 2 reps, no cache-off arm
+kyvelix-gate-runner verify --profile smoke --artifact /path/to/release-artifact/
+
+# only the regression gates' evidence (skip the network/soak arms is not a flag;
+# tune the gates directly instead)
+kyvelix-gate-runner verify --fp-personas chrome131-win11,chrome131-linux \
+    --fp-engines quickjs,jsc --frame-iframes 20 --frame-reps 3 \
+    --artifact /path/to/release-artifact/
+```
+
+**[2] fingerprint gate** (`testkit::verify_fp`) — per `(engine, persona)` arm the
+engine is spawned, the probe page loaded in **two independent targets** (two
+"worlds"), and these checks run:
+
+| check | assertion (the regression it pins) |
+|---|---|
+| `arms` / `webgl-present` | every arm produced a payload and a WebGL context |
+| `canvas-step-stability` | canvas hash identical after `getContext` → `getParameter(VERSION)` → `getSupportedExtensions` → `getExtension` → `MAX_TEXTURE_SIZE` → viewport/clear → `drawArrays` (**W752A**: the flip fired on the first `getParameter`) |
+| `canvas-iframe-parity` | top realm hash == same-origin child realm hash |
+| `canvas-world2` | the canonical fingerprint is byte-identical in world 2 |
+| `engine-parity` | QJS == JSC: canvas hash + WebGL identity tuple per persona |
+| `persona-distinct` | canvas hash **and** WebGL identity differ across personas (**W752A**: persona-blind `662048736`) |
+| `persona-stable` | identical within a persona across worlds and backends |
+| `globals-no-leak` | zero `__ky*` names via `Object.keys(window)`, `getOwnPropertyNames(window)` and `in` (**W752A #1**) |
+| `document-all` | `typeof document.all === 'undefined'`, falsy, `== null` |
+| `performance-tostring` | `[object Performance]` |
+| `time-origin` | `abs(Date.now() - (timeOrigin + now)) < 1000 ms` (**W752A #4**) |
+| `worker-roundtrip` | a dedicated worker replies inside 5 s (**W752A #6**) |
+| `computed-style-margin` | `getComputedStyle(document.body).marginTop == '8px'` |
+
+**[3] frame-realm perf gate** (`testkit::verify_frame`) — a 20-iframe fixture
+appends `about:blank` iframes from one timer callback (the W759A measurement
+shape) and a plain control page with no iframes. Per repetition the gate records
+the engine-side `performance.now()` total, the **per-realm** cost (total ÷
+iframes), the per-iframe append-delta median and the driver-side evaluate wall
+time. Budgets, quoted at 20 iframes and scaled linearly (`--frame-iframes 10`
+halves the total budget):
+
+| check | budget | W759A evidence |
+|---|---|---|
+| `frames-budget` | 20-iframe total ≤ **9000 ms** (median of 3; `--frame-budget-ms 4500` on a quiet host) | 3837–4628 ms before `eb47e688`, **13222–13871 ms** after; W763A demo: 4899–6028 ms healthy vs **15114–17882 ms** regressed |
+| `per-realm-budget` | ≤ **400 ms** per frame realm (`--frame-per-realm-ms 250` on a quiet host) | ≈202 ms before, **≈690 ms** after; W763A demo: 222–256 ms healthy vs **856–881 ms** regressed |
+| `plain-page` | nav → ready ≤ **2000 ms** | proves the whole engine is not slow |
+| `arm-completed` | every repetition produced the requested frame count | — |
+
+The full profile also measures a `KYVELIX_PRELUDE_CACHE=0` arm as **evidence**
+(it separates "cached install path" from "page JS": W759A saw 4184–4513 ms with
+the cache off on the slow pin). It is printed and recorded, never gated.
+
+Both gates respect the reviewer's environment: they unset
+`KYVELIX_EXTRACTION_MODE` / `KYVELIX_EXTRACTION_JSC` / `KYVELIX_NAV_DEADLINE_MS` /
+`KYVELIX_PRELUDE_CACHE` so a shell that publishes the scraping configuration
+cannot silently change what is measured. Disable either gate with
+`--no-fp-gate` / `--no-frame-gate`; every check is also a row in `[8] CHECKS`
+and in the JSON (`fingerprint`, `frame_realms`), and any failing check makes
+`verify` exit 1.
+
+### CI usage
+
+`verify --profile smoke` is the CI-sized variant (no live heavy-site medians
+beyond one run). The full profile is the reviewer command. Neither needs the
+workspace: ship the release artifact directory and the
+`kyvelix-gate-runner` bin from the same build.
+
+## Other runners
+
+* `kyvelix-gate-runner` (no subcommand) — the 7 release gates
+  (`--list`, `--only`, `--skip-missing`).
+* `kyvelix-soak --tabs 100` — soak driver (fixture corpus + per-tab table).
+* `kyvelix-scrape --url … --runs N` — TTE benchmark with CSVs/JSON.
+* `kyvelix-wpt`, `kyvelix-test262`, `kyvelix-replay` — corpus harnesses.
+
+All runners honour `WPT_ENGINE_BIN` (engine pin) and
+`WPT_ENGINE_VLIMIT_KB` (address-space cap), and always announce which engine
+binary they measured.

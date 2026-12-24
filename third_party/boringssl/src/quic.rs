@@ -195,7 +195,8 @@ pub(crate) unsafe fn quic_ctx(persona: &TlsPersona) -> Result<*mut SslCtx, Strin
 /// Per-`SSL` QUIC-mode setup shared by the hello molder and the live
 /// BoringSSL-backed QUIC session (`quic_session`): SNI (DNS names only —
 /// Chrome sends no `server_name` for bare IP literals), ALPN `h3` on the SSL
-/// itself, ECH GREASE, and ALPS for `h3` on the new codepoint (17613).
+/// itself, ECH GREASE, and ALPS for `h3` on [`crate::ALPS_CODEPOINT`] (17513,
+/// the codepoint Chrome 131 sends).
 ///
 /// The caller must have already installed the QUIC method and the transport
 /// parameters on `ssl`.
@@ -224,8 +225,9 @@ pub(crate) unsafe fn setup_quic_ssl_extras(
             SSL_set_enable_ech_grease(ssl, 1);
         }
         if persona.alps {
-            // Chrome 131 sends the new ALPS codepoint (17613) with ALPN h3.
-            SSL_set_alps_use_new_codepoint(ssl, 1);
+            // Chrome 131 sends ALPS on 17513 for h3 too; BoringSSL's "new"
+            // codepoint is 17613, so derive the flag from the constant.
+            SSL_set_alps_use_new_codepoint(ssl, crate::alps_use_new_codepoint_flag());
             for proto in ["h3"] {
                 let p = c_string(proto)?;
                 if SSL_add_application_settings(
