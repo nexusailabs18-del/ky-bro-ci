@@ -265,6 +265,79 @@ fn w767a_window_namespace_has_no_junk_identifiers() {
     );
 }
 
+/// KYVELIX-WKA2 — a non-identifier global name is a legal Window property.
+///
+/// Two families are installed by the dom prelude through
+/// `Object.defineProperty(globalThis, …)` and both are observable in Chrome:
+///
+/// * **array indices** — the window's own indexed properties are its child
+///   browsing contexts (`window[0] === frames[0]`, `0 in window` is true;
+///   `__kyDefineNamedProp`). The W767A guard refused them, so `window[0]` /
+///   `window[1]` were `undefined` on every page with frames and
+///   `__kyBadGlobalNames` recorded `["0","1"]` (measured on the `08539618`
+///   artifact, extras ON vs OFF). WPT
+///   `dom/nodes/insertion-removing-steps/frame-post-connection-steps` failed
+///   on `assert_equals(win[0], frame.contentWindow)` because of it.
+/// * **named access** — `window['a-b']` / `window['x.y']` / `window['n:m']`
+///   resolve to the element with that `id`/`name` (`'a-b' in window` is true
+///   in Chrome). The same guard refused them too (measured: extras ON
+///   answered `'a-b' in window` = false and recorded `["a-b","x.y","n:m"]`,
+///   extras OFF answered true/true/true).
+///
+/// Only the W763A lost-separator signature (a `~` in the name) stays refused
+/// — see `w767a_window_namespace_has_no_junk_identifiers`.
+#[test]
+fn wka2_indexed_and_named_access_globals_are_not_refused() {
+    let mut ctx = world();
+    assert_extras_live(&mut ctx);
+
+    // An array index lands as a real own property and reads back.
+    assert_eq!(
+        probe(
+            &mut ctx,
+            "(function(){Object.defineProperty(globalThis,'0',{configurable:true,enumerable:true,\
+             get:function(){return 7;}});\
+             var d=Object.getOwnPropertyDescriptor(globalThis,'0');\
+             return ('0' in globalThis)+'/'+globalThis[0]+'/'+(typeof d.get==='function')+'/'+d.enumerable;})()"
+        ),
+        "\"true/7/true/true\"",
+        "an array-index global must be installed like any other own property"
+    );
+    // ...and `delete` still works, so the dom prelude can retire it when the
+    // frame goes away (`assert_false(0 in win)` in the WPT test).
+    assert_eq!(
+        probe(
+            &mut ctx,
+            "(function(){var ok=delete globalThis[0];return ok+'/'+('0' in globalThis);})()"
+        ),
+        "\"true/false\"",
+        "an array-index global must be deletable (frame removal retires it)"
+    );
+    // Named-access names (hyphen / dot / colon / leading zero) are legal too.
+    assert_eq!(
+        probe(
+            &mut ctx,
+            "(function(){['a-b','x.y','n:m','01','4294967295'].forEach(function(n){\
+             Object.defineProperty(globalThis,n,{configurable:true,enumerable:true,\
+             get:function(){return n;},set:function(v){}});});\
+             return ['a-b','x.y','n:m','01','4294967295'].filter(function(n){return n in globalThis;}).length;})()"
+        ),
+        "\"5\"",
+        "named-access global names must not be refused"
+    );
+    // The `~` signature is still refused and recorded.
+    assert_eq!(
+        probe(
+            &mut ctx,
+            "(function(){Object.defineProperty(globalThis,'Evil~Name',{value:1,configurable:true});\
+             return ('Evil~Name' in globalThis)+'/'+\
+             String((globalThis[Symbol.for('kyvelix.internal')].__kyBadGlobalNames||[]).indexOf('Evil~Name') >= 0);})()"
+        ),
+        "\"false/true\"",
+        "the W763A lost-separator signature must stay refused and recorded"
+    );
+}
+
 /// The 31 junk names come from one cdp-owned defect (see the ignored test
 /// below): the prelude's Tier-2 name table lost the `|` at every line
 /// boundary, so `NodeIt~erator` + `Nod~eList` becomes one token and
@@ -414,20 +487,18 @@ mod jsc_arm {
 }
 
 // -------------------------------------------------------------------
-// 4. the cdp-owned source defect (delivered, not fixed here)
+// 4. the cdp-owned Tier-2 table (fixed in cdp, pinned here)
 // -------------------------------------------------------------------
 
 /// Every name in the prelude's Tier-2 once-getter table must be a JS
-/// identifier. **Blocked on cdp** — `crates/cdp/src/prelude.js` lines
-/// 59067–59100 concatenate their `'…'` literals without a trailing `|`, so
-/// every line boundary fuses the last name of one line with the first of the
-/// next (32 fused tokens, e.g. `NodeIteratorNod~eList`, `AttrAudioC~ontext`,
-/// `atobbt~oa`). The fix is one character per line: end lines 59067–59099
-/// with `|` (or split on `'|'` after joining with it). The engine guard
-/// keeps the *namespace* clean in the meantime; remove `#[ignore]` once cdp
-/// applies the table fix and the blobs are regenerated.
+/// identifier. **Fixed in cdp** (W772A restored the 32 missing `|` line
+/// separators at `crates/cdp/src/prelude.js` 59067–59100, and W777A
+/// regenerated both bytecode blobs), so this is no longer `#[ignore]`d:
+/// a fused token such as `NodeIteratorNod~eList` would mean the table shape
+/// regressed. The parser joins `__KY_T2_A` and `__KY_T2_B` with the same
+/// explicit `'|'` the runtime uses (W777A) — without it the A/B boundary
+/// (`Ra~nge` + `Readabl~eStream`) fuses into one bogus token.
 #[test]
-#[ignore = "cdp-owned: crates/cdp/src/prelude.js:59067-59100 Tier-2 table line boundaries lack the '|' separator"]
 fn w767a_prelude_tier2_table_names_are_identifiers() {
     let bad = tier2_table_bad_names(DOM_PRELUDE);
     assert!(
@@ -436,6 +507,22 @@ fn w767a_prelude_tier2_table_names_are_identifiers() {
         bad.len(),
         bad.join(", ")
     );
+}
+
+/// Concatenate every single-quoted literal in `region` (the table chunks are
+/// `'…'` runs joined with `+`; a `|` inside a chunk is a name separator, the
+/// chunk boundaries carry no separator of their own).
+fn quoted_literals(region: &str) -> String {
+    let mut out = String::new();
+    let mut in_str = false;
+    for ch in region.chars() {
+        match ch {
+            '\'' => in_str = !in_str,
+            c if in_str => out.push(c),
+            _ => {}
+        }
+    }
+    out
 }
 
 /// Parse the `__KY_T2_A` / `__KY_T2_B` tables out of the prelude source and
@@ -451,14 +538,21 @@ fn tier2_table_bad_names(src: &str) -> Vec<String> {
     };
     let region = &src[start..end];
     // Collect the single-quoted literals of the two concatenations.
-    let mut table = String::new();
-    let mut in_str = false;
-    for ch in region.chars() {
-        match ch {
-            '\'' => in_str = !in_str,
-            c if in_str => table.push(c),
-            _ => {}
-        }
+    //
+    // KYVELIX-W777A: the runtime joins the two tables with an explicit `'|'`
+    // — `const __parts = (__KY_T2_A + '|' + __KY_T2_B).split('|')` — so the
+    // parser must join them the same way. Concatenating the literals of both
+    // tables verbatim fused the A/B boundary into one bogus token
+    // (`Ra~nge` + `Readabl~eStream` → `RangeReadabl~eStream`) and made this
+    // test fail on a table that is correct.
+    let (a_part, b_part) = match region.find("const __KY_T2_B") {
+        Some(i) => (&region[..i], &region[i..]),
+        None => (region, ""),
+    };
+    let mut table = quoted_literals(a_part);
+    if !b_part.is_empty() {
+        table.push('|');
+        table.push_str(&quoted_literals(b_part));
     }
     let mut bad = Vec::new();
     for token in table.split('|') {
