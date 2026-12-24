@@ -11,12 +11,21 @@
     // KYVELIX-W406A: parseFragment sub-span accumulator. Inert unless
     // KYVELIX_PERF_TIMING stamped __kyInt.__kyPerfParse (dispatch), so normal
     // runs pay one property read per constructor/parse entry and no timers.
-    function __kyParsePerfSpan(name, t0) {
+    // KYVELIX-W759A: a top-level `function` DECLARATION becomes a
+    // non-configurable own property of the global object on QuickJS and
+    // JavaScriptCore (V8 makes it configurable, which is why the W82B sweep
+    // below used to be enough on V8 only). The sweep cannot delete a
+    // non-configurable binding, so `Object.getOwnPropertyNames(window)` /
+    // `'__kyParsePerfSpan' in window` exposed it — a one-line bot tell.
+    // A lexical `const` binding is visible to every later statement (and to
+    // every chunk evaluated in the realm) but is NOT a property of the global
+    // object: nothing to enumerate, nothing to `in`.
+    const __kyParsePerfSpan = function (name, t0) {
         if (__kyInt.__kyPerfParse !== true || !t0) return;
         const s = __kyInt.__kyParseSpans || (__kyInt.__kyParseSpans = Object.create(null));
         const now = (typeof performance !== 'undefined' && performance && typeof performance.now === 'function') ? performance.now() : 0;
         s[name] = (s[name] || 0) + (now - t0);
-    }
+    };
     // KYVELIX-W406A: true only while parseAttrs is applying token attributes.
     // The parser already refreshes window named access once before every
     // parser-inserted script and at end of parse, so per-attribute full-tree
@@ -37,13 +46,15 @@
     // on `prof.enabled` here because `Performance.enable` may be called before
     // the prelude is loaded (the eval that flips `enabled` would then be a
     // no-op); the host fn's Rust-side check is authoritative.
-    function __kyScriptMark(scriptId, phase, url) {
+    // KYVELIX-W759A: lexical binding, not a global function declaration (see
+    // the __kyParsePerfSpan note above — same non-deletable own-prop leak).
+    const __kyScriptMark = function (scriptId, phase, url) {
         const prof = __kyInt.__kyScriptProf;
         if (!prof) return;
         if (typeof __kyInt.__kyvelix_script_mark === 'function') {
             __kyInt.__kyvelix_script_mark(scriptId, phase, url || '');
         }
-    }
+    };
     // KYVELIX-W309A: dump and clear the collected script-load marks. Called by
     // the CDP Performance domain (via eval) to harvest the profile.
     __kyInt.__kyvelix_script_profile = function () {
@@ -58,6 +69,17 @@
     // queue flag without a TDZ error — the machine's functions live next to
     // __collectWhere further down.
     const __kyRbLinks = new Set();
+    // KYVELIX-W759A: window-named-access sync marker. Was written as
+    // `globalThis.__kyNamedParseSyncVer = …`, i.e. an own ENUMERABLE property
+    // of window (visible to Object.keys / getOwnPropertyNames / `in`). A
+    // lexical binding carries the same per-realm state with no global
+    // property at all.
+    let __kyNamedParseSyncVer = 0;
+    // KYVELIX-W759A: the same defect on a name the W752A probe's `__ky` filter
+    // never saw — `globalThis.__namedWinActive` was a plain enumerable own
+    // prop of window on every realm. Per-realm state, so a lexical binding is
+    // equivalent (the navigation teardown that resets it runs in this realm).
+    let __namedWinActive = false;
     let __kyRbQueue = null;
     let __kyRbScanned = false;
     let __kyRbSeq = 0;
@@ -75,6 +97,71 @@
         for (let i = 0; i < ns.length; i++) {
             const n = ns[i];
             if (n.indexOf('__ky') === 0) { __kyInt[n] = globalThis[n]; try { delete globalThis[n]; } catch (_) {} }
+        }
+    })();
+    // KYVELIX-W759A: the three W381A compression-dictionary helpers.
+    //
+    // `dispatch.rs`'s DICT_LINK_HELPERS_JS publishes `__kyDocOriginFor`,
+    // `__kyResolveReferrerUrl` and `__kyCspReferrerPolicy` as `globalThis`
+    // properties (an enumerable own prop on window, kept alive by the
+    // KY_SWEEP_JS keep-list) because a couple of dict-link call sites reach
+    // them by BARE NAME from a scope that does not close over the prelude's
+    // local definitions. That is three more `__ky*` names a detector can read
+    // with `Object.keys(window)`.
+    //
+    // The Rust snippet is guarded by `typeof g.__kyDocOriginFor !== 'function'`,
+    // so a self-deleting accessor is enough to satisfy it and leave NOTHING
+    // behind: the probe reads the getter, the getter drops the property and
+    // returns the implementation, `typeof` is "function", the snippet skips
+    // its assignment. Afterwards the name is not an own prop, not enumerable
+    // and not `in` window — and the bare-name call sites still resolve through
+    // the registry (published here) exactly as they did through the global.
+    (function __kyW759DictLinkHelpers() {
+        const impl = {
+            __kyDocOriginFor: function (t) {
+                try {
+                    let h = '';
+                    try { h = (globalThis.location && globalThis.location.href) || ''; } catch (_) {}
+                    if (h === 'about:blank' || h === 'about:srcdoc') {
+                        try {
+                            const b = globalThis.__kyDocBaseURL && globalThis.document && globalThis.__kyDocBaseURL(globalThis.document);
+                            if (b) h = b;
+                        } catch (_) {}
+                    }
+                    const m = /^([a-zA-Z][\w+.\-]*:\/\/[^\/?#]*)/.exec(h);
+                    if (!m) return null;
+                    if (/^http:\/\//.test(h) && h.indexOf('.https.') !== -1 && /^https:\/\//i.test(String(t))) {
+                        return 'https://' + m[1].slice(7);
+                    }
+                    return m[1];
+                } catch (_) { return null; }
+            },
+            __kyResolveReferrerUrl: function (r) {
+                try {
+                    let u = (r && r.referrer) || 'about:client';
+                    if (u === 'no-referrer' || u === '') return null;
+                    if (u === 'about:client') {
+                        let h = '';
+                        try { h = (globalThis.location && globalThis.location.href) || ''; } catch (_) {}
+                        u = h;
+                    }
+                    return u ? String(u).split('#')[0] : null;
+                } catch (_) { return null; }
+            },
+            __kyCspReferrerPolicy: function () { return ''; },
+        };
+        for (const n of Object.keys(impl)) {
+            __kyInt[n] = impl[n];
+            try {
+                Object.defineProperty(globalThis, n, {
+                    configurable: true,
+                    enumerable: false,
+                    get: function () { try { delete globalThis[n]; } catch (_) {} return impl[n]; },
+                    set: function (v) {
+                        try { Object.defineProperty(globalThis, n, { value: v, writable: true, enumerable: true, configurable: true }); } catch (_) {}
+                    },
+                });
+            } catch (_) {}
         }
     })();
     // KYVELIX-W82B: listener maps keyed by a symbol (not the `_listeners`
@@ -765,8 +852,68 @@ __kyInt.__kyWptHtmlEscapeAttr = __kyWptHtmlEscapeAttr;
     // KYVELIX-W82A: iterative textContent (explicit stack) — the recursive
     // getter (`s += n.textContent` per child) overflowed the engine stack on
     // deeply nested trees (1k+ nested elements threw RangeError).
+    // KYVELIX-W714A: FLAT-TREE text for extraction.
+    // `textContent` is a TREE operation — dom spec keeps a shadow tree out of
+    // it (the shadow root is a separate tree, so `host.textContent` is the
+    // light DOM), and `innerText` follows the rendered text collection steps,
+    // which walk `childNodes`. Both are therefore blind to Web-Components
+    // pages whose visible content lives in a shadow root: measured on the
+    // pinned engine, a Web-Components page in extraction mode reported
+    // `innerText` '' for a host whose shadow tree carries the headings and
+    // the slotted cards (W714A fixture `fx/shadow.html`: host innerText was
+    // "LIGHT-SLOTTED-TEXT UNASSIGNED-LIGHT-TEXT" — light DOM only, in the
+    // wrong order, and including a node no slot assigns).
+    // The SCRAPER, however, wants what a user sees, and shadow content IS
+    // rendered. So extraction mode gets the FLAT TREE:
+    //   * a shadow host renders its shadow root instead of its light children,
+    //   * a <slot> renders its assigned nodes at the slot's position (that is
+    //     how slotted light-DOM children get back in, in the right order), and
+    //     falls back to its own children when nothing is assigned,
+    //   * a host's light children that no slot assigns are NOT rendered (dedup
+    //     falls out of this: they are never visited twice).
+    // Two gates keep every other page byte-identical and cost-free: the
+    // extraction-mode flag and a document-wide "has a shadow root at all"
+    // counter (`__kyShadowHosts`, bumped by attachShadow). A page that never
+    // called attachShadow takes the unchanged path and pays one integer test.
+    function __kyShadowFlatText(root) {
+        const parts = [];
+        const stack = [root];
+        while (stack.length) {
+            const cur = stack.pop();
+            if (!cur || typeof cur !== 'object') continue;
+            if (cur.nodeType === 3 || cur.nodeType === 4) { parts.push(cur.data); continue; }
+            if (cur.nodeType !== 1 && cur.nodeType !== 9 && cur.nodeType !== 11) continue;
+            let kids;
+            if (cur.nodeType === 1 && cur._shadowRoot && cur._shadowRoot.childNodes) {
+                // Shadow host: the light children render only through slots.
+                kids = cur._shadowRoot.childNodes;
+            } else if (cur.nodeType === 1 && cur.localName === 'slot'
+                && typeof cur.assignedNodes === 'function') {
+                let an = null;
+                try { an = cur.assignedNodes(); } catch (_) { an = null; }
+                kids = (an && an.length)
+                    ? an
+                    : (cur._kyKids !== undefined ? cur._kyKids : cur.childNodes);
+            } else {
+                kids = cur._kyKids !== undefined ? cur._kyKids : cur.childNodes;
+            }
+            if (!kids) continue;
+            for (let i = kids.length - 1; i >= 0; i--) stack.push(kids[i]);
+        }
+        return parts.join('');
+    }
     function __kyTextContentOf(n) {
         if (!n || typeof n !== 'object') return '';
+        // KYVELIX-W714A: extraction mode only, and only for a page that has
+        // created a shadow root (see __kyShadowFlatText). Two integer/property
+        // reads — no call, no try/catch — so the page-script textContent path
+        // (and the W463A cache below) is untouched on every other page.
+        const __t = n.nodeType;
+        if (__t === 1 || __t === 9 || __t === 11) {
+            if (__kyInt.__kyShadowHosts && __kyInt.__kyExtractMode === true) {
+                return __kyShadowFlatText(n);
+            }
+        }
         // KYVELIX-W463A: epoch-keyed cache for large subtrees (bounded to
         // 128 nodes) + array-join accumulation (was O(N^2) `s +=`).
         const cacheable = (n.nodeType === 1 || n.nodeType === 9 || n.nodeType === 11);
@@ -7707,7 +7854,42 @@ __kyInt.__kyWptHtmlEscapeAttr = __kyWptHtmlEscapeAttr;
             return;
         }
         const ln = el.localName;
-        if (ln === 'script' || ln === 'a' || ln === 'base' || ln === 'area') return;
+        // KYVELIX-W751A: html spec "prepare the script element" is one of the
+        // `src` attribute change steps: a <script> that is ALREADY CONNECTED
+        // and not yet started prepares (fetches + runs) for a src set later.
+        // `var s=document.createElement('script'); document.head.appendChild(s);
+        // s.src='/a.js';` therefore never ran — in BOTH modes (W748A fixture
+        // a5/b6; Chrome executes it). That is a common loader shape (insert
+        // the element first, fill the attributes after), so it must prepare
+        // here. Guards keep every existing path byte-identical:
+        //   * `_kyStarted` — a prepared/running script ignores the change
+        //     (html spec "already started"), so parser-inserted and re-pointed
+        //     scripts cannot double-run;
+        //   * connected only — a detached script is prepared by its insertion
+        //     steps, exactly as before;
+        //   * not parser-inserted — the parser sets attributes BEFORE
+        //     inserting and runs its own entry list, so a live parse keeps its
+        //     ordering (no early execution from inside the tokenizer).
+        if (ln === 'script') {
+            if (attr === 'src') {
+                try {
+                    // __kyIsConnected lives in a nested scope this top-level
+                    // hook cannot close over (a bare reference throws a
+                    // ReferenceError the surrounding catch would swallow —
+                    // exactly the failure mode W213A documents for
+                    // __kyFrameNavigate). __kyWptConnected is the same
+                    // walk-to-document predicate and IS in scope here.
+                    if (!el._kyStarted && el._kyParserInserted !== true && __kyWptConnected(el)) {
+                        // __kyPrepareScript is likewise published on the
+                        // internal registry (see its definition site).
+                        const __kyPrep = __kyInt.__kyScriptPrepare;
+                        if (typeof __kyPrep === 'function') __kyPrep(el);
+                    }
+                } catch (_) {}
+            }
+            return;
+        }
+        if (ln === 'a' || ln === 'base' || ln === 'area') return;
         // KYVELIX-W213A: html spec "the iframe element" — a src/srcdoc
         // attribute set on an already-initialized, inserted <iframe>/<frame>/<embed>
         // NAVIGATES its child browsing context (process the iframe
@@ -13315,7 +13497,7 @@ __kyInt.__kyWptHtmlEscapeAttr = __kyWptHtmlEscapeAttr;
         'initial-letter-align': 'auto',
         'initial-letter-wrap': 'none',
         // --- box model ------------------------------------------------------
-        'display': 'block',
+        'display': 'inline',
         'visibility': 'visible',
         'opacity': '1',
         'position': 'static',
@@ -15972,6 +16154,17 @@ function __kyCssIsRendered(el) {
                 if (__isAuto || (el.localName === 'bdi' && __dattr === undefined)) {
                     o['direction'] = __kyDirOf(el);
                 }
+            }
+            // KYVELIX-W759A: UA-origin layer. Placed after inheritance and the
+            // css-wide-keyword pass (a UA declaration is a SPECIFIED value on
+            // this element, so it must beat an inherited one) and before the
+            // shorthand-collapse passes (so `margin` collapses from the UA
+            // `margin-top`…`margin-left`, exactly like Chrome). The UA
+            // declarations themselves are dropped when the author already
+            // covered the property, which is the origin rule from
+            // crates/css/src/ua.rs — see `__kyW759UaApply`.
+            if (!__pseudo) {
+                try { __kyW759UaApply(el, o, decls); } catch (_) {}
             }
             // KYVELIX-W90A: a shorthand is stored as its longhands, so the
             // computed value of the shorthand is the collapsed longhand value
@@ -19461,9 +19654,373 @@ function __kyCssIsRendered(el) {
         // KYVELIX-W416A: per-innerText-call inline-visibility map from the
         // W410A Rust hook (null unless the lazy-CSS gate is pending).
         let __kyItInlineVis = null;
-        // The element's own cascaded declarations (undefined when absent).
+        // ---- KYVELIX-W674A: pass-local style cache --------------------------
+        // WHY: innerText used to re-derive an element's style decisions on
+        // every visit, and the table helpers re-walked whole subtrees with one
+        // cascade per node, so a single pass was O(n^2) (W666A F3: 505/1,005
+        // element docs 2.3 s / 9.5 s QJS; a 100-row table 0.6 s and a 500-row
+        // one never finished).
+        // FIX: ONE context per innerText call. `d` memoizes the cascaded
+        // declarations per element, `p` the used `display` (the table helpers
+        // ask for it per sibling), and `inlineOnly` says the lazy-CSS gate is
+        // still pending — in that state every sheet is a deferred shell with
+        // no rules, so the cascade result IS the inline result and
+        // `__kyCssCascadeDecls` (a per-element sheet + shadow walk) is pure
+        // overhead.
+        let __kyItCx = null;
+        // Shared read-only empty declaration map (no inline style at all).
+        const __KY_IT_EMPTY_DECLS = Object.create(null);
+        function __kyItNewCx() {
+            let inlineOnly = false;
+            try { inlineOnly = __kyScrapeLazyCssOn(); } catch (_) { inlineOnly = false; }
+            // KYVELIX-W714A: `flat` turns the rendered-text collection into a
+            // FLAT-TREE walk (open/closed shadow roots + slot assignment) in
+            // extraction mode. Off — the byte-identical W674A/W698A behaviour —
+            // unless the page actually created a shadow root, so the paths and
+            // the timings pinned by those waves are untouched.
+            let flat = false;
+            try {
+                flat = __kyInt.__kyExtractMode === true && (__kyInt.__kyShadowHosts | 0) > 0;
+            } catch (_) { flat = false; }
+            // KYVELIX-W698A: `fast` is the pass-local CASCADE INDEX (undefined
+            // = not built yet, null = unusable -> every element falls back to
+            // `__kyCssCascadeDecls`).
+            return { d: new Map(), p: new Map(), inlineOnly: inlineOnly, fast: undefined, flat: flat };
+        }
+        // ---- KYVELIX-W698A: fast pass-local cascade --------------------------
+        // WHY: once anything escalates the lazy-CSS gate (`getComputedStyle`),
+        // innerText fell back to `__kyCssCascadeDecls` per element. That runs
+        // the FULL cascade for every element: every rule of every sheet is
+        // selector-matched against it (n*r `el.matches` calls) and each sheet's
+        // base URL is resolved through `document.baseURI`. Measured on the
+        // 313/613/1,213 element fixtures: 1.3/4.8/18.0 s (n^1.9), of which the
+        // rule matching is ~95 % of the per-element cost (W694A put the
+        // rule-count share at ~8 % only because the un-memoized base-URL walk
+        // dominated - see `__kyFirstBaseEl`, fixed in the same wave).
+        // FIX: the rendered-text collection steps read SEVEN properties
+        // (display, visibility, white-space, text-transform, float, position,
+        // width). The pass therefore builds ONE index per innerText call:
+        //   * rules whose declarations touch none of those properties are
+        //     dropped outright (they cannot change any answer), and
+        //   * every surviving rule is bucketed by the rightmost compound
+        //     selector's tag/class/id tokens (a SUPERSET test: an element that
+        //     matches the selector always matches at least one of its keys), so
+        //     an element only selector-matches the handful of rules that can
+        //     possibly apply to it.
+        // Rules are still applied in strict source order with the same
+        // `!important` semantics, so the resulting declarations are identical
+        // to `__kyCssCascadeDecls` FOR THE PROPERTIES READ (byte-identical
+        // innerText - the differential harness and the WPT html/dom subset pin
+        // that). Shadow-scoped sheets are not modelled here: an element that
+        // hosts a shadow root, or that lives in one, falls back to the full
+        // cascade.
+        const __KY_IT_FAST_PROPS = {
+            'display': 1, 'visibility': 1, 'white-space': 1, 'text-transform': 1,
+            'float': 1, 'position': 1, 'width': 1, 'all': 1,
+        };
+        // Rightmost-compound bucket keys for a selector. Returns [] when the
+        // selector is not safely keyable (universal, escaped identifiers,
+        // unparseable compound) - those rules go to the shared 'other' bucket.
+        function __kyItSelKeys(sel) {
+            const s = String(sel);
+            const keys = [];
+            let depth = 0, last = 0, q = '';
+            for (let i = 0; i < s.length; i++) {
+                const c = s.charAt(i);
+                if (q) { if (c === '\\') { i++; continue; } if (c === q) q = ''; continue; }
+                if (c === '"' || c === "'") { q = c; continue; }
+                if (c === '(' || c === '[') { depth++; continue; }
+                if (c === ')' || c === ']') { if (depth > 0) depth--; continue; }
+                if (depth === 0 && (c === ',' || c === ' ' || c === '\t' || c === '\n' ||
+                    c === '\r' || c === '\f' || c === '>' || c === '+' || c === '~')) last = i + 1;
+            }
+            // A selector LIST is keyable only if every one of its compounds is;
+            // one unkeyable compound would make the union unsound.
+            const parts = [];
+            let d2 = 0, start = 0, q2 = '';
+            for (let i = 0; i < s.length; i++) {
+                const c = s.charAt(i);
+                if (q2) { if (c === '\\') { i++; continue; } if (c === q2) q2 = ''; continue; }
+                if (c === '"' || c === "'") { q2 = c; continue; }
+                if (c === '(' || c === '[') { d2++; continue; }
+                if (c === ')' || c === ']') { if (d2 > 0) d2--; continue; }
+                if (d2 === 0 && c === ',') { parts.push(s.slice(start, i)); start = i + 1; }
+            }
+            parts.push(s.slice(start));
+            const isNameChar = (ch) => {
+                const n = ch.charCodeAt(0);
+                return (n >= 48 && n <= 57) || (n >= 65 && n <= 90) || (n >= 97 && n <= 122) ||
+                    n === 45 || n === 95;
+            };
+            for (const part of parts) {
+                // rightmost compound of this part
+                let dp = 0, ls = 0, qp = '';
+                for (let i = 0; i < part.length; i++) {
+                    const c = part.charAt(i);
+                    if (qp) { if (c === '\\') { i++; continue; } if (c === qp) qp = ''; continue; }
+                    if (c === '"' || c === "'") { qp = c; continue; }
+                    if (c === '(' || c === '[') { dp++; continue; }
+                    if (c === ')' || c === ']') { if (dp > 0) dp--; continue; }
+                    if (dp === 0 && (c === ' ' || c === '\t' || c === '\n' || c === '\r' ||
+                        c === '\f' || c === '>' || c === '+' || c === '~')) ls = i + 1;
+                }
+                const comp = part.slice(ls);
+                if (comp === '') return [];
+                let i = 0, any = false;
+                let j = i;
+                while (j < comp.length && isNameChar(comp.charAt(j))) j++;
+                if (j > i) { keys.push('t:' + comp.slice(i, j).toLowerCase()); i = j; any = true; }
+                while (i < comp.length) {
+                    const c = comp.charAt(i);
+                    if (c === '.' || c === '#') {
+                        let k = i + 1;
+                        while (k < comp.length && isNameChar(comp.charAt(k))) k++;
+                        if (k === i + 1) return [];
+                        keys.push((c === '.' ? 'c:' : 'i:') + comp.slice(i + 1, k));
+                        i = k; any = true; continue;
+                    }
+                    if (c === ':') {
+                        let k = i + 1;
+                        while (k < comp.length && isNameChar(comp.charAt(k))) k++;
+                        if (comp.charAt(k) === '(') {
+                            let d3 = 0;
+                            while (k < comp.length) {
+                                const ch = comp.charAt(k);
+                                if (ch === '(') d3++;
+                                else if (ch === ')') { d3--; if (d3 === 0) { k++; break; } }
+                                k++;
+                            }
+                            if (d3 !== 0) return [];
+                        }
+                        i = k; continue;
+                    }
+                    if (c === '[') {
+                        let k = i, d4 = 0;
+                        while (k < comp.length) {
+                            const ch = comp.charAt(k);
+                            if (ch === '[') d4++;
+                            else if (ch === ']') { d4--; if (d4 === 0) { k++; break; } }
+                            k++;
+                        }
+                        if (d4 !== 0) return [];
+                        i = k; continue;
+                    }
+                    if (c === '*') { i++; continue; }
+                    return [];
+                }
+                if (!any) return [];
+            }
+            return keys;
+        }
+        const __kyItCandCmp = (a, b) => a.seq - b.seq;
+        // Build the pass-local index (once per innerText call).
+        function __kyItFastIndex(el) {
+            let doc = null;
+            try { doc = el.ownerDocument || globalThis.document; } catch (_) { doc = null; }
+            if (!doc || doc.nodeType !== 9) return null;
+            // Shadow scoping needs the real cascade.
+            try { if (el.nodeType === 11 || (el.host && el.nodeType !== 1)) return null; } catch (_) {}
+            try { if (__kyContainingShadowRoot(el)) return null; } catch (_) {}
+            let sheets = null;
+            try { sheets = __kyCssSheetsFor(doc.documentElement || el); } catch (_) { return null; }
+            if (!sheets) sheets = [];
+            let vp = null;
+            try { vp = __kyCssViewportFor(doc); } catch (_) { vp = null; }
+            const f = {
+                bTag: new Map(), bCls: new Map(), bId: new Map(), other: [],
+                cand: [], stamp: 0, seq: 0,
+            };
+            const add = (keys, ent) => {
+                if (!keys.length) { f.other.push(ent); return; }
+                for (const k of keys) {
+                    const c = k.charAt(0);
+                    const nm = k.slice(2);
+                    const m = c === 't' ? f.bTag : (c === 'c' ? f.bCls : f.bId);
+                    let a = m.get(nm);
+                    if (!a) { a = []; m.set(nm, a); }
+                    a.push(ent);
+                }
+            };
+            const walkRules = (rules, base) => {
+                for (const rule of rules) {
+                    if (!rule) continue;
+                    if (rule.type === 4 || rule.type === 12) {
+                        let ok = true;
+                        try {
+                            const ct = rule._mediaList ? rule._mediaList.mediaText : rule._cond;
+                            ok = (rule.type === 4) ? __kyCssMediaEval(ct, vp) : __kyCssSupportsOk(rule._cond);
+                        } catch (_) { ok = false; }
+                        if (ok && rule._rules && rule._rules.length) walkRules(rule._rules, base);
+                        continue;
+                    }
+                    if (rule.type !== 1) continue;
+                    const sel = (rule._matchSel !== undefined && rule._matchSel !== null)
+                        ? rule._matchSel : rule.selectorText;
+                    const st = rule.style;
+                    if (sel && st) {
+                        let pr = null;
+                        try { pr = st.__declPrio ? st.__declPrio() : null; } catch (_) { pr = null; }
+                        let raw = null;
+                        try { raw = st.__declStore ? st.__declStore() : st; } catch (_) { raw = null; }
+                        if (raw) {
+                            const d = [];
+                            const ks = Object.keys(raw);
+                            for (let i = 0; i < ks.length; i++) {
+                                const k = ks[i];
+                                if (!__KY_IT_FAST_PROPS[k]) continue;
+                                let v = raw[k];
+                                if (typeof v !== 'string') continue;
+                                if (base && v.indexOf('url(') >= 0) v = __kyCssResolveUrls(v, base);
+                                d.push(k, v, (pr && pr[k] === 'important') ? 1 : 0);
+                            }
+                            if (d.length) {
+                                const ent = { seq: f.seq++, sel: String(sel), d: d, seen: 0 };
+                                add(__kyItSelKeys(sel), ent);
+                            }
+                        }
+                    }
+                    if (rule._rules && rule._rules.length) walkRules(rule._rules, base);
+                }
+            };
+            for (const sheet of sheets) {
+                let rules = null, base = '';
+                try { rules = sheet._rules || []; } catch (_) { continue; }
+                try { base = __kyCssSheetBase(sheet); } catch (_) { base = ''; }
+                walkRules(rules, base);
+            }
+            const total = f.other.length + f.bTag.size + f.bCls.size + f.bId.size;
+            // `total === 0` is NOT a failure: no sheet rule can change any of
+            // the seven properties this pass reads, so every element's result is
+            // its inline declarations alone (the empty-bucket index encodes
+            // exactly that). Keep the index so the fast path is used.
+            f.empty = total === 0;
+            return f;
+        }
+        // The element's declarations restricted to the properties innerText
+        // reads, from the pass index. Returns null when the element must use the
+        // full cascade (shadow host / index unusable).
+        function __kyItFastDecls(cx, el) {
+            let f = cx.fast;
+            if (f === undefined) {
+                try { f = __kyItFastIndex(el); } catch (_) { f = null; }
+                cx.fast = f;
+            }
+            if (!f) return null;
+            try { if (el._shadowRoot) return null; } catch (_) {}
+            const cand = f.cand;
+            cand.length = 0;
+            const stamp = ++f.stamp;
+            const oth = f.other;
+            for (let i = 0; i < oth.length; i++) cand.push(oth[i]);
+            const tag = __kyItTag(el);
+            let a = f.bTag.get(tag);
+            if (a) for (let i = 0; i < a.length; i++) cand.push(a[i]);
+            let cls = '';
+            try { cls = el.getAttribute ? (el.getAttribute('class') || '') : ''; } catch (_) { cls = ''; }
+            if (cls) {
+                const parts = String(cls).split(/\s+/);
+                for (let i = 0; i < parts.length; i++) {
+                    const p = parts[i];
+                    if (!p) continue;
+                    a = f.bCls.get(p);
+                    if (a) for (let k = 0; k < a.length; k++) cand.push(a[k]);
+                }
+            }
+            let idv = '';
+            try { idv = el.getAttribute ? (el.getAttribute('id') || '') : ''; } catch (_) { idv = ''; }
+            if (idv) {
+                a = f.bId.get(idv);
+                if (a) for (let i = 0; i < a.length; i++) cand.push(a[i]);
+            }
+            if (cand.length > 1) cand.sort(__kyItCandCmp);
+            const decls = Object.create(null);
+            let im = null;
+            for (let ci = 0; ci < cand.length; ci++) {
+                const ent = cand[ci];
+                if (ent.seen === stamp) continue;
+                ent.seen = stamp;
+                let m = false;
+                try { m = !!el.matches(ent.sel); } catch (_) { m = false; }
+                if (!m) continue;
+                const dv = ent.d;
+                for (let k = 0; k < dv.length; k += 3) {
+                    const key = dv[k], val = dv[k + 1], ip = dv[k + 2];
+                    if (ip) { decls[key] = val; if (!im) im = Object.create(null); im[key] = 1; }
+                    else if (!im || !im[key]) decls[key] = val;
+                }
+            }
+            // Inline style cascades last (same tail as __kyCssCascadeDecls,
+            // restricted to the properties this pass reads).
+            try {
+                const inline = el.style;
+                if (inline) {
+                    let pr = null;
+                    try { pr = inline.__declPrio ? inline.__declPrio() : null; } catch (_) { pr = null; }
+                    const raw = inline.__declStore ? inline.__declStore() : inline;
+                    let res = null;
+                    try { res = inline.__declResolved ? inline.__declResolved() : null; } catch (_) { res = null; }
+                    for (const k of Object.keys(raw)) {
+                        if (!__KY_IT_FAST_PROPS[k]) continue;
+                        let v = raw[k];
+                        if (typeof v !== 'string') continue;
+                        if (res && typeof res[k] === 'string') v = res[k];
+                        if (pr && pr[k] === 'important') { decls[k] = v; if (!im) im = Object.create(null); im[k] = 1; }
+                        else if (!im || !im[k]) decls[k] = v;
+                    }
+                }
+            } catch (_) {}
+            return decls;
+        }
+        // The element's own inline declarations, built exactly like the tail of
+        // `__kyCssCascadeDecls` (url()-resolved mirror wins over the raw
+        // serialization) but with no sheet walk at all.
+        function __kyItInlineDecls(el) {
+            const decls = Object.create(null);
+            try {
+                const at = el._attrs;
+                if (at && typeof at === 'object' && !at['style']) return __KY_IT_EMPTY_DECLS;
+            } catch (_) {}
+            try {
+                const inline = el.style;
+                if (inline) {
+                    const raw = inline.__declStore ? inline.__declStore() : inline;
+                    let res = null;
+                    try { res = inline.__declResolved ? inline.__declResolved() : null; } catch (_) {}
+                    for (const k of Object.keys(raw)) {
+                        const v = raw[k];
+                        if (typeof v !== 'string') continue;
+                        decls[k] = (res && typeof res[k] === 'string') ? res[k] : v;
+                    }
+                }
+            } catch (_) {}
+            return decls;
+        }
+        // The element's own cascaded declarations (undefined when absent),
+        // memoized for the duration of one innerText pass.
         function __kyItDecls(el) {
-            try { return __kyCssCascadeDecls(el) || Object.create(null); } catch (_) { return Object.create(null); }
+            const cx = __kyItCx;
+            if (cx) { const hit = cx.d.get(el); if (hit !== undefined) return hit; }
+            let d = null;
+            try {
+                if (cx && cx.inlineOnly) d = __kyItInlineDecls(el);
+                else if (cx) {
+                    d = __kyItFastDecls(cx, el);
+                    if (d === null || d === undefined) d = __kyCssCascadeDecls(el);
+                }
+                else d = __kyCssCascadeDecls(el);
+            } catch (_) { d = null; }
+            if (!d) d = __KY_IT_EMPTY_DECLS;
+            if (cx) { try { cx.d.set(el, d); } catch (_) {} }
+            return d;
+        }
+        // The element's used `display` (own declaration else UA default),
+        // memoized for the pass — the table helpers ask per sibling.
+        function __kyItDispOf(el) {
+            const cx = __kyItCx;
+            if (cx) { const hit = cx.p.get(el); if (hit !== undefined) return hit; }
+            const v = __kyItDisplay(el, __kyItDecls(el), __kyItTag(el));
+            if (cx) { try { cx.p.set(el, v); } catch (_) {} }
+            return v;
         }
         // The nearest ancestor-or-self cascaded value of an INHERITED
         // property. innerText's rendered-text collection steps read the
@@ -19476,7 +20033,7 @@ function __kyCssIsRendered(el) {
             let n = el;
             while (n && n.nodeType === 1) {
                 let d = null;
-                try { d = __kyCssCascadeDecls(n); } catch (_) { d = null; }
+                try { d = __kyItDecls(n); } catch (_) { d = null; }
                 if (d && d[prop] !== undefined) return d[prop];
                 n = n.parentNode;
             }
@@ -19555,48 +20112,55 @@ function __kyCssIsRendered(el) {
             if (insideSvg && __KY_IT_SVG_NOBOX[tag]) return false;
             return true;
         }
-        // The table-cell boxes that share `el`'s enclosing table-row box.
-        function __kyItCellsInRow(el) {
+        // KYVELIX-W674A: the cell separator TAB is emitted for every
+        // table-cell box but the LAST in its row, and the row separator LF for
+        // every table-row box but the last in its table. Both used to be
+        // answered by re-walking the row / the WHOLE table subtree (one
+        // cascade per node) for every cell and row — O(rows^2) per pass.
+        // A forward scan in tree order finds the next box immediately (cells
+        // and rows are adjacent siblings), so the whole pass stays linear.
+        function __kyItCellHasNext(el) {
             const p = el.parentNode;
-            if (!p || p.nodeType !== 1) return [el];
+            if (!p || p.nodeType !== 1) return false;
             const ptag = __kyItTag(p);
-            const pd = __kyItDisplay(p, __kyItDecls(p), ptag);
-            if (ptag === 'tr' || pd === 'table-row' || pd === 'table' || pd === 'inline-table') {
-                const cells = [];
-                for (const c of p.childNodes) {
-                    if (c.nodeType !== 1) continue;
-                    if (c === el) { cells.push(c); continue; }
-                    const ct = __kyItTag(c);
-                    if (__kyItDisplay(c, __kyItDecls(c), ct) === 'table-cell') cells.push(c);
-                }
-                return cells;
+            const pd = __kyItDispOf(p);
+            if (!(ptag === 'tr' || pd === 'table-row' || pd === 'table' || pd === 'inline-table')) return false;
+            let s = el.nextSibling;
+            while (s) {
+                if (s.nodeType === 1 && __kyItDispOf(s) === 'table-cell') return true;
+                s = s.nextSibling;
             }
-            return [el];
+            return false;
         }
-        // The table-row boxes of the nearest ancestor table box (nested
-        // tables excluded).
-        function __kyItRowsInTable(row) {
-            let t = row.parentNode;
-            while (t && t.nodeType === 1) {
-                const tt = __kyItTag(t);
-                if (__kyItDisplay(t, __kyItDecls(t), tt) === 'table' ||
-                    __kyItDisplay(t, __kyItDecls(t), tt) === 'inline-table') break;
-                t = t.parentNode;
+        // Does the box `n` contain a table-row box? (a nested table is its own
+        // table box — html spec: rows of a nested table do not join the outer
+        // one).
+        function __kyItRowInside(n) {
+            const d = __kyItDispOf(n);
+            if (d === 'table' || d === 'inline-table') return false;
+            if (d === 'table-row') return true;
+            const kids = n.childNodes || [];
+            for (let i = 0; i < kids.length; i++) {
+                if (kids[i].nodeType === 1 && __kyItRowInside(kids[i])) return true;
             }
-            if (!t || t.nodeType !== 1) return [row];
-            const rows = [];
-            const walk = (n) => {
-                for (const c of n.childNodes) {
-                    if (c.nodeType !== 1) continue;
-                    const ct = __kyItTag(c);
-                    const d = __kyItDisplay(c, __kyItDecls(c), ct);
-                    if (d === 'table' || d === 'inline-table') continue;
-                    if (d === 'table-row') rows.push(c);
-                    walk(c);
+            return false;
+        }
+        // Is there a table-row box after `row` inside the same table box?
+        function __kyItRowHasNext(row) {
+            let n = row;
+            while (n && n.nodeType === 1) {
+                let s = n.nextSibling;
+                while (s) {
+                    if (s.nodeType === 1 && __kyItRowInside(s)) return true;
+                    s = s.nextSibling;
                 }
-            };
-            walk(t);
-            return rows.length ? rows : [row];
+                const p = n.parentNode;
+                if (!p || p.nodeType !== 1) return false;
+                const pd = __kyItDispOf(p);
+                if (pd === 'table' || pd === 'inline-table') return false;
+                n = p;
+            }
+            return false;
         }
         // A CSS length that computes to zero (`0`, `0px`, `0%`, …).
         function __kyItZeroLen(v) {
@@ -19666,6 +20230,25 @@ function __kyCssIsRendered(el) {
         // filtering mode, whether the parent blockifies its items, whether
         // this node is a direct child of a table box, and the shared
         // "first text box emitted" flag.
+        // KYVELIX-W714A: flat-tree child list for one element of the rendered
+        // text collection (extraction mode only — see __kyItNewCx `flat`).
+        // A shadow host's shadow root stands in for its children; a <slot>
+        // renders its assigned nodes (and its own children as fallback).
+        function __kyItFlatKids(el, st) {
+            if (!st || st.flat !== true || !el || el.nodeType !== 1) return el ? el.childNodes : [];
+            if (el._shadowRoot && el._shadowRoot.childNodes) return el._shadowRoot.childNodes;
+            return el.childNodes;
+        }
+        function __kyItFlatSlotKids(el, st) {
+            const own = (el && el.childNodes) ? el.childNodes : [];
+            if (!st || st.flat !== true || !el || el.nodeType !== 1) return own;
+            if (el.localName !== 'slot' || typeof el.assignedNodes !== 'function') return own;
+            let an = null;
+            try { an = el.assignedNodes(); } catch (_) { an = null; }
+            // dom spec "find flattened slottables": manual slot assignment and
+            // a slot outside a shadow tree both yield [] -> fallback content.
+            return (an && an.length) ? an : own;
+        }
         function __kyItCollect(node, st, out) {
             if (node.nodeType === 3) {
                 // A Text node contributes only when it is visible and every
@@ -19745,10 +20328,12 @@ function __kyCssIsRendered(el) {
                 inTable: __kyItTableCtx(disp),
                 blockify: st.blockify || disp === 'flex' || disp === 'grid',
                 fb: st.fb,
+                flat: st.flat,
             };
             // A closed <details> renders only its <summary> (the
             // ::details-content slot is content-visibility:hidden).
-            let kids = el.childNodes;
+            let kids = st.flat === true ? __kyItFlatKids(el, st) : el.childNodes;
+            if (st.flat === true && tag === 'slot') kids = __kyItFlatSlotKids(el, st);
             if (tag === 'details' && !el.hasAttribute('open')) {
                 kids = [];
                 for (const c of el.childNodes) {
@@ -19756,16 +20341,17 @@ function __kyCssIsRendered(el) {
                 }
             }
             const asStart = out.length;
-            // A replaced element's descendants generate no CSS boxes.
-            if (!__KY_IT_REPLACED[tag]) {
-                for (const c of kids) __kyItCollect(c, sub, out);
-            }
             // Everything below only applies to a VISIBLE, rendered box (spec
-            // steps 2 and 3 return the children's items untouched).
-            if (vis !== 'visible' || !rendered) return;
+            // steps 2 and 3 return the children's items untouched). It is
+            // decided BEFORE the walk: the box's own display/float/position do
+            // not depend on its children, so the required-line-break items can
+            // be emitted in place. (KYVELIX-W674A: they used to be spliced in
+            // at `asStart` AFTER the subtree was collected, which shifted every
+            // item of the subtree — O(n*depth) per pass.)
+            const emit = (vis === 'visible' && rendered) &&
+                !(inSel && tag !== 'optgroup' && tag !== 'option');
             const used = sub.blockify ? __kyItBlockify(disp) : disp;
-            if (inSel && tag !== 'optgroup' && tag !== 'option') return;
-            const atomic = __kyItAtomic(used, tag);
+            const atomic = emit && __kyItAtomic(used, tag);
             // css-display: a float or an absolutely-positioned box is
             // block-level (html spec note under the rendered text collection
             // steps: "Floats and absolutely-positioned elements fall into
@@ -19773,16 +20359,21 @@ function __kyCssIsRendered(el) {
             // the element's own declarations matter.
             const fl = decls['float'] !== undefined ? __kyItNorm(decls['float']) : '';
             const pos = decls['position'] !== undefined ? __kyItNorm(decls['position']) : '';
-            const blockish = __kyItBlockLevel(used) ||
-                (fl !== '' && fl !== 'none') || pos === 'absolute' || pos === 'fixed';
+            const blockish = emit && (__kyItBlockLevel(used) ||
+                (fl !== '' && fl !== 'none') || pos === 'absolute' || pos === 'fixed');
             // A <p> always contributes 2 line breaks, any other block-level
-            // box 1 — appended at BOTH the beginning and the end of items
+            // box 1 — emitted at BOTH the beginning and the end of items
             // (html spec rendered text collection steps).
-            const lead = (tag === 'p') ? { k: 'rlc', n: 2 }
+            const lead = !emit ? null : (tag === 'p') ? { k: 'rlc', n: 2 }
                 : (blockish) ? { k: 'rlc', n: 1 } : null;
-            const trail = lead;
+            if (lead) out.push(lead);
+            if (atomic) out.push({ k: 'as' });
+            // A replaced element's descendants generate no CSS boxes.
+            if (!__KY_IT_REPLACED[tag]) {
+                for (const c of kids) __kyItCollect(c, sub, out);
+            }
+            if (!emit) return;
             if (atomic) {
-                out.splice(asStart, 0, { k: 'as' });
                 // An atomic inline box establishes its own formatting context,
                 // so its own leading/trailing collapsible whitespace is at a
                 // line edge and is removed (WPT getter-tests.js "Leading/
@@ -19798,22 +20389,18 @@ function __kyCssIsRendered(el) {
                     out[last].trailTrim = true;
                 }
             }
-            if (lead) out.splice(asStart, 0, lead);
             // css-tables: a table-cell box is separated from the next cell in
             // its row by a TAB and a table-row box from the next row by a LF,
             // APPENDED to the box's items (html spec rendered text collection
             // steps — unlike <p>/block-level, these are not also prepended).
-            // `__kyItCellsInRow` / `__kyItRowsInTable` return the sibling
-            // boxes so the LAST one in each group contributes nothing.
+            // The LAST box in each group contributes nothing.
             if (used === 'table-cell') {
-                const cells = __kyItCellsInRow(el);
-                if (cells.length && cells[cells.length - 1] !== el) out.push({ k: 'tab' });
+                if (__kyItCellHasNext(el)) out.push({ k: 'tab' });
             } else if (used === 'table-row') {
-                const rows = __kyItRowsInTable(el);
-                if (rows.length && rows[rows.length - 1] !== el) out.push({ k: 'lf' });
+                if (__kyItRowHasNext(el)) out.push({ k: 'lf' });
             }
             if (atomic) out.push({ k: 'ae' });
-            if (trail) out.push(trail);
+            if (lead) out.push(lead);
         }
         // html spec "get the text steps" flattening: drop empty strings, drop
         // leading/trailing runs of required line break counts, and replace each
@@ -19919,6 +20506,23 @@ function __kyCssIsRendered(el) {
             // innerText / outerText are not supported on SVG or MathML
             // elements (WPT getter-tests.js "Support on non-HTML elements").
             if (el.namespaceURI === SVG_NS || el.namespaceURI === MATH_NS) return undefined;
+            // KYVELIX-W674A: one pass-local style/visibility context for the
+            // whole call (memoized cascade + used display, inline-only when the
+            // lazy-CSS gate is still pending). KYVELIX-W698A: the PREVIOUS
+            // context is restored (not nulled) in the finally, so a re-entrant
+            // innerText (a page-patched accessor or a custom-element callback
+            // reading innerText from inside the outer pass) no longer destroys
+            // the outer pass's memo/index — and a throw can never leak the
+            // context into the next call either.
+            const __kyItPrevCx = __kyItCx;
+            __kyItCx = __kyItNewCx();
+            try {
+                return __kyItTextIn(el);
+            } finally {
+                __kyItCx = __kyItPrevCx;
+            }
+        }
+        function __kyItTextIn(el) {
             // KYVELIX-W416A: when lazy CSS is pending (no sheet materialized),
             // innerText uses the DOM-only inline visibility hook instead of
             // forcing the full CSS cascade. Does NOT escalate the lazy gate.
@@ -19953,9 +20557,17 @@ function __kyCssIsRendered(el) {
                 inTable: __kyItTableCtx(disp0),
                 blockify: disp0 === 'flex' || disp0 === 'grid',
                 fb: { done: false },
+                // KYVELIX-W714A: flat-tree walk (shadow roots + slots) for the
+                // extraction path only.
+                flat: (__kyItCx && __kyItCx.flat === true),
             };
             try {
-                for (const c of el.childNodes) __kyItCollect(c, st, items);
+                // The root may itself be a shadow host (or a <slot>), so the
+                // first child list goes through the same flat-tree helpers.
+                const __rootKids = st.flat === true
+                    ? ((tag === 'slot') ? __kyItFlatSlotKids(el, st) : __kyItFlatKids(el, st))
+                    : el.childNodes;
+                for (const c of __rootKids) __kyItCollect(c, st, items);
             } finally {
                 __kyItInlineVis = null;
             }
@@ -25216,6 +25828,10 @@ function __kyCssIsRendered(el) {
             // like every other node's.
             __kyInt.__kyInstallLiveKids(root);
             host.shadowRoot = root;
+            // KYVELIX-W714A: document-wide "a shadow root exists" counter — the
+            // gate that makes flat-tree extraction free on pages without
+            // shadow DOM (see __kyShadowFlatText / __kyItNewCx).
+            try { __kyInt.__kyShadowHosts = (__kyInt.__kyShadowHosts | 0) + 1; } catch (_) {}
             return root;
         };
         // dom spec: innerHTML is a ShadowRoot PROTOTYPE accessor (each root
@@ -29104,7 +29720,7 @@ function __kyCssIsRendered(el) {
                     }
                 }
                 __namedWinIndexSeen.clear();
-                globalThis.__namedWinActive = false;
+                __namedWinActive = false;
             } catch (_) {}
         }
         let __domVersion = 0;
@@ -29155,17 +29771,17 @@ function __kyCssIsRendered(el) {
             if (__kyParserAttr) {
                 // Parser token attributes: arm named access once, skip the
                 // per-attribute tree walk + sync (bracketed at scripts/end).
-                if (el._attrs && (el._attrs['id'] || el._attrs['name'])) globalThis.__namedWinActive = true;
+                if (el._attrs && (el._attrs['id'] || el._attrs['name'])) __namedWinActive = true;
                 return;
             }
             let r = el; while (r.parentNode) r = r.parentNode;
             if (!r || r.nodeType !== 9) return;
-            if (el.getAttribute('id') || el.getAttribute('name')) globalThis.__namedWinActive = true;
-            if (globalThis.__namedWinActive) __kyNamedSyncNow();
+            if (el.getAttribute('id') || el.getAttribute('name')) __namedWinActive = true;
+            if (__namedWinActive) __kyNamedSyncNow();
         }
         function __namedTreeChanged(a, b, p) {
             __domVersion++;
-            if (!globalThis.__namedWinActive) return;
+            if (!__namedWinActive) return;
             // KYVELIX-W478A: inside a mutation batch the named sync is already
             // deferred to batch end (KYVELIX-DOM37) — do not walk the inserted
             // subtree per append just to decide whether to defer.
@@ -30078,6 +30694,22 @@ function __kyCssIsRendered(el) {
             // First descendant <base> in the HTML namespace carrying an
             // href content attribute, in tree order (xml:base and non-HTML
             // <base> elements never contribute).
+            // KYVELIX-W698A: memoize per document on the DOM mutation epoch.
+            // This walk reads every node in the document, and it sits under
+            // `Node.prototype.baseURI` -> `__kyDocBaseURL`, which the CSS
+            // cascade calls once per sheet per CASCADE — i.e. once per element
+            // per pass. Unmemoized that made every cascade O(documentSize)
+            // (measured: one `document.baseURI` read = 10-14 ms on a 1,229
+            // element page, and innerText after CSS escalation 20.5 s, growing
+            // as n^1.9). `__kyDomEpoch` is bumped by every tree, attribute and
+            // text mutation (W463A), so the memo is exact: a <base> element
+            // inserted/removed, or one of its attributes touched, invalidates
+            // it. The element's own href is still re-validated by
+            // `__kyBaseElFrozenURL` on every use, so an href edit alone can
+            // never serve a stale frozen URL.
+            try {
+                if (doc && doc._kyBaseElEpoch === __kyDomEpoch) return doc._kyBaseElCache || null;
+            } catch (_) {}
             let found = null;
             (function walk(n) {
                 if (found) return;
@@ -30091,6 +30723,10 @@ function __kyCssIsRendered(el) {
                     }
                 }
             })(doc);
+            try {
+                doc._kyBaseElEpoch = __kyDomEpoch;
+                doc._kyBaseElCache = found;
+            } catch (_) {}
             return found;
         }
         function __kyBaseElFrozenURL(baseEl, doc) {
@@ -30184,9 +30820,9 @@ function __kyCssIsRendered(el) {
         function __kyNamedActivate(node) {
             // Window named access (html spec): dynamically-inserted elements
             // with id/name activate the live named-property sync.
-            if (node && node.nodeType === 1 && !globalThis.__namedWinActive
+            if (node && node.nodeType === 1 && !__namedWinActive
                 && (node._id || (node._attrs && node._attrs['name'] !== undefined))) {
-                globalThis.__namedWinActive = true;
+                __namedWinActive = true;
                 // KYVELIX-DOM37: batch-deferred (see __kyNamedSyncNow).
                 __kyNamedSyncNow();
             }
@@ -30447,7 +31083,7 @@ function __kyCssIsRendered(el) {
             // fire in a later microtask, so they observe the synced state.
             if (__kyPostConnDepth === 0 && __kyNamedDirty) {
                 __kyNamedDirty = false;
-                if (globalThis.__namedWinActive) __syncWindowNamed();
+                if (__namedWinActive) __syncWindowNamed();
             }
             // A batch that ends while a drain is already running does NOT flush
             // here: its nodes stay queued and the outer drain's next batch
@@ -31614,6 +32250,41 @@ function __kyCssIsRendered(el) {
             }
             return false;
         }
+        // KYVELIX-W751A: a two-argument `import(…)` is only DYNAMIC IMPORT
+        // syntax in EXPRESSION position. A member/method named `import` is
+        // ordinary JavaScript:
+        //   * `static import(N,g){…}` — Polymer's legacy static, present in
+        //     YouTube's 8.78 MB `late,app` bundle (line 641),
+        //   * `import(N,g){…}` — a class or object-literal method,
+        //   * `a.import(x,y)` / `a?.import(x,y)` — a member call,
+        //   * `#import(a,b)` — a private method,
+        //   * `static async import(…)`, `get import()`, `set import(v)`.
+        // The W296A rewrite had no notion of position: it replaced EVERY
+        // `import` whose argument list held a top-level comma, so
+        // `static import(N,g)` became `static globalThis[…].__kyvelix_dyn_
+        // import(N,g)` and the WHOLE classic script failed to COMPILE
+        // (`SyntaxError: expecting ';'`) — nothing in it ran. That is what
+        // zeroed YouTube's hydration (W748A bisected the bundle to exactly
+        // that token: renaming it made the bundle run ~4,600 lines further).
+        // Detection, in the order the scanner can answer it cheaply:
+        //   1. the previous non-space character is `.` or `#`
+        //      (member access / private name) — never an import keyword;
+        //   2. the previous word is a modifier that can only precede a
+        //      METHOD definition (`static get set async`);
+        //   3. the `)` closing the argument list is followed by `{` — a
+        //      method definition body, never a call.
+        const __KY_IMPORT_METHOD_KW = { 'static': 1, 'get': 1, 'set': 1, 'async': 1 };
+        function __kyImportExprPos(src, p, prev, prevWord) {
+            if (prev === '.' || prev === '#') return false;
+            if (__KY_IMPORT_METHOD_KW[prevWord]) return false;
+            const close = __kyModBalanced(src, p, '(', ')');
+            if (close < 0) return false;
+            // `) {` — a method definition (class body / object literal) or a
+            // function-like declaration, never a call expression.
+            const q = __kyModSkipWs(src, close);
+            if (src.charAt(q) === '{') return false;
+            return true;
+        }
         // Rewrite every two-argument dynamic `import(…)` in a CLASSIC script
         // to the internal registry's loader. The evaluated script runs in
         // global scope (it does not share this block's scope — that is why
@@ -31621,6 +32292,7 @@ function __kyCssIsRendered(el) {
         // replacement is spelled out through the internal symbol rather than
         // as a bare identifier. Returns the source unchanged when there is
         // nothing to rewrite, so the common case costs one indexOf.
+        // KYVELIX-W751A: `__kyImportExprPos` gates every rewrite (above).
         function __kyClassicImportAttrs(src) {
             const s = String(src);
             if (s.indexOf('import') < 0) return s;
@@ -31649,7 +32321,8 @@ function __kyCssIsRendered(el) {
                         && s.charCodeAt(i + 2) === 112 && s.charCodeAt(i + 3) === 111
                         && s.charCodeAt(i + 4) === 114 && s.charCodeAt(i + 5) === 116) {
                         const p = __kyModSkipWs(s, j);
-                        if (s.charCodeAt(p) === 40 && __kyImportHasAttrs(s, p)) {
+                        if (s.charCodeAt(p) === 40 && __kyImportHasAttrs(s, p)
+                            && __kyImportExprPos(s, p, prev, prevWord)) {
                             if (!chunks) chunks = [];
                             chunks.push(s.slice(last, i));
                             chunks.push('globalThis[Symbol.for("kyvelix.internal")].__kyvelix_dyn_import');
@@ -31690,8 +32363,99 @@ function __kyCssIsRendered(el) {
                 __kySp.pre_import_bytes = (__kySp.pre_import_bytes || 0) + __kySrc.length;
             }
             const __kyPfC1 = __kyPfC ? performance.now() : 0;
-            __kyInt.__kyvelix_eval_script(__kyPre);
+            // KYVELIX-W751A: COMPILE-FAIL FALLBACK. The import-attributes
+            // rewrite is a source transform; if it ever turns valid input into
+            // syntax the engine rejects, the whole classic script fails to
+            // COMPILE and every statement in it is lost (YouTube's 8.78 MB
+            // bundle produced zero side effects that way — W748A). A
+            // SyntaxError is thrown BEFORE anything runs, so evaluating the
+            // ORIGINAL source instead cannot re-execute an effect. Retry
+            // exactly once, only when the source was actually rewritten and
+            // only for a syntax-class error (a runtime throw has already run
+            // statements and must never be replayed). The counter is exposed
+            // on the internal registry so a future wave can see how often the
+            // transform misfires.
+            try {
+                __kyInt.__kyvelix_eval_script(__kyPre);
+            } catch (__kyE1) {
+                if (__kyPre !== __kySrc && __kyClassicIsSyntaxError(__kyE1)) {
+                    __kyInt.__kyClassicRewriteFails = (__kyInt.__kyClassicRewriteFails | 0) + 1;
+                    try {
+                        __kyInt.__kyvelix_eval_script(__kySrc);
+                    } catch (__kyE2) {
+                        __kyClassicFailNote(__kyE2);
+                        throw __kyE2;
+                    }
+                } else {
+                    __kyClassicFailNote(__kyE1);
+                    throw __kyE1;
+                }
+            }
             if (__kyPfC) __kyParsePerfSpan('pre_eval', __kyPfC1);
+        }
+        // KYVELIX-W751A: is `e` a compile/parse failure (safe to re-evaluate
+        // the original source) rather than a runtime throw (not safe)?
+        function __kyClassicIsSyntaxError(e) {
+            try {
+                if (!e) return false;
+                const name = String((e && e.name) || '');
+                if (name === 'SyntaxError') return true;
+                const msg = String((e && e.message) || e);
+                return /syntax\s*error|expecting\s|unexpected\s+(token|end|identifier|number|string)|invalid\s+(token|character)|unterminated/i.test(msg);
+            } catch (_) {
+                return false;
+            }
+        }
+        // KYVELIX-W751A: publish the classic-script import rewriter and its
+        // compile-failure classifier so the cdp regression test
+        // (`crates/cdp/tests/w751a_prelude.rs`) can drive them on the SHIPPED
+        // prelude/bytecode instead of a copy, and so a future wave can inspect
+        // one script's rewrite from the CDP console.
+        try {
+            __kyInt.__kyClassicImportAttrs = __kyClassicImportAttrs;
+            __kyInt.__kyClassicIsSyntaxError = __kyClassicIsSyntaxError;
+            __kyInt.__kyClassicFailNote = __kyClassicFailNote;
+        } catch (_) {}
+        // KYVELIX-W751A: record a classic-script eval failure. Counted for
+        // EVERY classic path (the main-document live parse calls
+        // __kyClassicEval directly and then discards the throw, so a counter
+        // only inside __kyRunScript would never see a parser-inserted script's
+        // compile error). A COMPILE failure is the class that leaves a page
+        // silently empty — the page's own window.onerror (YouTube's `yterr`)
+        // hides it from `__reportError` — so it is counted separately and, in
+        // extraction/perf runs only, emitted as one console diagnostic line
+        // carrying the URL. Never throws: this runs inside a catch handler.
+        function __kyClassicFailNote(e) {
+            try {
+                if (!e || typeof e !== 'object') return;
+                if (e.__kyNoted === true) return;
+                try { e.__kyNoted = true; } catch (_) {}
+                __kyInt.__kyScriptErrors = (__kyInt.__kyScriptErrors | 0) + 1;
+                if (!__kyClassicIsSyntaxError(e)) return;
+                __kyInt.__kyScriptCompileFails = (__kyInt.__kyScriptCompileFails | 0) + 1;
+                let d = null, el = null;
+                try { d = globalThis.document || null; } catch (_) { d = null; }
+                try { el = (d && d.currentScript) || null; } catch (_) { el = null; }
+                const srcAttr = (el && el.getAttribute) ? el.getAttribute('src') : null;
+                let where = '';
+                if (srcAttr) {
+                    try {
+                        where = resolveUrl((d && (d._url || d.URL)) || '', String(srcAttr)) || String(srcAttr);
+                    } catch (_) { where = String(srcAttr); }
+                } else if (d && d._scriptEls) {
+                    try {
+                        const i = el ? d._scriptEls.indexOf(el) : -1;
+                        where = 'inline#' + i + '@' + String((d && (d.URL || d._url)) || '');
+                    } catch (_) { where = 'inline@'; }
+                } else {
+                    where = 'classic@' + String((d && (d.URL || d._url)) || '');
+                }
+                const msg = String((e && e.message) || e).replace(/\s+/g, ' ').slice(0, 300);
+                if (__kyInt.__kyLogScriptFail === true || __kyInt.__kyExtractMode === true) {
+                    try { console.error('[kyvelix] script compile failed: ' + where + ' :: ' + msg); } catch (_) {}
+                }
+                try { __kyInt.__kyScriptLastFail = { url: where, msg: msg }; } catch (_) {}
+            } catch (_) {}
         }
         // html spec "execute the script block" for a module script: the
         // module graph is fetched and evaluated, then a load/error event
@@ -32043,6 +32807,10 @@ function __kyCssIsRendered(el) {
             // KYVELIX-W309A: inline classic script eval end marker.
             __kyScriptMark(__kyScriptId, 'scriptEvalEnd', '');
         }
+        // KYVELIX-W751A: publish "prepare the script element" for the
+        // attribute-change steps (a `src` set on an already-connected script —
+        // see __kyResourceAttrHook, which is in an outer scope).
+        try { __kyInt.__kyScriptPrepare = __kyPrepareScript; } catch (_) {}
         // html spec "execute the script block": run the code as global script
         // with document.currentScript pointing at the element.
         function __kyRunScript(el, code) {
@@ -32107,6 +32875,16 @@ function __kyCssIsRendered(el) {
                 // dom-tree-accessors/Document.currentScript.html
                 // "script-window-error", whose two cases are a compile error
                 // and a runtime error.
+                // KYVELIX-W751A: a COMPILE failure is otherwise invisible —
+                // `__reportError` hands it to the page's own window.onerror
+                // and a page that swallows that (YouTube's `yterr`) leaves the
+                // engine with no record at all (W748A spent a whole wave
+                // bisecting an 8.78 MB bundle for a SyntaxError the engine had
+                // already seen). `__kyClassicFailNote` counts it once (the
+                // error object is marked, so the __kyClassicEval frame inside
+                // this eval does not double-count) and emits one gated
+                // diagnostic line carrying the script's URL.
+                try { __kyClassicFailNote(e); } catch (_) {}
                 try { __reportError(e); } catch (_) {}
                 try { console.error(e); } catch (_) {}
             } finally {
@@ -34320,9 +35098,9 @@ function __kyCssIsRendered(el) {
                 // HTML script path below — a foreign (SVG/MathML) script is
                 // still a parser-inserted script that runs at its tree
                 // position, so bare globals for id'd elements must resolve.
-                if (globalThis.__namedWinActive
-                    && __domVersion !== globalThis.__kyNamedParseSyncVer) {
-                    globalThis.__kyNamedParseSyncVer = __domVersion;
+                if (__namedWinActive
+                    && __domVersion !== __kyNamedParseSyncVer) {
+                    __kyNamedParseSyncVer = __domVersion;
                     const __kyPn0 = __kyInt.__kyPerfParse === true ? performance.now() : 0;
                     __kyNamedSyncNow();
                     if (__kyPn0) __kyParsePerfSpan('named', __kyPn0);
@@ -35274,7 +36052,7 @@ function __kyCssIsRendered(el) {
                 // globalThis sync before each parser-inserted script runs.
                 if (opts && opts.onScript && node.nodeType === 1 && node._attrs
                     && (node._attrs['id'] != null || node._attrs['name'] != null)) {
-                    globalThis.__namedWinActive = true;
+                    __namedWinActive = true;
                     // Bump the DOM version so the script-execution path's
                     // named-access sync is not skipped as "unchanged" (the
                     // parser inserts via childNodes.push, which does not go
@@ -37670,9 +38448,9 @@ function __kyCssIsRendered(el) {
                             // with no id/name attribute pay nothing. The
                             // __domVersion check keeps this to ONE tree walk
                             // per document change (not per script).
-                            if (globalThis.__namedWinActive
-                                && __domVersion !== globalThis.__kyNamedParseSyncVer) {
-                                globalThis.__kyNamedParseSyncVer = __domVersion;
+                            if (__namedWinActive
+                                && __domVersion !== __kyNamedParseSyncVer) {
+                                __kyNamedParseSyncVer = __domVersion;
                                 const __kyPn0 = __kyPf ? __kyPfNow() : 0;
                                 __kyNamedSyncNow();
                                 if (__kyPn0) __kyPfSpans.named = (__kyPfSpans.named || 0) + (__kyPfNow() - __kyPn0);
@@ -39679,6 +40457,13 @@ function __kyCssIsRendered(el) {
                     loc.reload = function() { __kyPopupNavigate(url); };
                 } catch (_) {}
             }
+            // KYVELIX-W759A: interface identity (Location.prototype) — the
+            // object is rebuilt on every navigation, so it is adopted at the
+            // single creation point. `__kyW759Adopt` is a lexical binding of
+            // the same script; a load that runs during the prelude's own
+            // evaluation (the initial about:blank) is in its TDZ, hence the
+            // guard.
+            try { if (typeof __kyW759Adopt === 'function') __kyW759Adopt(loc, globalThis.Location); } catch (_) {}
             return loc;
         }
         function setLocation(url) {
@@ -40986,15 +41771,21 @@ function __firstTitle(d) {
             get bgColor() { const b = this.body; const v = b && b._attrs['bgcolor']; return v === undefined ? '' : v; },
             set bgColor(v) { const b = this.body; if (b) b.setAttribute('bgcolor', v === null ? '' : String(v)); },
             get all() {
-                // KYVELIX-W199A: document.all is a live HTMLAllCollection.
-                // Chrome's [[IsHTMLDDA]] poison makes `typeof document.all`
-                // "undefined" and `document.all == null` true — QuickJS
-                // cannot trap `typeof`, so the value is a real collection
-                // object whose ToPrimitive yields undefined (== null holds,
-                // String() is "undefined") and whose NAMED properties are
-                // hidden: `document.all.war` is undefined even for
-                // <applet name=war> (WPT html/dom/historical.html).
-                return this.__cachedColl('all', () => __collectWhere(this, () => true));
+                // KYVELIX-W759A: Chrome's `document.all` is an
+                // [[IsHTMLDDA]] object: `typeof document.all` is
+                // "undefined", `!!document.all` is false and
+                // `document.all == null` is true, while the value is still a
+                // live HTMLAllCollection for every other purpose. No JS value
+                // can have `typeof === "undefined"` unless it IS undefined,
+                // so the three checks that every headless-detection script
+                // performs can only be matched by returning `undefined`
+                // (QuickJS/JSC expose no IsHTMLDDA hook; V8 hard-wires it).
+                // W752A measured the old collection here as a top-tier tell
+                // (`typeof` "object", truthy, `!= null`). The cost is that
+                // `.length` / named access on `document.all` now throw, which
+                // is the one Chrome behaviour that cannot be reproduced
+                // without a native IsHTMLDDA slot — see the wave report.
+                return undefined;
             },
             adoptNode: function(n) {
                 // dom spec adoptNode: adopting a Document throws
@@ -42568,17 +43359,17 @@ function __kyDefaultUA() {
                 // KYVELIX-W406A: the parser already armed __namedWinActive
                 // for any id/name element, so a live document that has one
                 // does not need another full-tree scan to prove it.
-                const hasNamed = globalThis.__namedWinActive === true
+                const hasNamed = __namedWinActive === true
                     || __collectWhere(d, el => el.hasAttribute('id') || el.hasAttribute('name')).length > 0;
                 if (hasNamed) {
-                    globalThis.__namedWinActive = true;
+                    __namedWinActive = true;
                     const __kyPn0 = __kyInt.__kyPerfParse === true ? performance.now() : 0;
                     __syncWindowNamed();
                     // KYVELIX-W406A: record the synced DOM version so the
                     // immediately-following live-parse named checkpoint (no
                     // DOM mutation in between) does not repeat the whole-tree
                     // sync. Parser-script checkpoints already stamp this.
-                    globalThis.__kyNamedParseSyncVer = __domVersion;
+                    __kyNamedParseSyncVer = __domVersion;
                     if (__kyPn0) __kyParsePerfSpan('named', __kyPn0);
                 }
             }
@@ -42907,7 +43698,7 @@ function __kyDefaultUA() {
                 try { frameGlobalA.top = (globalThis.top !== undefined && globalThis.top !== null) ? globalThis.top : globalThis; } catch (_) {}
                 // Named access on the parent window (html spec): arm the
                 // sync so window[i]/frames[i] and <iframe name> resolve.
-                globalThis.__namedWinActive = true;
+                __namedWinActive = true;
                 try { __syncWindowNamed(); } catch (_) {}
                 // Window.frameElement / Window.name on the REAL frame global
                 // (cross-realm writes from the parent).
@@ -43706,6 +44497,10 @@ function __kyDefaultUA() {
                 try { __kyInt.__kyDclMarks = []; } catch (_) {}
                 try { __kyInt.__kyLoadDeferred = false; __kyInt.__kyLoadDeferTurns = 0; } catch (_) {}
                 try { __kyInt.__kyInMutationBatch = false; } catch (_) {}
+                // KYVELIX-W714A: the shadow-host counter is per DOCUMENT — a new
+                // navigation starts at 0, so a page that never calls
+                // attachShadow keeps taking the unchanged (tree) text paths.
+                try { __kyInt.__kyShadowHosts = 0; } catch (_) {}
                 try { __kyInt.__kyvelix_ce_pending = null; } catch (_) {}
                 try { __kyInt.__kyvelix_handles = {}; __kyInt.__kyvelix_next_handle = 0; } catch (_) {}
                 try { __kyInt.__kyDocCsp = ''; __kyInt.__kyDocReferrerPolicy = ''; __kyInt.__kyDocReferrerPolicyBase = ''; } catch (_) {}
@@ -44033,9 +44828,9 @@ function __kyDefaultUA() {
             // document order — it must see every id/name in the document).
             __kyW402Mark('named_start');
             const __kyPfNamed0 = __kyPf ? __kyPfNow() : 0;
-            if (globalThis.__namedWinActive
-                && __domVersion !== globalThis.__kyNamedParseSyncVer) {
-                globalThis.__kyNamedParseSyncVer = __domVersion;
+            if (__namedWinActive
+                && __domVersion !== __kyNamedParseSyncVer) {
+                __kyNamedParseSyncVer = __domVersion;
                 __kyNamedSyncNow();
             }
             if (__kyPf) __kyInt.__kyParseSpans.named = (__kyInt.__kyParseSpans.named || 0) + (__kyPfNow() - __kyPfNamed0);
@@ -51751,15 +52546,38 @@ __kyInt.__kyvelix_dcl = function() {
                 const t = n.nodeType;
                 if (t === 1) {
                     const rec = { t: 1, n: String(n.localName || n.tagName || 'div').toLowerCase(), a: {}, c: [] };
-                    try {
-                        const list = __kyAttrsOf(n);
-                        for (const a of (list || [])) {
-                            if (!a || a.name === 'style') continue;
-                            rec.a[a.name] = (a.value === undefined || a.value === null) ? '' : String(a.value);
-                        }
-                    } catch (_) {}
+                    // KYVELIX-W674A: read the attribute STORE directly when it
+                    // is present. `__kyAttrsOf` materializes (and caches) a live
+                    // Attr object for every attribute of every element, which
+                    // this batch only needs as name/value strings — it was the
+                    // bulk of a first innerText call (≈185 µs/element plus the
+                    // Attr objects' RSS).
+                    let rawAt = null;
+                    try { const at = n._attrs; if (at && typeof at === 'object') rawAt = at; } catch (_) {}
+                    if (rawAt) {
+                        try {
+                            for (const k of Object.keys(rawAt)) {
+                                if (k === 'style') continue;
+                                const v = rawAt[k];
+                                const z = k.indexOf('\u0000');
+                                rec.a[z >= 0 ? k.slice(z + 1) : k] = (v === undefined || v === null) ? '' : String(v);
+                            }
+                        } catch (_) {}
+                    } else {
+                        try {
+                            const list = __kyAttrsOf(n);
+                            for (const a of (list || [])) {
+                                if (!a || a.name === 'style') continue;
+                                rec.a[a.name] = (a.value === undefined || a.value === null) ? '' : String(a.value);
+                            }
+                        } catch (_) {}
+                    }
                     let inline = '';
-                    try { inline = (n.style && typeof n.style.cssText === 'string') ? n.style.cssText : ''; } catch (_) {}
+                    if (rawAt) {
+                        try { inline = rawAt['style'] ? String(rawAt['style']) : ''; } catch (_) {}
+                    } else {
+                        try { inline = (n.style && typeof n.style.cssText === 'string') ? n.style.cssText : ''; } catch (_) {}
+                    }
                     if (!inline) { try { inline = n._attrs ? String(n._attrs['style'] || '') : ''; } catch (_) {} }
                     if (inline) rec.s = inline;
                     try {
@@ -51774,6 +52592,20 @@ __kyInt.__kyvelix_dcl = function() {
                     for (let i = 0; i < kids.length; i++) {
                         const ci = visit(kids[i]);
                         if (ci >= 0) rec.c.push(ci);
+                    }
+                    // KYVELIX-W714A: a shadow host's shadow tree renders too, so
+                    // the inline/class visibility batch must carry it — otherwise
+                    // an element inside a shadow root has no batch entry and
+                    // class-based `display:none`/`visibility:hidden` inside a Web
+                    // Component was invisible to extraction. The shadow children
+                    // are attached under the HOST record so the Rust resolver's
+                    // ancestor-hidden propagation still applies.
+                    if (n._shadowRoot && n._shadowRoot.childNodes) {
+                        const sk = n._shadowRoot.childNodes;
+                        for (let i = 0; i < sk.length; i++) {
+                            const ci = visit(sk[i]);
+                            if (ci >= 0) rec.c.push(ci);
+                        }
                     }
                     return idx;
                 }
@@ -51833,10 +52665,292 @@ __kyInt.__kyvelix_dcl = function() {
                 } catch (_) { return null; }
             };
         } catch (_) {}
+        // ---- KYVELIX-W668A: O(1) deterministic stub geometry (extraction) ----
+        // WHY: in extraction mode the LEGACY JS-shim DOM path answered every
+        // geometry probe by serializing the WHOLE live DOM to the Rust stub
+        // provider (`__kyOffsetFlatten` + `JSON.stringify`, 78 ms per read at
+        // ~1k nodes — and `__kyStubLayoutTree` paid that cost PER NODE, i.e.
+        // O(n²) per hit test). A page-JS "write DOM, then read geometry" loop
+        // (the Amazon pattern) therefore burned 75–201 ms per read and starved
+        // the QuickJS lane: CDP silent > 30 s, 0/5 runs (W664A/W666A).
+        //
+        // FIX: when extraction + the stub-geometry gate are on (and the native
+        // DOM is not answering directly), geometry is the DETERMINISTIC
+        // per-tag box the VIRTUAL-VIEWPORT mode installs — same numbers, same
+        // determinism — computed in JS with NO document serialization and
+        // memoized per element, so repeated reads are O(1). The Rust stub is
+        // still available (`KYVELIX_SCRAPE_STUB_FAST=0`) and stays the
+        // authority for the native-DOM path.
+        //
+        // Visibility in this fast path is resolved from the per-element cascade
+        // (memoized under a cheap class/id/inline-style signature, so a DOM
+        // append does not force a recompute) plus an ancestor walk — a class
+        // or ancestor `display:none` still reports a zero box, exactly as the
+        // Rust stub did.
+        const __KY_W668_MEDIA = {
+            img: 1, video: 1, iframe: 1, embed: 1, object: 1, canvas: 1,
+            svg: 1, picture: 1, audio: 1, source: 1,
+        };
+        const __KY_W668_CONTROL = {
+            input: 1, button: 1, select: 1, textarea: 1, meter: 1,
+            progress: 1, fieldset: 1,
+        };
+        const __KY_W668_INLINE = {
+            a: 1, span: 1, b: 1, i: 1, u: 1, s: 1, em: 1, strong: 1,
+            small: 1, code: 1, kbd: 1, samp: 1, var: 1, abbr: 1, cite: 1,
+            q: 1, time: 1, mark: 1, bdi: 1, wbr: 1, del: 1, ins: 1,
+            label: 1, output: 1,
+        };
+        function __kyW668FastOn() {
+            const I = __kyInt;
+            if (!I) return false;
+            if (I.__kyScrapeGeometry !== true) return false;
+            if (I.__kyScrapeStubFast === false) return false;
+            // The native DOM answers layout-exact geometry itself (no shim
+            // walk), so never shadow it. A native-DOM fallback clears this
+            // flag, which is exactly when the fast stub takes over.
+            if (I.__kyNativeDomActive === true) return false;
+            return true;
+        }
+        function __kyW668Box(el) {
+            const tag = String(el.localName || el.tagName || '').toLowerCase();
+            const vw = __KY_VIEWPORT_W, vh = __KY_VIEWPORT_H;
+            if (tag === 'html' || tag === 'head') return [0, 0, vw, vh];
+            if (tag === 'body') {
+                return [8, 8, Math.max(0, vw - 16), Math.max(0, vh - 16)];
+            }
+            if (__KY_W668_MEDIA[tag]) return [240, 60, 800, 600];
+            if (__KY_W668_CONTROL[tag]) return [40, 120, 240, 40];
+            if (tag === 'li') return [80, 120, 1120, 40];
+            if (__KY_W668_INLINE[tag]) return [40, 40, 240, 20];
+            return [40, 80, 1200, 100];
+        }
+        // Visibility: `hidden`, UA no-box tags and the INLINE style are always
+        // checked (cheap, exact). Class/ancestor CSS hiding is resolved from
+        // (a) the already-cached W410A inline-visibility map when the
+        // extraction text pass built it, else (b) the per-element cascade —
+        // but only when stylesheets are parsed EAGERLY, because in extraction
+        // (lazy deferred shells) a cascade costs a document-wide sheet walk
+        // per mutation and would return no rules at all.
+        // Every record is memoized per element under a CHEAP signature
+        // (class / id / inline style / hidden attr) rather than under a global
+        // epoch: a global epoch is bumped by every DOM append, which would
+        // recompute the answer per read and re-create the very cost this fix
+        // removes.
+        function __kyW668SheetCount(doc) {
+            try { return (doc && doc.styleSheets) ? doc.styleSheets.length : 0; } catch (_) { return 0; }
+        }
+        // The per-element cascade is only worth its (document-wide) cost when
+        // sheets are parsed eagerly. In extraction mode stylesheets are LAZY
+        // deferred shells: `__kyDecls` would run a document-wide sheet walk per
+        // mutation for no rules at all — measured 16.6 ms per write→read cycle
+        // on a 1.7k-node document, i.e. exactly the cost this fix removes. So
+        // the cascade is skipped there and class visibility comes from the
+        // (already cached) W410A inline-visibility map when the extraction
+        // text pass has built it; otherwise inline/attr visibility decides.
+        function __kyW668UseCascade() {
+            try {
+                if (typeof __kyScrapeLazyCssOn === 'function') return !__kyScrapeLazyCssOn();
+            } catch (_) {}
+            try {
+                // Deferred sheets are in force only while the lazy gate is on
+                // AND the escalation has not run yet.
+                return !(__kyInt.__kyScrapeLazyCss === true
+                    && __kyInt.__kyCssLazyDone !== true);
+            } catch (_) { return true; }
+        }
+        function __kyW668Sig(el, ns, anc) {
+            let cls = '', id = '', st = '', hd = 0;
+            try { cls = (el.className === undefined || el.className === null) ? '' : String(el.className); } catch (_) {}
+            try { id = (el.id === undefined || el.id === null) ? '' : String(el.id); } catch (_) {}
+            try { st = (el.style && typeof el.style.cssText === 'string') ? el.style.cssText : ''; } catch (_) {}
+            try { hd = (el.hasAttribute && el.hasAttribute('hidden')) ? 1 : 0; } catch (_) {}
+            if (anc) return cls + '\u0001' + id + '\u0001' + st + '\u0001' + hd + '\u0001' + ns + '\u0002' + anc;
+            return cls + '\u0001' + id + '\u0001' + st + '\u0001' + hd + '\u0001' + ns;
+        }
+        // KYVELIX-W691A: the ancestor half of a cascade-dependent answer.
+        // `#a .b{display:none}` / `.hid .b{...}` make an element's OWN cascade
+        // depend on an ancestor, so the per-element memo key has to carry the
+        // ancestor chain's class/id state. Without it, classing (or
+        // un-classing) a parent after a lazy-CSS escalation left every
+        // descendant's memo answering stale — e.g. a honeypot that hides a
+        // subtree by classing the parent still reported a non-zero box.
+        // (Sibling-combinator / `:has()` answers stay approximated exactly as
+        // before: the chain covers ANCESTORS only.)
+        function __kyW668ChainSig(el) {
+            let cls = '', id = '';
+            try { cls = (el.className === undefined || el.className === null) ? '' : String(el.className); } catch (_) {}
+            try { id = (el.id === undefined || el.id === null) ? '' : String(el.id); } catch (_) {}
+            return cls + '\u0001' + id + '\u0003';
+        }
+        // { d: this element generates no box, v: its DECLARED visibility }
+        let __kyW668VisBusy = false;
+        function __kyW668OwnVis(el, ns, cascade, anc) {
+            const tag = String(el.localName || el.tagName || '').toLowerCase();
+            if (__KY_OFF_NOBOX[tag]) return { d: true, v: null };
+            const sig = __kyW668Sig(el, cascade ? ns : 0, cascade ? anc : '');
+            let c = null;
+            try { c = el._kyW668H; } catch (_) { c = null; }
+            if (c && c.sig === sig) return c;
+            let d = false, v = null;
+            try { if (el.hasAttribute && el.hasAttribute('hidden')) d = true; } catch (_) {}
+            if (!d || v === null) {
+                // Inline style is always cheap and exact (no cascade).
+                let inline = null;
+                try { inline = __kyStyleObj(el); } catch (_) { inline = null; }
+                if (inline) {
+                    const idisp = inline['display'];
+                    if (idisp !== undefined && String(idisp).trim().toLowerCase() === 'none') d = true;
+                    const ivis = inline['visibility'];
+                    if (ivis !== undefined) {
+                        const ivs = String(ivis).trim().toLowerCase();
+                        if (ivs) v = ivs;
+                    }
+                }
+            }
+            // A cascade can re-enter geometry (the computed-style builder asks
+            // the offset bridge for insets); leave the answer un-hidden rather
+            // than recurse — the caller's next read resolves it.
+            if (cascade && !__kyW668VisBusy) {
+                __kyW668VisBusy = true;
+                try {
+                    const decls = __kyDecls(el);
+                    if (decls) {
+                        const disp = decls['display'];
+                        if (disp !== undefined && String(disp).trim().toLowerCase() === 'none') d = true;
+                        const vis = decls['visibility'];
+                        if (vis !== undefined) {
+                            const vs = String(vis).trim().toLowerCase();
+                            if (vs) v = vs;
+                        }
+                    }
+                } catch (_) {
+                } finally {
+                    __kyW668VisBusy = false;
+                }
+            }
+            const rec = { sig: sig, d: d, v: v };
+            if (!__kyW668VisBusy) { try { el._kyW668H = rec; } catch (_) {} }
+            return rec;
+        }
+        // The W410A inline-visibility map, used as a "definitely HIDDEN"
+        // ORACLE — never to assert an element is visible. It is built by the
+        // extraction text pass (W463A, one batch per document); when it is
+        // present it is authoritative for class/ancestor/@media hiding
+        // (W455A/W468A), and it is ALSO consulted after its epochs moved (e.g.
+        // right after a lazy-CSS escalation): a stale "hidden" answer only
+        // makes the stub box zero, which is the safe direction for scraping —
+        // while a stale "visible" answer never overrides the fresh fallback.
+        // It is NEVER built here: a batch serializes the whole DOM, exactly the
+        // cost this fix removes.
+        function __kyW668VisMap(el) {
+            try {
+                if (__kyInt.__kyScrapeInlineVis !== true) return null;
+                const doc = el.ownerDocument || globalThis.document;
+                const c = __kyW463InlineVisCache.get(doc);
+                if (c && typeof c.fn === 'function') return c.fn;
+            } catch (_) {}
+            return null;
+        }
+        function __kyW668Hidden(el) {
+            const map = __kyW668VisMap(el);
+            if (map) {
+                let f = null;
+                try { f = map(el); } catch (_) { f = null; }
+                if (f) {
+                    if (f.display_none === true || f.visibility_hidden === true
+                        || f.hidden_subtree === true) return true;
+                    if (f.visible === false) return true;
+                }
+            }
+            // NOTE: `document.styleSheets` is itself a cached document-wide
+            // walk that ANY child-list mutation invalidates (measured 18.5 ms
+            // right after an append on a 1.7k-node document), so it is only
+            // read when the cascade is actually going to be used.
+            const cascade = __kyW668UseCascade();
+            const ns = cascade
+                ? __kyW668SheetCount(el.ownerDocument || globalThis.document)
+                : 0;
+            if (!cascade) {
+                // No cascade in force (extraction's deferred-sheet hot path):
+                // the answer cannot depend on an ancestor rule, so the cheap
+                // own-signature memo key is exact and the walk stays one-pass.
+                let n = el, vis = null;
+                for (let i = 0; n && n.nodeType === 1 && i < 512; i++) {
+                    const r = __kyW668OwnVis(n, 0, false, '');
+                    if (r.d) return true;
+                    if (vis === null && r.v !== null) vis = r.v;
+                    n = n.parentNode;
+                }
+                return vis === 'hidden' || vis === 'collapse';
+            }
+            // KYVELIX-W691A: with the cascade live (`#a .b{display:none}`,
+            // `.hid .b{...}`) an element's own answer depends on its
+            // ANCESTORS. Collect the chain innermost-first (bounded, like the
+            // walk it replaces), precompute each level's ancestor signature
+            // from the ROOT down, then answer innermost-first so the
+            // declared-visibility precedence is unchanged — and a parent class
+            // change now invalidates every descendant's memo.
+            const chain = [];
+            for (let n = el; n && n.nodeType === 1 && chain.length < 512; n = n.parentNode) {
+                chain.push(n);
+            }
+            const ancs = new Array(chain.length);
+            let acc = '';
+            for (let i = chain.length - 1; i >= 0; i--) {
+                ancs[i] = acc;
+                acc += __kyW668ChainSig(chain[i]);
+            }
+            let vis = null;
+            for (let i = 0; i < chain.length; i++) {
+                const r = __kyW668OwnVis(chain[i], ns, true, ancs[i]);
+                if (r.d) return true;
+                if (vis === null && r.v !== null) vis = r.v;
+            }
+            return vis === 'hidden' || vis === 'collapse';
+        }
+        // The bridge-shaped stub reply for `el`, memoized per element on the
+        // RESOLVED visibility (the box itself is a pure function of the tag and
+        // the viewport), so a repeated read is a cache hit + an O(depth) run of
+        // cheap visibility-signature checks — no serialization, no layout.
+        function __kyW668StubGeom(el) {
+            const hidden = __kyW668Hidden(el);
+            let par = null;
+            try { par = el.parentElement || null; } catch (_) { par = null; }
+            if (par && par.nodeType !== 1) par = null;
+            let c = null;
+            try { c = el._kyW668G; } catch (_) { c = null; }
+            // KYVELIX-W691A: the key must include the viewport HEIGHT too —
+            // `html`/`body` boxes are vh-dependent, so an
+            // `Emulation.setDeviceMetricsOverride` that changes only the height
+            // used to leave a stale `gBCR.height` for every cached element.
+            if (c && c.h === hidden && c.p === par && c.vw === __KY_VIEWPORT_W
+                && c.vh === __KY_VIEWPORT_H) return c.r;
+            const box = hidden ? [0, 0, 0, 0] : __kyW668Box(el);
+            const x = box[0], y = box[1], w = box[2], h = box[3];
+            const r = {
+                ok: true,
+                op: null,
+                opel: hidden ? null : par,
+                l: x, t: y, w: w, h: h,
+                cl: 0, ct: 0, cw: w, ch: h, sw: w, sh: h,
+                rx: x, ry: y, rw: w, rh: h,
+                mx: null, my: null,
+            };
+            try { el._kyW668G = { h: hidden, p: par, vw: __KY_VIEWPORT_W, vh: __KY_VIEWPORT_H, r: r }; } catch (_) {}
+            return r;
+        }
         // Ask the bridge for the geometry of `el`. Returns the reply object
         // (`{ok:true, op, l, t, w, h, cl, ct, cw, ch, sw, sh, rx, ry, rw, rh}`)
         // or null when the bridge cannot answer.
         function __kyOffsetGeom(el) {
+            // KYVELIX-W668A: extraction stub geometry never serializes the
+            // document — every offset*/client*/scroll*/gBCR read and every
+            // hit-test box comes from here, O(1) per node.
+            if (el && el.nodeType === 1 && __kyW668FastOn()) {
+                const __w668g = __kyW668StubGeom(el);
+                if (__w668g) return __w668g;
+            }
             const fn = __kyOffsetHostFn();
             if (!fn || !el || el.nodeType !== 1) return null;
             let flat = null;
@@ -51889,7 +53003,15 @@ __kyInt.__kyvelix_dcl = function() {
         // the first non-element node, so offsetParent resolved to the wrong
         // element (or null) whenever a text/comment node preceded it.
         function __kyOffsetParentEl(el, reply) {
-            if (!reply || reply.op === null || reply.op === undefined) return null;
+            if (!reply || reply.op === null || reply.op === undefined) {
+                // KYVELIX-W668A: the extraction fast stub carries the
+                // offsetParent ELEMENT directly (there is no serialized flat
+                // index to resolve), so honour it before reporting null —
+                // `offsetParent !== null` is the classic "is rendered" probe
+                // (jQuery 1.x, Bootstrap) and must not read as hidden.
+                if (reply && reply.opel && reply.opel.nodeType === 1) return reply.opel;
+                return null;
+            }
             const want = reply.op;
             let seen = -1;
             let found = null;
@@ -52925,6 +54047,10 @@ __kyInt.__kyvelix_dcl = function() {
         function __kyStubLayoutTree(doc) {
             const boxes = [];
             let order = 0;
+            // KYVELIX-W668A: with the O(1) fast stub the boxes carry no
+            // positioning layer — skip the per-node cascade lookup that made a
+            // hit test O(n) cascades (and the old per-node bridge call O(n²)).
+            const __w668 = __kyW668FastOn();
             const visit = function (n, depth) {
                 if (!n) return;
                 if (n.nodeType === 1) {
@@ -52938,11 +54064,13 @@ __kyInt.__kyvelix_dcl = function() {
                         if (isFinite(x) && isFinite(y) && isFinite(w) && isFinite(h)
                             && w >= 0 && h >= 0 && (w > 0 || h > 0)) {
                             let lay = 0;
-                            try {
-                                const pd = __kyDecls(n)['position'];
-                                const ps = String(pd === undefined ? '' : pd).trim().toLowerCase();
-                                if (ps === 'absolute' || ps === 'fixed' || ps === 'relative' || ps === 'sticky') lay = 1;
-                            } catch (_) {}
+                            if (!__w668) {
+                                try {
+                                    const pd = __kyDecls(n)['position'];
+                                    const ps = String(pd === undefined ? '' : pd).trim().toLowerCase();
+                                    if (ps === 'absolute' || ps === 'fixed' || ps === 'relative' || ps === 'sticky') lay = 1;
+                                } catch (_) {}
+                            }
                             boxes.push({ el: n, x: x, y: y, w: w, h: h, depth: depth, order: order++, layer: lay });
                         }
                     }
@@ -53522,6 +54650,22 @@ __kyInt.__kyvelix_dcl = function() {
             if (!el || el.nodeType !== 1) return null;
             const doc = el.ownerDocument || globalThis.document;
             if (!doc || doc.nodeType !== 9) return null;
+            // KYVELIX-W668A: extraction stub geometry — a FRESH rect straight
+            // from the O(1) fast stub. Skips __kyIsRendered (its ancestor
+            // cascade walk) and the flow/bridge path entirely: this is the read
+            // that used to cost 75–201 ms (whole-document serialization).
+            if (__kyW668FastOn()) {
+                const __w668r = __kyW668StubGeom(el);
+                if (__w668r) {
+                    // Fresh object per call: callers are allowed to mutate the
+                    // returned rect (same contract as the VV stub).
+                    return {
+                        x: __w668r.rx, y: __w668r.ry, top: __w668r.ry, left: __w668r.rx,
+                        right: __w668r.rx + __w668r.rw, bottom: __w668r.ry + __w668r.rh,
+                        width: __w668r.rw, height: __w668r.rh,
+                    };
+                }
+            }
             // KYVELIX-W75A: not-rendered elements report a zero rect even
             // when the layout walk produced a box for them (shadow fallback
             // / unslotted content) or none (display:none host's shadow).
@@ -55841,14 +56985,33 @@ __kyInt.__kyvelix_dcl = function() {
                             };
                             const workerSelf = {
                                 postMessage: workerPostMessage,
-                                addEventListener: function(t, f) { (self[__lsym][t] = self[__lsym][t] || []).push(f); },
-                                removeEventListener: function() {},
+                                // KYVELIX-W759A: worker-side `self.addEventListener`
+                                // registers a listener for messages FROM the owner,
+                                // so it belongs to the worker global's own listener
+                                // map (it used to land in the Worker INSTANCE's map,
+                                // i.e. the worker→owner direction).
+                                addEventListener: function(t, f) { (workerSelf[__lsym][t] = workerSelf[__lsym][t] || []).push(f); },
+                                removeEventListener: function(t, f) {
+                                    const l = workerSelf[__lsym][t];
+                                    if (l) { const i = l.indexOf(f); if (i >= 0) l.splice(i, 1); }
+                                },
                                 close: function() {},
                                 location: locObj,
                                 origin: opaque ? 'null' : locObj.origin,
                                 fetch: workerFetch,
                                 importScripts: importScriptsFn,
                             };
+                            // KYVELIX-W759A: the worker global was a constructor
+                            // LOCAL, so `Worker.prototype.postMessage` (an empty
+                            // stub) had no way to reach the script's
+                            // `self.onmessage` — owner→worker messaging was dead
+                            // (W755A §2: worker→owner delivered, owner→worker
+                            // timed out on both backends). Publishing the worker
+                            // global on the instance's listener registry (a
+                            // symbol-keyed slot, invisible to enumeration) makes
+                            // the pump below possible.
+                            workerSelf[__lsym] = {};
+                            self[__lsym].__workerSelf = workerSelf;
                             const fn = new Function('postMessage', 'self', 'fetch', 'importScripts', 'location', 'origin',
                                 code + '\n//# sourceURL=' + abs);
                             fn.call(workerSelf, workerPostMessage, workerSelf, workerFetch, importScriptsFn, locObj, workerSelf.origin);
@@ -55868,8 +57031,27 @@ __kyInt.__kyvelix_dcl = function() {
                             }, 0);
                         }
                     }
-                    postMessage() {}
-                    terminate() {}
+                    postMessage(data) {
+                        // KYVELIX-W759A: owner→worker delivery. The worker
+                        // global's `onmessage` and its `message` listeners run on
+                        // the task queue (html spec "post a message"), exactly
+                        // like the worker→owner path above, so a listener that
+                        // calls postMessage cannot recurse inside the caller's
+                        // stack.
+                        const reg = this[__lsym] || {};
+                        if (reg.__terminated) return;
+                        const w = reg.__workerSelf;
+                        if (!w) return;
+                        let origin = '';
+                        try { origin = String((globalThis.location && globalThis.location.origin) || ''); } catch (_) {}
+                        setTimeout(function() {
+                            const ev = { data: data, origin: origin, lastEventId: '', source: null, ports: [] };
+                            try { if (typeof w.onmessage === 'function') w.onmessage(ev); } catch (_) {}
+                            const ls = (w[__lsym] && w[__lsym]['message']) || [];
+                            for (const f of ls.slice()) { try { f(ev); } catch (_) {} }
+                        }, 0);
+                    }
+                    terminate() { try { if (this[__lsym]) this[__lsym].__terminated = true; } catch (_) {} }
                     addEventListener(t, f) { (this[__lsym][t] = this[__lsym][t] || []).push(f); }
                     removeEventListener(t, f) {
                         const l = this[__lsym][t];
@@ -56043,12 +57225,41 @@ __kyInt.__kyvelix_dcl = function() {
             }
             if (typeof globalThis.AudioContext === 'undefined' || !globalThis.AudioContext.prototype.__kyAC) {
                 globalThis.AudioContext = class AudioContext {
+                    // KYVELIX-W759A: the shell had no `sampleRate`, no
+                    // `destination` node and none of the `create*` factories,
+                    // so `new AudioContext().sampleRate` was `undefined` and
+                    // `createOscillator` threw — W752A's Audio/RTC tell
+                    // (Chrome 131: 44100 Hz, `suspended` before a user
+                    // gesture, a full node graph). Absence is itself the tell
+                    // (every desktop Chrome exposes these), so the minimal
+                    // REAL surface is implemented here instead of deleting
+                    // the constructor: sample rate, destination, the four
+                    // node factories a detector actually calls, AudioParams
+                    // that hold their value, and honest Promise-returning
+                    // state transitions. No rendering, no clock: the graph
+                    // is a value surface, not an audio engine.
                     constructor() {
-                        this.state = 'running';
-                        this.currentTime = 0;
-                        this.destination = {};
+                        // KYVELIX-W759A: fp installs `baseLatency` /
+                        // `outputLatency` as NON-WRITABLE data properties on
+                        // `AudioContext.prototype` (defineValue), so a plain
+                        // `this.baseLatency = …` threw a TypeError in strict
+                        // mode and `new AudioContext()` died. Own data
+                        // properties shadow the prototype slots.
+                        const own = function (o, k, v) {
+                            try { Object.defineProperty(o, k, { value: v, writable: true, enumerable: true, configurable: true }); }
+                            catch (_) { o[k] = v; }
+                        };
+                        own(this, 'state', 'suspended');
+                        own(this, 'sampleRate', 44100);
+                        own(this, 'baseLatency', 0.01);
+                        own(this, 'outputLatency', 0);
+                        own(this, 'currentTime', 0);
+                        const dest = __kyW759AudioNode(globalThis.AudioDestinationNode, 'AudioDestinationNode');
+                        dest.maxChannelCount = 2;
+                        dest.channelCount = 2;
+                        own(this, 'destination', dest);
                         const self = this;
-                        this.audioWorklet = {
+                        own(this, 'audioWorklet', {
                             addModule: function(url) {
                                 let abs;
                                 try { abs = resolveUrl(__kyInt.__kyApiBaseURL(), String(url)); }
@@ -56062,7 +57273,90 @@ __kyInt.__kyvelix_dcl = function() {
                                 req._destination = 'audioworklet';
                                 return globalThis.fetch(req).then(function(r) { return r.text(); });
                             },
+                        });
+                    }
+                    createOscillator() {
+                        const n = __kyW759AudioNode(globalThis.OscillatorNode, 'OscillatorNode');
+                        n.type = 'sine';
+                        n.frequency = __kyW759AudioParam(440);
+                        n.detune = __kyW759AudioParam(0);
+                        n.onended = null;
+                        return n;
+                    }
+                    createGain() {
+                        const n = __kyW759AudioNode(globalThis.GainNode, 'GainNode');
+                        n.gain = __kyW759AudioParam(1);
+                        return n;
+                    }
+                    createAnalyser() {
+                        const n = __kyW759AudioNode(globalThis.AnalyserNode, 'AnalyserNode');
+                        n.fftSize = 2048;
+                        n.frequencyBinCount = 1024;
+                        n.minDecibels = -100;
+                        n.maxDecibels = -30;
+                        n.smoothingTimeConstant = 0.8;
+                        n.getByteFrequencyData = function (arr) { if (arr && arr.fill) arr.fill(0); };
+                        n.getFloatFrequencyData = function (arr) { if (arr && arr.fill) arr.fill(-Infinity); };
+                        n.getByteTimeDomainData = function (arr) { if (arr && arr.fill) arr.fill(128); };
+                        n.getFloatTimeDomainData = function (arr) { if (arr && arr.fill) arr.fill(0); };
+                        return n;
+                    }
+                    createDynamicsCompressor() {
+                        const n = __kyW759AudioNode(globalThis.DynamicsCompressorNode, 'DynamicsCompressorNode');
+                        n.threshold = __kyW759AudioParam(-24);
+                        n.knee = __kyW759AudioParam(30);
+                        n.ratio = __kyW759AudioParam(12);
+                        n.attack = __kyW759AudioParam(0.003);
+                        n.release = __kyW759AudioParam(0.25);
+                        n.reduction = 0;
+                        return n;
+                    }
+                    createBiquadFilter() {
+                        const n = __kyW759AudioNode(globalThis.BiquadFilterNode, 'BiquadFilterNode');
+                        n.type = 'lowpass';
+                        n.frequency = __kyW759AudioParam(350);
+                        n.detune = __kyW759AudioParam(0);
+                        n.Q = __kyW759AudioParam(1);
+                        n.gain = __kyW759AudioParam(0);
+                        return n;
+                    }
+                    createStereoPanner() {
+                        const n = __kyW759AudioNode(globalThis.StereoPannerNode, 'StereoPannerNode');
+                        n.pan = __kyW759AudioParam(0);
+                        return n;
+                    }
+                    createConstantSource() {
+                        const n = __kyW759AudioNode(globalThis.ConstantSourceNode, 'ConstantSourceNode');
+                        n.offset = __kyW759AudioParam(1);
+                        n.onended = null;
+                        return n;
+                    }
+                    createBufferSource() {
+                        const n = __kyW759AudioNode(globalThis.AudioBufferSourceNode, 'AudioBufferSourceNode');
+                        n.buffer = null;
+                        n.loop = false;
+                        n.loopStart = 0;
+                        n.loopEnd = 0;
+                        n.playbackRate = __kyW759AudioParam(1);
+                        n.detune = __kyW759AudioParam(0);
+                        n.onended = null;
+                        return n;
+                    }
+                    createBuffer(numberOfChannels, length, sampleRate) {
+                        const ch = Math.max(1, Number(numberOfChannels) || 1);
+                        const len = Math.max(1, Number(length) || 1);
+                        const sr = Number(sampleRate) || this.sampleRate;
+                        const buf = {
+                            numberOfChannels: ch, length: len, sampleRate: sr,
+                            duration: len / sr,
+                            getChannelData: function () { return new Float32Array(len); },
+                            copyToChannel: function () {}, copyFromChannel: function () {},
                         };
+                        try { Object.setPrototypeOf(buf, globalThis.AudioBuffer.prototype); } catch (_) {}
+                        return buf;
+                    }
+                    decodeAudioData() {
+                        return Promise.reject(new globalThis.DOMException('Unable to decode audio data', 'EncodingError'));
                     }
                     close() { this.state = 'closed'; return Promise.resolve(); }
                     resume() { this.state = 'running'; return Promise.resolve(); }
@@ -57729,7 +59023,15 @@ __kyInt.__kyvelix_dcl = function() {
             // dom wheel/mouse WPT family fell back to document.body
             // targeting and untrusted dispatchEvent). Keep those two names;
             // on QuickJS they are never own props, so this is a no-op there.
-            const __kyKeep = { __kyvelix_hit_test: 1, __kyTrustedDispatch: 1 };
+            // KYVELIX-W759A: the three W381A dict-link helpers are
+            // self-deleting accessors installed at the top of this file
+            // (see __kyW759DictLinkHelpers); this sweep used to CONSUME
+            // them (it reads every own `__ky*` prop), after which the
+            // Rust dict-link snippet saw `undefined` and re-created all
+            // three as enumerable globals. Keep them so the snippet's own
+            // `typeof` probe is what retires them.
+            const __kyKeep = { __kyvelix_hit_test: 1, __kyTrustedDispatch: 1,
+                __kyDocOriginFor: 1, __kyResolveReferrerUrl: 1, __kyCspReferrerPolicy: 1 };
             const ns = Object.getOwnPropertyNames(globalThis);
             for (let i = 0; i < ns.length; i++) {
                 const n = ns[i];
@@ -57789,7 +59091,7 @@ __kyInt.__kyvelix_dcl = function() {
     + 'WebGLTransf~ormFeedback|WebGLUnifo~rmLocation|WebGLVertex~ArrayObject'
     + 'Whee~lEvent|Win~dow|Wor~ker|Writabl~eStream|XMLDo~cument'
     + 'XMLHttp~Request|XMLSer~ializer|XPath~Result|__kyBroadc~astChannels'
-    + '__kyMe~diaDbg|__kyNamedP~arseSyncVer|__namedW~inActive|al~ert|at~ob'
+    + '__kyMe~diaDbg|al~ert|at~ob'
     + 'bt~oa|cac~hes|cancelAnim~ationFrame|con~firm|createIm~ageBitmap'
     + 'customE~lements|docu~ment|fe~tch|fetc~hLater|frameE~lement|fra~mes'
     + 'getCompu~tedStyle|getSel~ection|his~tory|localS~torage|loca~tion'
@@ -57809,5 +59111,772 @@ __kyInt.__kyvelix_dcl = function() {
                 set: function (v) { Object.defineProperty(globalThis, __n, { value: v, writable: true, enumerable: true, configurable: true }); },
                 enumerable: true, configurable: true
             });
+        }
+    })();
+
+    // ==================================================================
+    // KYVELIX-W759A — anti-detection surface (prelude-owned items 1-7 of the
+    // W752A ranked list). Declarative and persona-independent: nothing here
+    // reads the clock, the network or a host fn, so the surface is
+    // byte-identical across worlds, tabs and navigations for one persona.
+    //
+    // Everything in this block is a top-level `const`/`let` LEXICAL binding
+    // on purpose. A top-level `function`/`var` would become an own property
+    // of the global object on QuickJS and JavaScriptCore (the W82B sweep
+    // cannot delete a non-configurable binding), which is the very leak this
+    // wave removes.
+    // ==================================================================
+
+    // ---- 7. UA-origin computed-style table (mirror of crates/css/src/ua.rs)
+    //
+    // The DEFAULT (non-extraction) lane answers getComputedStyle from the JS
+    // cascade in this file, which had no UA origin: body margin 0px, h1 16px,
+    // every element display:block. W756A added the Chrome-131 UA sheet to the
+    // Rust cascade (crates/css/src/ua.rs) for the native-DOM lane only, so the
+    // two lanes disagreed — a cross-lane fingerprint inconsistency. The Rust
+    // table is the source of truth; this is a line-for-line transcription of
+    // it (same property names, same serialized values, same presentational
+    // hints). `crates/cdp/tests/w759a_prelude.rs` pins the transcription: it
+    // computes the Rust UA layer for a fixture document and asserts every
+    // property this table reports is byte-equal, so drift fails CI.
+    const __KY_W759A_UA = {
+        "html": ["font-size","16px","font-family","\"Times New Roman\"","font-weight","400","font-style","normal","color","rgb(0, 0, 0)","background-color","rgba(0, 0, 0, 0)"],
+        "body": ["margin-top","8px","margin-right","8px","margin-bottom","8px","margin-left","8px","font-size","16px","font-family","\"Times New Roman\"","font-weight","400","font-style","normal","color","rgb(0, 0, 0)","background-color","rgba(0, 0, 0, 0)"],
+        "h1": ["font-size","32px","font-weight","700","margin-top","21.44px","margin-bottom","21.44px"],
+        "h2": ["font-size","24px","font-weight","700","margin-top","19.92px","margin-bottom","19.92px"],
+        "h3": ["font-size","18.72px","font-weight","700","margin-top","18.72px","margin-bottom","18.72px"],
+        "h4": ["font-size","16px","font-weight","700","margin-top","21.28px","margin-bottom","21.28px"],
+        "h5": ["font-size","13.28px","font-weight","700","margin-top","22.1776px","margin-bottom","22.1776px"],
+        "h6": ["font-size","10.72px","font-weight","700","margin-top","24.9776px","margin-bottom","24.9776px"],
+        "p": ["margin-top","16px","margin-bottom","16px"],
+        "ul": ["margin-top","16px","margin-bottom","16px","padding-left","40px"],
+        "ol": ["margin-top","16px","margin-bottom","16px","padding-left","40px","list-style-type","decimal"],
+        "dl": ["margin-top","16px","margin-bottom","16px"],
+        "dd": ["margin-left","40px"],
+        "blockquote": ["margin-top","16px","margin-right","40px","margin-bottom","16px","margin-left","40px"],
+        "pre": ["font-family","monospace","font-size","13px","white-space","pre","margin-top","13px","margin-bottom","13px"],
+        "code": ["font-family","monospace","font-size","13px"],
+        "b": ["font-weight","700"],
+        "i": ["font-style","italic"],
+        "u": ["text-decoration-line","underline"],
+        "s": ["text-decoration-line","line-through"],
+        "small": ["font-size","13.3333px"],
+        "big": ["font-size","19.2px"],
+        "sub": ["font-size","13.3333px","vertical-align","sub"],
+        "sup": ["font-size","13.3333px","vertical-align","super"],
+        "mark": ["background-color","rgb(255, 255, 0)","color","rgb(0, 0, 0)"],
+        "hr": ["margin-top","8px","margin-bottom","8px","border-top-width","1px","border-right-width","1px","border-bottom-width","1px","border-left-width","1px","border-top-style","inset","border-right-style","inset","border-bottom-style","inset","border-left-style","inset"],
+        "table": ["border-collapse","separate","border-spacing","2px","border-top-color","rgb(128, 128, 128)","border-right-color","rgb(128, 128, 128)","border-bottom-color","rgb(128, 128, 128)","border-left-color","rgb(128, 128, 128)","box-sizing","border-box"],
+        "caption": ["text-align","-webkit-center"],
+        "thead": ["vertical-align","middle","border-top-color","rgb(128, 128, 128)","border-right-color","rgb(128, 128, 128)","border-bottom-color","rgb(128, 128, 128)","border-left-color","rgb(128, 128, 128)"],
+        "tr": ["vertical-align","middle","border-top-color","rgb(128, 128, 128)","border-right-color","rgb(128, 128, 128)","border-bottom-color","rgb(128, 128, 128)","border-left-color","rgb(128, 128, 128)"],
+        "td": ["padding-top","1px","padding-right","1px","padding-bottom","1px","padding-left","1px","vertical-align","middle","border-top-color","rgb(0, 0, 0)","border-right-color","rgb(0, 0, 0)","border-bottom-color","rgb(0, 0, 0)","border-left-color","rgb(0, 0, 0)"],
+        "th": ["padding-top","1px","padding-right","1px","padding-bottom","1px","padding-left","1px","font-weight","700","text-align","center","vertical-align","middle","border-top-color","rgb(0, 0, 0)","border-right-color","rgb(0, 0, 0)","border-bottom-color","rgb(0, 0, 0)","border-left-color","rgb(0, 0, 0)"],
+        "fieldset": ["margin-left","2px","margin-right","2px","padding-top","5.6px","padding-right","12px","padding-bottom","10px","padding-left","12px","border-top-width","2px","border-right-width","2px","border-bottom-width","2px","border-left-width","2px","border-top-style","groove","border-right-style","groove","border-bottom-style","groove","border-left-style","groove","border-top-color","rgb(239, 239, 239)","border-right-color","rgb(239, 239, 239)","border-bottom-color","rgb(239, 239, 239)","border-left-color","rgb(239, 239, 239)"],
+        "legend": ["padding-left","2px","padding-right","2px"],
+        "input": ["padding-top","1px","padding-right","2px","padding-bottom","1px","padding-left","2px","font-size","13.3333px","font-family","Arial","border-top-width","2px","border-right-width","2px","border-bottom-width","2px","border-left-width","2px","border-top-style","inset","border-right-style","inset","border-bottom-style","inset","border-left-style","inset","border-top-color","rgb(118, 118, 118)","border-right-color","rgb(118, 118, 118)","border-bottom-color","rgb(118, 118, 118)","border-left-color","rgb(118, 118, 118)"],
+        "input-check": ["margin-top","3px","margin-right","3px","margin-bottom","3px","margin-left","4px","width","13px","height","13px","padding-top","0px","padding-right","0px","padding-bottom","0px","padding-left","0px","font-size","13.3333px","font-family","Arial","border-top-width","0px","border-right-width","0px","border-bottom-width","0px","border-left-width","0px","border-top-style","none","border-right-style","none","border-bottom-style","none","border-left-style","none","box-sizing","border-box"],
+        "input-radio": ["margin-top","3px","margin-right","3px","margin-bottom","0px","margin-left","5px","width","13px","height","13px","padding-top","0px","padding-right","0px","padding-bottom","0px","padding-left","0px","font-size","13.3333px","font-family","Arial","border-top-width","0px","border-right-width","0px","border-bottom-width","0px","border-left-width","0px","border-top-style","none","border-right-style","none","border-bottom-style","none","border-left-style","none","box-sizing","border-box"],
+        "input-file": ["padding-top","0px","padding-right","0px","padding-bottom","0px","padding-left","0px","font-size","13.3333px","font-family","Arial","border-top-width","0px","border-right-width","0px","border-bottom-width","0px","border-left-width","0px","border-top-style","none","border-right-style","none","border-bottom-style","none","border-left-style","none"],
+        "input-button": ["padding-top","1px","padding-right","6px","padding-bottom","1px","padding-left","6px","font-size","13.3333px","font-family","Arial","border-top-width","2px","border-right-width","2px","border-bottom-width","2px","border-left-width","2px","border-top-style","outset","border-right-style","outset","border-bottom-style","outset","border-left-style","outset","border-top-color","rgb(0, 0, 0)","border-right-color","rgb(0, 0, 0)","border-bottom-color","rgb(0, 0, 0)","border-left-color","rgb(0, 0, 0)","box-sizing","border-box","text-align","center"],
+        "button": ["padding-top","1px","padding-right","6px","padding-bottom","1px","padding-left","6px","font-size","13.3333px","font-family","Arial","border-top-width","2px","border-right-width","2px","border-bottom-width","2px","border-left-width","2px","border-top-style","outset","border-right-style","outset","border-bottom-style","outset","border-left-style","outset","border-top-color","rgb(0, 0, 0)","border-right-color","rgb(0, 0, 0)","border-bottom-color","rgb(0, 0, 0)","border-left-color","rgb(0, 0, 0)","box-sizing","border-box","text-align","center"],
+        "select": ["font-size","13.3333px","font-family","Arial","border-top-width","1px","border-right-width","1px","border-bottom-width","1px","border-left-width","1px","border-top-style","solid","border-right-style","solid","border-bottom-style","solid","border-left-style","solid","border-top-color","rgb(118, 118, 118)","border-right-color","rgb(118, 118, 118)","border-bottom-color","rgb(118, 118, 118)","border-left-color","rgb(118, 118, 118)","white-space","pre","box-sizing","border-box"],
+        "option": ["padding-right","2px","padding-bottom","1px","padding-left","2px","font-size","13.3333px","font-family","Arial","white-space","nowrap"],
+        "textarea": ["padding-top","2px","padding-right","2px","padding-bottom","2px","padding-left","2px","font-size","13.3333px","font-family","monospace","border-top-width","1px","border-right-width","1px","border-bottom-width","1px","border-left-width","1px","border-top-style","solid","border-right-style","solid","border-bottom-style","solid","border-left-style","solid","border-top-color","rgb(118, 118, 118)","border-right-color","rgb(118, 118, 118)","border-bottom-color","rgb(118, 118, 118)","border-left-color","rgb(118, 118, 118)","white-space","pre-wrap"],
+        "progress": ["vertical-align","-3.2px","box-sizing","border-box"],
+        "dialog": ["padding-top","16px","padding-right","16px","padding-bottom","16px","padding-left","16px","border-top-width","3px","border-right-width","3px","border-bottom-width","3px","border-left-width","3px","border-top-style","solid","border-right-style","solid","border-bottom-style","solid","border-left-style","solid","border-top-color","rgb(0, 0, 0)","border-right-color","rgb(0, 0, 0)","border-bottom-color","rgb(0, 0, 0)","border-left-color","rgb(0, 0, 0)"],
+        "a-link": ["color","rgb(0, 0, 238)","text-decoration-line","underline","cursor","pointer"],
+        "center": ["text-align","-webkit-center"],
+        "summary": ["list-style-type","disclosure-closed"],
+        "table-border": ["border-top-width","1px","border-right-width","1px","border-bottom-width","1px","border-left-width","1px","border-top-style","outset","border-right-style","outset","border-bottom-style","outset","border-left-style","outset","border-top-color","rgb(128, 128, 128)","border-right-color","rgb(128, 128, 128)","border-bottom-color","rgb(128, 128, 128)","border-left-color","rgb(128, 128, 128)"],
+        "cell-border": ["border-top-width","1px","border-right-width","1px","border-bottom-width","1px","border-left-width","1px","border-top-style","inset","border-right-style","inset","border-bottom-style","inset","border-left-style","inset","border-top-color","rgb(128, 128, 128)","border-right-color","rgb(128, 128, 128)","border-bottom-color","rgb(128, 128, 128)","border-left-color","rgb(128, 128, 128)"]
+    };
+    // tag -> UA table name. `display` is handled separately (see
+    // __kyW759UaDisplay) because it is the one property the declared view
+    // keeps for layout.
+    const __KY_W759A_TAG = {
+        html: "html", body: "body", h1: "h1", h2: "h2", h3: "h3", h4: "h4",
+        h5: "h5", h6: "h6", p: "p", ul: "ul", menu: "ul", dir: "ul", ol: "ol",
+        dl: "dl", dd: "dd", blockquote: "blockquote", figure: "blockquote",
+        pre: "pre", xmp: "pre", plaintext: "pre", listing: "pre",
+        code: "code", kbd: "code", samp: "code", tt: "code",
+        b: "b", strong: "b", i: "i", em: "i", cite: "i", var: "i", dfn: "i",
+        address: "i", u: "u", ins: "u", s: "s", strike: "s", del: "s",
+        small: "small", big: "big", sub: "sub", sup: "sup", mark: "mark",
+        hr: "hr", table: "table", caption: "caption",
+        thead: "thead", tbody: "thead", tfoot: "thead", tr: "tr",
+        td: "td", th: "th", fieldset: "fieldset", legend: "legend",
+        input: "input", button: "button", select: "select",
+        option: "option", optgroup: "option", textarea: "textarea",
+        progress: "progress", meter: "progress", dialog: "dialog",
+        center: "center", summary: "summary",
+    };
+    // crates/css/src/ua.rs `default_display` — the CSS initial value is
+    // `inline`, so every tag NOT listed here falls through to it.
+    const __KY_W759A_DISPLAY = {
+        html: "block", body: "block", div: "block", p: "block",
+        h1: "block", h2: "block", h3: "block", h4: "block", h5: "block",
+        h6: "block", ul: "block", ol: "block", menu: "block", dir: "block",
+        dl: "block", dt: "block", dd: "block", form: "block",
+        section: "block", article: "block", header: "block",
+        footer: "block", nav: "block", main: "block", aside: "block",
+        blockquote: "block", pre: "block", xmp: "block", plaintext: "block",
+        listing: "block", hr: "block", fieldset: "block", legend: "block",
+        figure: "block", figcaption: "block", details: "block",
+        address: "block", center: "block", hgroup: "block", search: "block",
+        optgroup: "block", option: "block",
+        head: "none", title: "none", meta: "none", link: "none",
+        style: "none", script: "none", base: "none", basefont: "none",
+        bgsound: "none", template: "none", noembed: "none", noframes: "none",
+        param: "none", source: "none", track: "none", area: "none",
+        datalist: "none", rp: "none",
+        li: "list-item", summary: "list-item",
+        table: "table", caption: "table-caption",
+        thead: "table-row-group", tbody: "table-row-group",
+        tfoot: "table-row-group", tr: "table-row",
+        td: "table-cell", th: "table-cell",
+        col: "table-column", colgroup: "table-column-group",
+        button: "inline-block", select: "inline-block",
+        textarea: "inline-block", meter: "inline-block",
+        progress: "inline-block",
+    };
+    // crates/css/src/ua.rs `cell_padding_px` (a fixed table, not a formatter).
+    const __KY_W759A_CELLPAD = {
+        0: "0px", 1: "1px", 2: "2px", 3: "3px", 4: "4px", 5: "5px", 6: "6px",
+        7: "7px", 8: "8px", 9: "9px", 10: "10px", 11: "11px", 12: "12px",
+        13: "13px", 14: "14px", 15: "15px", 16: "16px", 20: "20px",
+        24: "24px", 32: "32px", 40: "40px",
+    };
+    // crates/css/src/ua.rs `default_display` for the two attribute-driven cases.
+    const __kyW759UaDisplay = function (el, tag) {
+        try {
+            const hv = el.getAttribute ? el.getAttribute("hidden") : null;
+            if (hv !== null && String(hv).toLowerCase() !== "until-found") return "none";
+        } catch (_) {}
+        if (tag === "dialog") {
+            try { return (el.hasAttribute && el.hasAttribute("open")) ? "block" : "none"; } catch (_) { return "none"; }
+        }
+        if (tag === "input") {
+            let ty = "text";
+            try { ty = String((el.getAttribute && el.getAttribute("type")) || "text").toLowerCase(); } catch (_) {}
+            return ty === "hidden" ? "none" : "inline-block";
+        }
+        const d = __KY_W759A_DISPLAY[tag];
+        return d === undefined ? "inline" : d;
+    };
+    // crates/css/src/ua.rs `declared_covers`: a UA declaration is the lowest
+    // origin, so it is dropped when the author declared the property directly
+    // or through a covering shorthand (the JS cascade stores shorthands
+    // verbatim, so `margin: 0` leaves no `margin-top` entry).
+    const __kyW759UaCovered = function (decls, p) {
+        if (!decls) return false;
+        const has = function (n) { return Object.prototype.hasOwnProperty.call(decls, n); };
+        if (has(p)) return true;
+        const any = function (ns) {
+            for (let i = 0; i < ns.length; i++) if (has(ns[i])) return true;
+            return false;
+        };
+        if (p.indexOf("margin") === 0) return any(["margin", "margin-block", "margin-inline"]);
+        if (p.indexOf("padding") === 0) return any(["padding", "padding-block", "padding-inline"]);
+        if (p.indexOf("border-") === 0) {
+            return any(["border", "border-width", "border-style", "border-color",
+                "border-top", "border-right", "border-bottom", "border-left",
+                "border-block", "border-inline", "border-block-start",
+                "border-block-end", "border-inline-start", "border-inline-end"]);
+        }
+        switch (p) {
+            case "font-size": case "font-weight": case "font-style": case "font-family":
+                return any(["font"]);
+            case "background-color": return any(["background"]);
+            case "text-decoration-line": return any(["text-decoration"]);
+            case "list-style-type": return any(["list-style"]);
+            default: return false;
+        }
+    };
+    const __kyW759UaApply = function (el, o, decls) {
+        if (!el || el.nodeType !== 1) return;
+        const tag = String(el.localName || "").toLowerCase();
+        const put = function (p, v) { if (!__kyW759UaCovered(decls, p)) o[p] = v; };
+        put("display", __kyW759UaDisplay(el, tag));
+        let name = __KY_W759A_TAG[tag];
+        if (tag === "input") {
+            let ty = "text";
+            try { ty = String((el.getAttribute && el.getAttribute("type")) || "text").toLowerCase(); } catch (_) {}
+            if (ty === "checkbox") name = "input-check";
+            else if (ty === "radio") name = "input-radio";
+            else if (ty === "file") name = "input-file";
+            else if (ty === "button" || ty === "submit" || ty === "reset") name = "input-button";
+            else if (ty === "hidden") name = null;
+        }
+        if (name) {
+            const t = __KY_W759A_UA[name];
+            if (t) for (let i = 0; i < t.length; i += 2) put(t[i], t[i + 1]);
+        }
+        // Presentational hints / conditional rules (same order as ua.rs).
+        if (tag === "a") {
+            let href = null;
+            try { href = el.getAttribute ? el.getAttribute("href") : null; } catch (_) {}
+            if (href !== null) {
+                const t = __KY_W759A_UA["a-link"];
+                for (let i = 0; i < t.length; i += 2) put(t[i], t[i + 1]);
+            }
+        }
+        if (tag === "abbr" || tag === "acronym") {
+            let t = null;
+            try { t = el.getAttribute ? el.getAttribute("title") : null; } catch (_) {}
+            if (t !== null) put("text-decoration-line", "underline");
+        }
+        if (tag === "select") {
+            let m = null;
+            try { m = el.hasAttribute ? el.hasAttribute("multiple") : false; } catch (_) {}
+            if (m) put("vertical-align", "text-bottom");
+        }
+        if (tag === "table") {
+            let b = 0;
+            try { b = parseInt(String((el.getAttribute && el.getAttribute("border")) || "0"), 10) || 0; } catch (_) { b = 0; }
+            if (b > 0) {
+                const t = __KY_W759A_UA["table-border"];
+                for (let i = 0; i < t.length; i += 2) put(t[i], t[i + 1]);
+            }
+        }
+        if (tag === "td" || tag === "th") {
+            // Nearest <table> ancestor's cellpadding / border presentational
+            // hints (bounded walk: a malformed tree cannot loop).
+            let cur = el.parentNode, guard = 0, tn = null;
+            while (cur && guard < 64) {
+                guard++;
+                if (cur.nodeType === 1 && String(cur.localName || "").toLowerCase() === "table") { tn = cur; break; }
+                cur = cur.parentNode;
+            }
+            if (tn) {
+                let cp = null;
+                try { cp = tn.getAttribute ? tn.getAttribute("cellpadding") : null; } catch (_) {}
+                if (cp !== null) {
+                    const n = parseInt(String(cp).trim(), 10);
+                    if (!isNaN(n) && n >= 0 && n <= 1000) {
+                        const v = __KY_W759A_CELLPAD[n] || "5px";
+                        put("padding-top", v); put("padding-right", v);
+                        put("padding-bottom", v); put("padding-left", v);
+                    }
+                }
+                let bd = 0;
+                try { bd = parseInt(String((tn.getAttribute && tn.getAttribute("border")) || "0"), 10) || 0; } catch (_) { bd = 0; }
+                if (bd > 0) {
+                    const t = __KY_W759A_UA["cell-border"];
+                    for (let i = 0; i < t.length; i += 2) put(t[i], t[i + 1]);
+                }
+            }
+        }
+    };
+
+    // ---- shared helpers for the interface shells --------------------------
+    // A WebIDL prototype member is an enumerable, writable, configurable
+    // function on `<Interface>.prototype`; fp's surface pass re-shapes and
+    // masks every such member (it walks each global constructor's prototype),
+    // so these read as `[native code]` exactly like the built-ins.
+    const __kyW759Iface = function (name, methods) {
+        let C = globalThis[name];
+        if (typeof C !== 'function') {
+            C = function () { throw new globalThis.TypeError('Illegal constructor'); };
+            try { Object.defineProperty(C, 'name', { value: name, configurable: true }); } catch (_) {}
+            try { Object.defineProperty(globalThis, name, { value: C, writable: true, enumerable: false, configurable: true }); } catch (_) {}
+        }
+        const P = C.prototype;
+        if (P) {
+            try {
+                if (!Object.prototype.hasOwnProperty.call(P, 'constructor')) {
+                    Object.defineProperty(P, 'constructor', { value: C, writable: true, configurable: true });
+                }
+            } catch (_) {}
+            try { Object.defineProperty(P, Symbol.toStringTag, { value: name, configurable: true }); } catch (_) {}
+            if (methods) {
+                for (const k of Object.keys(methods)) {
+                    try { Object.defineProperty(P, k, { value: methods[k], writable: true, enumerable: true, configurable: true }); } catch (_) {}
+                }
+            }
+            // Every interface these shells build is an EventTarget in Chrome,
+            // so the trio lives on the prototype (never on the instance —
+            // `Object.keys(navigator.usb)` must stay []).
+            for (const k of ['addEventListener', 'removeEventListener', 'dispatchEvent']) {
+                if (Object.prototype.hasOwnProperty.call(P, k)) continue;
+                try {
+                    Object.defineProperty(P, k, {
+                        value: (k === 'dispatchEvent')
+                            ? function dispatchEvent() { return true; }
+                            : function () {},
+                        writable: true, enumerable: true, configurable: true,
+                    });
+                } catch (_) {}
+            }
+        }
+        return C;
+    };
+    // Give `obj` the WebIDL prototype identity of interface `C`: its methods
+    // move onto `C.prototype` and the instance's [[Prototype]] becomes
+    // `C.prototype`, so `obj instanceof C`, `obj.constructor.name` and
+    // `Object.prototype.toString.call(obj)` all answer like Chrome.
+    const __kyW759Adopt = function (obj, C) {
+        if (!obj || typeof C !== 'function' || !C.prototype) return obj;
+        const P = C.prototype;
+        let old = null;
+        try { old = Object.getPrototypeOf(obj); } catch (_) { return obj; }
+        if (old && old !== P && old !== Object.prototype && old !== null) {
+            try {
+                for (const k of Object.getOwnPropertyNames(old)) {
+                    if (k === 'constructor' || k === '__proto__') continue;
+                    if (Object.prototype.hasOwnProperty.call(P, k)) continue;
+                    const d = Object.getOwnPropertyDescriptor(old, k);
+                    if (d) Object.defineProperty(P, k, d);
+                }
+            } catch (_) {}
+            try {
+                const base = Object.getPrototypeOf(old);
+                if (base && Object.getPrototypeOf(P) === Object.prototype) Object.setPrototypeOf(P, base);
+            } catch (_) {}
+        }
+        try { Object.setPrototypeOf(obj, P); } catch (_) {}
+        return obj;
+    };
+    // Move an instance's own members onto its interface prototype, the way a
+    // WebIDL [LegacyUnforgeable]-free interface exposes them: `Object.keys`
+    // on the instance is then empty (Chrome's `Object.keys(navigator)` is []).
+    const __kyW759Hoist = function (obj, C) {
+        if (!obj || typeof C !== 'function' || !C.prototype) return;
+        const P = C.prototype;
+        let keys = [];
+        try { keys = Object.getOwnPropertyNames(obj); } catch (_) { return; }
+        for (const k of keys) {
+            if (k === 'constructor' || k === '__proto__') continue;
+            if (Object.prototype.hasOwnProperty.call(P, k)) continue;
+            const d = Object.getOwnPropertyDescriptor(obj, k);
+            if (!d || !d.configurable) continue;
+            const nd = { enumerable: true, configurable: true };
+            if (d.get || d.set) { nd.get = d.get; nd.set = d.set; }
+            else { nd.value = d.value; nd.writable = true; }
+            try { Object.defineProperty(P, k, nd); delete obj[k]; } catch (_) {}
+        }
+    };
+
+    // ---- 2b/3. Window prototype chain -------------------------------------
+    // Chrome: window -> Window.prototype -> WindowProperties.prototype ->
+    // EventTarget.prototype -> Object.prototype, with `constructor` naming the
+    // interface (`window.constructor.name === "Window"`,
+    // `window instanceof Window`, `window instanceof EventTarget`).
+    (function __kyW759WindowChain() {
+        const G = globalThis;
+        const W = G.Window;
+        const ET = G.EventTarget;
+        if (typeof W !== 'function') return;
+        let P = W.prototype;
+        if (!P || P === Object.prototype) {
+            // A backend whose global [[Prototype]] IS Object.prototype (JSC):
+            // build the Chrome layer chain and graft it onto the global.
+            const layer = Object.create((typeof ET === 'function' && ET.prototype) ? ET.prototype : Object.prototype);
+            try { Object.defineProperty(layer, 'constructor', { value: W, writable: true, configurable: true }); } catch (_) {}
+            try { Object.setPrototypeOf(G, layer); } catch (_) { return; }
+            try { Object.defineProperty(W, 'prototype', { value: layer, writable: false, configurable: false }); } catch (_) {}
+            return;
+        }
+        try {
+            if (!Object.prototype.hasOwnProperty.call(P, 'constructor')) {
+                Object.defineProperty(P, 'constructor', { value: W, writable: true, configurable: true });
+            }
+        } catch (_) {}
+        try {
+            if (typeof ET === 'function' && ET.prototype && Object.getPrototypeOf(P) === ET.prototype) {
+                Object.setPrototypeOf(P, Object.create(ET.prototype));
+            }
+        } catch (_) {}
+    })();
+
+    // ---- 3. interface identity for the navigator-adjacent singletons ------
+    (function __kyW759SingletonIdentity() {
+        const G = globalThis;
+        const nav = G.navigator;
+        if (nav && typeof G.Navigator === 'function') {
+            __kyW759Hoist(nav, G.Navigator);
+            __kyW759Adopt(nav, G.Navigator);
+        }
+        if (G.visualViewport && typeof G.VisualViewport === 'function') __kyW759Adopt(G.visualViewport, G.VisualViewport);
+        if (G.performance && typeof G.Performance === 'function') __kyW759Adopt(G.performance, G.Performance);
+        // `screen` did not exist yet (fp's geometry pass creates/mutates it
+        // AFTER this prelude), so create it here and adopt it — fp then only
+        // adds its lazy geometry props to the same object.
+        if (typeof G.Screen === 'function' && G.Screen.prototype) {
+            if (!G.screen || typeof G.screen !== 'object') {
+                try {
+                    Object.defineProperty(G, 'screen', {
+                        value: Object.create(G.Screen.prototype),
+                        writable: true, enumerable: true, configurable: true,
+                    });
+                } catch (_) {}
+            }
+            if (G.screen) __kyW759Adopt(G.screen, G.Screen);
+        }
+        if (G.location && typeof G.Location === 'function') __kyW759Adopt(G.location, G.Location);
+        if (G.history && typeof G.History === 'function') __kyW759Adopt(G.history, G.History);
+        // matchMedia() builds a fresh object per call, so the interface
+        // identity has to be applied per instance.
+        if (typeof G.matchMedia === 'function' && typeof G.MediaQueryList === 'function' && G.MediaQueryList.prototype) {
+            const orig = G.matchMedia;
+            const MQL = G.MediaQueryList;
+            const wrapped = function matchMedia(q) {
+                const m = orig.apply(this === undefined ? G : this, arguments);
+                try { __kyW759Adopt(m, MQL); } catch (_) {}
+                return m;
+            };
+            try {
+                Object.defineProperty(G, 'matchMedia', {
+                    value: wrapped, writable: true, configurable: true,
+                    enumerable: (Object.getOwnPropertyDescriptor(G, 'matchMedia') || {}).enumerable === true,
+                });
+            } catch (_) {}
+        }
+    })();
+
+    // ---- 4. Audio graph node / param shells (used by AudioContext above) --
+    const __kyW759AudioParam = function (v) {
+        const p = {
+            value: v, defaultValue: v,
+            minValue: -3.4028234663852886e+38, maxValue: 3.4028234663852886e+38,
+            automationRate: 'a-rate',
+            setValueAtTime: function () { return p; },
+            linearRampToValueAtTime: function () { return p; },
+            exponentialRampToValueAtTime: function () { return p; },
+            setTargetAtTime: function () { return p; },
+            setValueCurveAtTime: function () { return p; },
+            cancelScheduledValues: function () { return p; },
+            cancelAndHoldAtTime: function () { return p; },
+        };
+        return __kyW759Adopt(p, globalThis.AudioParam);
+    };
+    const __kyW759AudioNode = function (C, name) {
+        const n = {
+            channelCount: 2, channelCountMode: 'max', channelInterpretation: 'speakers',
+            numberOfInputs: 1, numberOfOutputs: 1,
+            connect: function () { return this; },
+            disconnect: function () {},
+            addEventListener: function () {}, removeEventListener: function () {},
+            dispatchEvent: function () { return true; },
+        };
+        if (name === 'OscillatorNode' || name === 'AudioBufferSourceNode' || name === 'ConstantSourceNode') {
+            n.start = function () {}; n.stop = function () {}; n.onended = null;
+        }
+        if (C && C.prototype) return __kyW759Adopt(n, C);
+        try { Object.defineProperty(n, Symbol.toStringTag, { value: name, configurable: true }); } catch (_) {}
+        return n;
+    };
+
+    // ---- 4. RTCPeerConnection (createDataChannel + a resolvable offer) ----
+    (function __kyW759Rtc() {
+        const G = globalThis;
+        const C = G.RTCPeerConnection;
+        if (typeof C !== 'function' || !C.prototype) return;
+        const P = C.prototype;
+        const SDP = 'v=0\r\no=- 4611731400430051336 2 IN IP4 127.0.0.1\r\ns=-\r\nt=0 0\r\n'
+            + 'a=group:BUNDLE 0\r\na=extmap-allow-mixed\r\na=msid-semantic: WMS\r\n'
+            + 'm=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\nc=IN IP4 0.0.0.0\r\n'
+            + 'a=ice-ufrag:4ZcD\r\na=ice-pwd:2/1muCWoOi3uLifh0NuRHlZw\r\n'
+            + 'a=ice-options:trickle\r\na=fingerprint:sha-256 7B:8B:F0:65:5F:78:E2:51:3B:AC:6F:F3:3F:46:1B:35:DC:B8:5F:64:1A:24:C2:43:F0:A1:58:D0:A1:2C:19:08\r\n'
+            + 'a=setup:actpass\r\na=mid:0\r\na=sctp-port:5000\r\na=max-message-size:262144\r\n';
+        // Per-connection state lives in a WeakMap, never on the instance: a
+        // `_ky*` own property would show up in `Object.keys(pc)` where Chrome
+        // has none.
+        const states = new WeakMap();
+        const state = function (pc) {
+            let s = states.get(pc);
+            if (!s) {
+                s = {
+                    connectionState: 'new', signalingState: 'stable',
+                    iceConnectionState: 'new', iceGatheringState: 'new',
+                    localDescription: null, remoteDescription: null,
+                    pendingLocalDescription: null, currentLocalDescription: null,
+                    pendingRemoteDescription: null, currentRemoteDescription: null,
+                    seq: 0,
+                };
+                states.set(pc, s);
+            }
+            return s;
+        };
+        const defGet = function (name) {
+            if (Object.prototype.hasOwnProperty.call(P, name)) return;
+            Object.defineProperty(P, name, {
+                get: function () { return state(this)[name]; },
+                enumerable: true, configurable: true,
+            });
+        };
+        ['connectionState', 'signalingState', 'iceConnectionState', 'iceGatheringState',
+            'localDescription', 'remoteDescription', 'pendingLocalDescription',
+            'currentLocalDescription', 'pendingRemoteDescription', 'currentRemoteDescription'
+        ].forEach(defGet);
+        ['ondatachannel', 'onicecandidate', 'onconnectionstatechange',
+            'oniceconnectionstatechange', 'onicegatheringstatechange',
+            'onnegotiationneeded', 'onsignalingstatechange', 'ontrack'
+        ].forEach(function (name) {
+            if (Object.prototype.hasOwnProperty.call(P, name)) return;
+            try { Object.defineProperty(P, name, { value: null, writable: true, enumerable: true, configurable: true }); } catch (_) {}
+        });
+        const def = function (name, fn) {
+            if (Object.prototype.hasOwnProperty.call(P, name)) return;
+            try { Object.defineProperty(P, name, { value: fn, writable: true, enumerable: true, configurable: true }); } catch (_) {}
+        };
+        def('createDataChannel', function (label) {
+            const s = state(this);
+            const ch = {
+                label: String(label === undefined ? '' : label), ordered: true,
+                maxPacketLifeTime: null, maxRetransmits: null,
+                protocol: '', negotiated: false, id: null,
+                readyState: 'connecting', bufferedAmount: 0,
+                bufferedAmountLowThreshold: 0, binaryType: 'blob',
+                onopen: null, onmessage: null, onclose: null, onerror: null,
+                onbufferedamountlow: null, onclosing: null,
+                send: function () {}, close: function () { this.readyState = 'closed'; },
+                addEventListener: function () {}, removeEventListener: function () {},
+                dispatchEvent: function () { return true; },
+            };
+            if (G.RTCDataChannel && G.RTCDataChannel.prototype) __kyW759Adopt(ch, G.RTCDataChannel);
+            s.datachannels = s.datachannels || [];
+            s.datachannels.push(ch);
+            return ch;
+        });
+        def('createOffer', function () {
+            const s = state(this);
+            s.seq++;
+            return Promise.resolve({ type: 'offer', sdp: SDP });
+        });
+        def('createAnswer', function () {
+            const s = state(this);
+            s.seq++;
+            return Promise.resolve({ type: 'answer', sdp: SDP });
+        });
+        def('setLocalDescription', function (desc) {
+            const s = state(this);
+            const d = desc && desc.type ? desc : { type: 'offer', sdp: SDP };
+            s.localDescription = d;
+            s.currentLocalDescription = d;
+            s.signalingState = (d.type === 'offer') ? 'have-local-offer' : 'stable';
+            return Promise.resolve();
+        });
+        def('setRemoteDescription', function (desc) {
+            const s = state(this);
+            const d = desc && desc.type ? desc : { type: 'answer', sdp: SDP };
+            s.remoteDescription = d;
+            s.currentRemoteDescription = d;
+            s.signalingState = (d.type === 'answer') ? 'stable' : 'have-remote-offer';
+            return Promise.resolve();
+        });
+        def('addIceCandidate', function () { return Promise.resolve(); });
+        def('restartIce', function () {});
+        def('getStats', function () { return Promise.resolve(new Map()); });
+        def('getTransceivers', function () { return []; });
+        def('getSenders', function () { return []; });
+        def('getReceivers', function () { return []; });
+        def('addTrack', function () { return {}; });
+        def('addTransceiver', function () { return {}; });
+        def('getConfiguration', function () { return { iceServers: [], iceTransportPolicy: 'all', bundlePolicy: 'balanced', rtcpMuxPolicy: 'require' }; });
+        def('setConfiguration', function () {});
+        def('close', function () {
+            const s = state(this);
+            s.connectionState = 'closed';
+            s.signalingState = 'closed';
+            s.iceConnectionState = 'closed';
+        });
+    })();
+
+    // ---- 5. Notification / geolocation ------------------------------------
+    (function __kyW759Notify() {
+        const G = globalThis;
+        const N = G.Notification;
+        if (typeof N === 'function') {
+            // Chrome 131 desktop: permission "default" until the user answers
+            // the prompt, maxActions 2, requestPermission() resolves the same
+            // state. The engine exposed NONE of the three (W752A), and a
+            // missing `Notification.permission` is a first-line tell.
+            const put = function (k, v) {
+                try {
+                    const d = Object.getOwnPropertyDescriptor(N, k);
+                    if (d && d.configurable === false) return;
+                    Object.defineProperty(N, k, { value: v, writable: true, enumerable: true, configurable: true });
+                } catch (_) {}
+            };
+            put('permission', 'default');
+            put('maxActions', 2);
+            put('requestPermission', function requestPermission() { return Promise.resolve('default'); });
+            const P = N.prototype;
+            if (P) {
+                for (const k of ['onclick', 'onshow', 'onerror', 'onclose']) {
+                    try { if (!Object.prototype.hasOwnProperty.call(P, k)) Object.defineProperty(P, k, { value: null, writable: true, enumerable: true, configurable: true }); } catch (_) {}
+                }
+                try {
+                    if (!Object.prototype.hasOwnProperty.call(P, 'close')) {
+                        Object.defineProperty(P, 'close', { value: function close() {}, writable: true, enumerable: true, configurable: true });
+                    }
+                } catch (_) {}
+            }
+        }
+        const nav = G.navigator;
+        if (nav && (nav.geolocation === undefined || nav.geolocation === null)) {
+            const geo = {
+                // A browser that has never been granted the permission calls
+                // the ERROR callback with code 1 (PERMISSION_DENIED) — that is
+                // Chrome's headless answer. `watchPosition` registers and
+                // returns an id without a fix, exactly like a denied watch.
+                getCurrentPosition: function (success, error) {
+                    const err = {
+                        code: 1, message: 'User denied Geolocation',
+                        PERMISSION_DENIED: 1, POSITION_UNAVAILABLE: 2, TIMEOUT: 3,
+                    };
+                    Promise.resolve().then(function () {
+                        try { if (typeof error === 'function') error(err); } catch (_) {}
+                    });
+                },
+                watchPosition: function () { return 1; },
+                clearWatch: function () {},
+            };
+            const target = (typeof G.Navigator === 'function' && G.Navigator.prototype) ? G.Navigator.prototype : nav;
+            try { Object.defineProperty(target, 'geolocation', { value: __kyW759Adopt(geo, G.Geolocation), writable: true, enumerable: true, configurable: true }); } catch (_) {}
+        }
+    })();
+
+    // ---- 6. navigator primitives ------------------------------------------
+    // Spec-shaped members Chrome exposes on every desktop build. They are
+    // PRESENT with no fake capability: a request that cannot be honoured
+    // rejects with the error Chrome itself raises when no device/adapter is
+    // available, so the surface is honest rather than pretending.
+    (function __kyW759NavPrims() {
+        const G = globalThis;
+        const nav = G.navigator;
+        if (!nav) return;
+        const P = (typeof G.Navigator === 'function' && G.Navigator.prototype) ? G.Navigator.prototype : nav;
+        const has = function (k) { try { return nav[k] !== undefined && nav[k] !== null; } catch (_) { return false; } };
+        const put = function (k, v) {
+            try { Object.defineProperty(P, k, { value: v, writable: true, enumerable: true, configurable: true }); } catch (_) {}
+        };
+        const notFound = function (what) {
+            return Promise.reject(new G.DOMException(what + ': No device selected.', 'NotFoundError'));
+        };
+        if (!has('usb')) {
+            const C = __kyW759Iface('USB', {
+                getDevices: function () { return Promise.resolve([]); },
+                requestDevice: function () { return notFound("Failed to execute 'requestDevice' on 'USB'"); },
+            });
+            put('usb', Object.create(C.prototype));
+        }
+        if (!has('serial')) {
+            const C = __kyW759Iface('Serial', {
+                getPorts: function () { return Promise.resolve([]); },
+                requestPort: function () { return notFound("Failed to execute 'requestPort' on 'Serial'"); },
+            });
+            put('serial', Object.create(C.prototype));
+        }
+        if (!has('hid')) {
+            const C = __kyW759Iface('HID', {
+                getDevices: function () { return Promise.resolve([]); },
+                requestDevice: function () { return notFound("Failed to execute 'requestDevice' on 'HID'"); },
+            });
+            put('hid', Object.create(C.prototype));
+        }
+        if (!has('gpu')) {
+            const C = __kyW759Iface('GPU', {
+                // No adapter in a software/headless configuration: Chrome
+                // resolves `null` (it does NOT reject), so this is the honest
+                // no-capability answer.
+                requestAdapter: function () { return Promise.resolve(null); },
+                getPreferredCanvasFormat: function () { return 'bgra8unorm'; },
+                requestDevice: function () {
+                    return Promise.reject(new G.DOMException('No adapter available.', 'OperationError'));
+                },
+            });
+            const gpu = Object.create(C.prototype);
+            try { Object.defineProperty(gpu, 'wgslLanguageFeatures', { value: new Set(), writable: false, enumerable: true, configurable: true }); } catch (_) {}
+            put('gpu', gpu);
+        }
+        if (!has('locks')) {
+            const C = __kyW759Iface('LockManager', {
+                // A single-agent lock manager: the callback runs with a Lock
+                // and its result resolves, which is what the API promises in
+                // a page with no other contender.
+                request: function (name, options, cb) {
+                    if (typeof options === 'function') { cb = options; options = {}; }
+                    if (typeof cb !== 'function') {
+                        return Promise.reject(new G.TypeError("Failed to execute 'request' on 'LockManager': parameter 2 is not a function."));
+                    }
+                    const mode = (options && options.mode === 'shared') ? 'shared' : 'exclusive';
+                    const lock = { name: String(name), mode: mode };
+                    try { Object.setPrototypeOf(lock, (G.Lock && G.Lock.prototype) || Object.prototype); } catch (_) {}
+                    return Promise.resolve().then(function () { return cb(lock); });
+                },
+                query: function () { return Promise.resolve({ held: [], pending: [] }); },
+            });
+            put('locks', Object.create(C.prototype));
+        }
+        if (!has('wakeLock')) {
+            const S = __kyW759Iface('WakeLockSentinel', {
+                release: function () { this.released = true; return Promise.resolve(); },
+            });
+            const C = __kyW759Iface('WakeLock', {
+                request: function (type) {
+                    const t = String(type || 'screen');
+                    if (t !== 'screen' && t !== 'system') {
+                        return Promise.reject(new G.TypeError("Failed to execute 'request' on 'WakeLock': The provided value '" + t + "' is not a valid enum value of type WakeLockType."));
+                    }
+                    const s = Object.create(S.prototype);
+                    s.released = false;
+                    s.type = t;
+                    s.onrelease = null;
+                    return Promise.resolve(s);
+                },
+            });
+            put('wakeLock', Object.create(C.prototype));
+        }
+        if (!has('presentation')) {
+            const R = __kyW759Iface('PresentationRequest', {
+                start: function () { return Promise.reject(new G.DOMException('Presentation is not allowed.', 'NotAllowedError')); },
+                reconnect: function () { return Promise.reject(new G.DOMException('Presentation is not allowed.', 'NotAllowedError')); },
+                getAvailability: function () { return Promise.resolve(false); },
+            });
+            const RV = __kyW759Iface('PresentationReceiver', {});
+            const C = __kyW759Iface('Presentation', {});
+            const pres = Object.create(C.prototype);
+            const req = Object.create(R.prototype);
+            req.onconnectionavailable = null;
+            const recv = Object.create(RV.prototype);
+            recv.connectionList = Promise.resolve([]);
+            recv.connections = [];
+            recv.onconnectionavailable = null;
+            try {
+                Object.defineProperty(pres, 'defaultRequest', { value: req, writable: false, enumerable: true, configurable: true });
+                Object.defineProperty(pres, 'receiver', { value: recv, writable: false, enumerable: true, configurable: true });
+            } catch (_) {}
+            put('presentation', pres);
+        }
+        if (!has('userActivation')) {
+            const C = __kyW759Iface('UserActivation', {});
+            const ua = Object.create(C.prototype);
+            try {
+                Object.defineProperty(ua, 'hasBeenActive', { value: false, enumerable: true, configurable: true });
+                Object.defineProperty(ua, 'isActive', { value: false, enumerable: true, configurable: true });
+            } catch (_) {}
+            put('userActivation', ua);
+        }
+        if (!has('scheduling')) {
+            const C = __kyW759Iface('Scheduling', {
+                isInputPending: function () { return false; },
+            });
+            put('scheduling', Object.create(C.prototype));
+        }
+        if (!has('mediaSession')) {
+            const C = __kyW759Iface('MediaSession', {
+                setActionHandler: function () {},
+                setPositionState: function () {},
+                setCameraActive: function () {},
+                setMicrophoneActive: function () {},
+            });
+            const ms = Object.create(C.prototype);
+            try {
+                Object.defineProperty(ms, 'metadata', { value: null, writable: true, enumerable: true, configurable: true });
+                Object.defineProperty(ms, 'playbackState', { value: 'none', writable: true, enumerable: true, configurable: true });
+            } catch (_) {}
+            put('mediaSession', ms);
         }
     })();

@@ -319,6 +319,10 @@ fn host_fn_cache_put(function: ffi::JSObjectRef, gen: u64, data: *const HostFnDa
 /// QuickJS backend's `MAX_JSON_DEPTH`.
 const MAX_JSON_DEPTH: u32 = 4;
 
+/// Maximum array elements serialized by [`JsValueHandle::to_json`],
+/// mirroring the QuickJS backend's 10_000-element cap (KYVELIX-W669A).
+const MAX_JSON_ARRAY_ITEMS: usize = 10_000;
+
 // -------------------------------------------------------------------
 // Global context registry (the C trampolines' routing table).
 // -------------------------------------------------------------------
@@ -613,14 +617,22 @@ impl JsEngine for JscEngine {
         if !jsc_prelude_cache_enabled() {
             // Fallback to direct eval. KYVELIX-W432A: apply the fp-prelude
             // lazy-property failure fix before evaluating (no-op for the dom
-            // prelude / any non-fp source).
-            let fixed = crate::prelude_split::fix_fp_lazy_prop_source(source);
-            let source = fixed.as_deref().unwrap_or(source);
-            return ctx.eval_and_run_jobs(source, "prelude")
+            // prelude / any non-fp source). KYVELIX-W634A: the same funnel now
+            // also carries the dom-prelude compat trim, so the cache-off path
+            // evaluates exactly the source the cache-on path compiles.
+            let (_, effective) = resolve_prelude_source(source);
+            let source = effective.as_deref().unwrap_or(source);
+            let mode = ctx
+                .eval_and_run_jobs(source, "prelude")
                 .map(|_| InstallMode::Direct)
-                .map_err(|e| e.to_string());
+                .map_err(|e| e.to_string())?;
+            // KYVELIX-W755A: re-apply the engine extras fixups (Intl).
+            crate::engine_extras::run_fixups(ctx);
+            return Ok(mode);
         }
-        jsc_install_prelude(ctx, bytecode, source)
+        let mode = jsc_install_prelude(ctx, bytecode, source)?;
+        crate::engine_extras::run_fixups(ctx);
+        Ok(mode)
     }
 
     fn prelude_cache_enabled(&self) -> bool {
@@ -719,8 +731,34 @@ impl JsRuntimeHandle for JscRuntime {
         self.fan_out_interrupt();
     }
 
-    // `heap_bytes` keeps the seam default (`None`): the JSC C API exposes
-    // no heap-size query.
+    // KYVELIX-W745A: the seam's `heap_bytes` used to keep the `None`
+    // default ("the JSC C API exposes no heap-size query"). It does:
+    // `JSGetMemoryUsageStatistics` is exported by the linked 4.1 library
+    // and `JscContext::heap_stats` has used it since W389A/W404A. Without
+    // it, `[MEMDBG] commit-end js_heap=` printed **0 KB for every JSC
+    // world**, which is what hid the JSC per-world floor for forty waves:
+    // only RSS moved, so nobody could tell a rooted leak from allocator
+    // slack. Report the live heap of any live context of this runtime.
+    //
+    // KYVELIX-W755A: report the LARGEST live heap of this runtime's contexts
+    // (the group heap is shared, so any live context answers, but a world
+    // created a microsecond ago may not have published yet), and `None` — not
+    // 0 — when the library cannot report bytes.
+    fn heap_bytes(&self) -> Option<u64> {
+        let contexts = match self.contexts.lock() {
+            Ok(g) => g,
+            Err(e) => e.into_inner(),
+        };
+        let live: Vec<Arc<JscShared>> = contexts.iter().filter_map(Weak::upgrade).collect();
+        drop(contexts);
+        let mut best: Option<u64> = None;
+        for shared in live {
+            if let Some(bytes) = shared.heap_size_bytes() {
+                best = Some(best.map_or(bytes, |b| b.max(bytes)));
+            }
+        }
+        best
+    }
 }
 
 impl JscRuntime {
@@ -762,15 +800,44 @@ impl JscRuntime {
         // A handler installed before this context existed applies to it too.
         let handler = self.interrupt.lock().unwrap().clone();
         shared.set_poll_handler(handler);
-        Ok(JscContext { shared })
+        let ctx = JscContext { shared };
+        // KYVELIX-W755A: engine-level web-surface extras (performance /
+        // console / Intl), installed before any consumer prelude so no
+        // prelude captures a wrong `performance` or a partial console.
+        // JSC ships no `performance` at all and its `Intl` answers with the
+        // host zone/locale, so this is where both get the realm's origin and
+        // the persona's zone/locale.
+        if crate::engine_extras::enabled() {
+            let mut install_ctx = JscContext { shared: Arc::clone(&ctx.shared) };
+            crate::engine_extras::install(&mut install_ctx)?;
+        }
+        Ok(ctx)
+    }
+}
+
+/// KYVELIX-W761A: RAII guard for a watchdog budget armed by
+/// [`JscContext::arm_eval_budget`].
+///
+/// Restores the previous deadline and re-syncs the group execution-time-limit
+/// refcount on every return path (including a host-fn panic unwinding through
+/// an eval), so a budget can never leak into a later eval or drain — the same
+/// contract `RuntimeInner::DeadlineGuard` gives the QuickJS backend.
+struct JscDeadlineGuard<'a> {
+    shared: &'a Arc<JscShared>,
+    prev: Option<Instant>,
+}
+
+impl Drop for JscDeadlineGuard<'_> {
+    fn drop(&mut self) {
+        *self.shared.deadline.lock().unwrap() = self.prev;
+        // Outside the lock: `refresh_limit` reads `deadline` itself.
+        self.shared.refresh_limit();
     }
 }
 
 // -------------------------------------------------------------------
 // Shared context group
-// -------------------------------------------------------------------
-
-/// One `JSContextGroupRef` shared by every context of a [`JscRuntime`],
+// -------------------------------------------------------------------/// One `JSContextGroupRef` shared by every context of a [`JscRuntime`],
 /// plus the refcount that keeps the group-wide execution-time limit
 /// armed exactly while some context needs it.
 ///
@@ -1237,6 +1304,25 @@ impl JscShared {
             prof_add(&P_TEARDOWN_NS, &P_TEARDOWN_N, None, t.elapsed().as_nanos() as u64);
         }
     }
+
+    /// KYVELIX-W745A: live bytes of this context's **VM heap** (JSC's
+    /// `Heap::statistics().size()`, surfaced through the
+    /// `JSGetMemoryUsageStatistics` object that `JscContext::heap_stats`
+    /// already reads since W389A).
+    ///
+    /// The heap is per context **group**, so with the shared group this is
+    /// the whole VM's live JS heap — exactly what a create/close soak needs
+    /// to separate a rooted leak (live bytes grow per world) from allocator
+    /// slack (live flat, RSS up). `None` when the library cannot report.
+    ///
+    /// KYVELIX-W755A: delegates to [`JscHeapStats::bytes_used`], so an
+    /// unsupported library reports `None` instead of a silent 0.
+    fn heap_size_bytes(&self) -> Option<u64> {
+        // SAFETY: `self.ctx` is live for the duration of the call; the
+        // statistics object is read synchronously (no collection can run).
+        unsafe { memory_statistics(self.ctx) }
+            .and_then(|s| s.bytes_used())
+    }
 }
 
 // -------------------------------------------------------------------
@@ -1616,6 +1702,15 @@ pub struct JscContext {
 /// KYVELIX-W389A — VM heap counters from `JSGetMemoryUsageStatistics`.
 /// The counters are **group-wide** (shared by every context in the
 /// process-wide shared group), matching the JSC VM model.
+///
+/// KYVELIX-W755A: the W745A note that this object only carries *object-type
+/// counts* is wrong for the linked JavaScriptCoreGTK 4.1 (2.52.6): a C probe
+/// against the exact library returns `heapSize` / `heapCapacity` /
+/// `extraMemorySize` as real numbers (15.9 MB / 20.7 MB / 0.8 MB after
+/// allocating 200k objects). What *was* vacuous is the caller: a struct full
+/// of zeros is indistinguishable from a measurement, so
+/// [`JscHeapStats::available`] / [`JscHeapStats::bytes_used`] now say so
+/// explicitly and the W404A assertions no longer pass on 0.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct JscHeapStats {
     pub heap_size: u64,
@@ -1625,6 +1720,64 @@ pub struct JscHeapStats {
     pub protected_object_count: u64,
     pub global_object_count: u64,
     pub protected_global_object_count: u64,
+}
+
+impl JscHeapStats {
+    /// Did the library actually report a heap? (`heapSize` and
+    /// `objectCount` are both 0 only when the symbol is absent/unsupported.)
+    pub fn available(&self) -> bool {
+        self.heap_size > 0 || self.object_count > 0
+    }
+
+    /// Live bytes of the VM JS heap (`Heap::statistics().size()`), or `None`
+    /// when the library cannot report it — never a silent 0.
+    pub fn bytes_used(&self) -> Option<u64> {
+        if self.available() {
+            Some(self.heap_size)
+        } else {
+            None
+        }
+    }
+}
+
+/// KYVELIX-W755A: read `JSGetMemoryUsageStatistics` for `ctx`.
+///
+/// Shared by [`JscContext::heap_stats`] (per-context attribution) and
+/// `JscShared::heap_size_bytes` (the runtime-level `heap_bytes` the host's
+/// memory diagnostics print), so both report the same numbers from the same
+/// call path.
+///
+/// # Safety
+/// `ctx` must be a live context; the statistics object is read synchronously
+/// and every temporary reference is released before return.
+unsafe fn memory_statistics(ctx: ffi::JSContextRef) -> Option<JscHeapStats> {
+    let obj = ffi::JSGetMemoryUsageStatistics(ctx);
+    if obj.is_null() {
+        return None;
+    }
+    let get = |name: &str| -> u64 {
+        let key = ffi::string_from_str(name);
+        let val = ffi::JSObjectGetProperty(ctx, obj, key, std::ptr::null_mut());
+        ffi::JSStringRelease(key);
+        if val.is_null() {
+            return 0;
+        }
+        let n = ffi::JSValueToNumber(ctx, val, std::ptr::null_mut());
+        if n.is_finite() && n > 0.0 {
+            n as u64
+        } else {
+            0
+        }
+    };
+    Some(JscHeapStats {
+        heap_size: get("heapSize"),
+        heap_capacity: get("heapCapacity"),
+        extra_memory_size: get("extraMemorySize"),
+        object_count: get("objectCount"),
+        protected_object_count: get("protectedObjectCount"),
+        global_object_count: get("globalObjectCount"),
+        protected_global_object_count: get("protectedGlobalObjectCount"),
+    })
 }
 
 impl JscContext {
@@ -1640,36 +1793,7 @@ impl JscContext {
     pub fn heap_stats(&self) -> Option<JscHeapStats> {
         // SAFETY: live context; the returned statistics object is read
         // synchronously before any collection can run.
-        unsafe {
-            let obj = ffi::JSGetMemoryUsageStatistics(self.shared.ctx);
-            if obj.is_null() {
-                return None;
-            }
-            let get = |name: &str| -> u64 {
-                let key = ffi::string_from_str(name);
-                let val = ffi::JSObjectGetProperty(
-                    self.shared.ctx,
-                    obj,
-                    key,
-                    std::ptr::null_mut(),
-                );
-                ffi::JSStringRelease(key);
-                if val.is_null() {
-                    return 0;
-                }
-                let n = ffi::JSValueToNumber(self.shared.ctx, val, std::ptr::null_mut());
-                if n.is_finite() && n > 0.0 { n as u64 } else { 0 }
-            };
-            Some(JscHeapStats {
-                heap_size: get("heapSize"),
-                heap_capacity: get("heapCapacity"),
-                extra_memory_size: get("extraMemorySize"),
-                object_count: get("objectCount"),
-                protected_object_count: get("protectedObjectCount"),
-                global_object_count: get("globalObjectCount"),
-                protected_global_object_count: get("protectedGlobalObjectCount"),
-            })
-        }
+        unsafe { memory_statistics(self.shared.ctx) }
     }
 
     /// Per-GC-object-type counts (W389A attribution hook). Returns an
@@ -2240,25 +2364,15 @@ impl JscContext {
         let settle_key = format!("__kySettle{seq}");
         let settle_for_fn = settle_key.clone();
         let unit_scan = std::sync::Arc::clone(&scan);
-        let large_names: Vec<String> = large.iter().map(|(name, _)| name.clone()).collect();
         let owned_extras: Vec<String> = extras.iter().map(|s| (*s).to_string()).collect();
+        // KYVELIX-W697A: one `Arc<str>` of deferred-unit source per process
+        // (memoized on the W345A scan) instead of rebuilding the ~4 MB
+        // string inside every world's unit host fn.
+        let unit_source: Arc<str> = unit_scan.lazy_unit_source();
         let unit_fn = move |ctx: &mut dyn crate::engine::JsContextHandle,
                             _args: &[Box<dyn crate::engine::JsValueHandle>]|
               -> Result<serde_json::Value, String> {
-            let mut unit = String::with_capacity(1 << 16);
-            for name in &large_names {
-                let initializer = unit_scan
-                    .assignments
-                    .iter()
-                    .find(|(n, _)| n == name)
-                    .map(|(_, init)| init.as_str())
-                    .unwrap_or("");
-                unit.push_str("globalThis.");
-                unit.push_str(name);
-                unit.push_str(" = (");
-                unit.push_str(initializer.trim_end_matches(';').trim());
-                unit.push_str(");\n");
-            }
+            let unit: &str = &unit_source;
             // KYVELIX-W454A: compile the unit through the process-wide
             // JSScript cache and evaluate the shared JSScript. W394A's
             // direct-eval fallback recompiled the ~4 MB unit in every world;
@@ -2271,9 +2385,9 @@ impl JscContext {
                 .ok_or_else(|| "jsc: lazy unit host fn not on a JSC context".to_string())?;
             let cache = JscPreludeCache::shared();
             let bc = cache
-                .get_or_compile(jc, &unit, "<jsc-lazy-unit>")
+                .get_or_compile(jc, unit, "<jsc-lazy-unit>")
                 .map_err(|e| format!("jsc: lazy prelude unit compile failed: {e}"))?;
-            bc.evaluate_script_with_source(jc, &unit)
+            bc.evaluate_script_with_source(jc, unit)
                 .map_err(|e| format!("jsc: lazy prelude unit evaluation failed: {e}"))?;
             // Collapse any gated name the initializer did not define to its
             // pre-lazy descriptor BEFORE extras run. fp's __kyWhenGlobal
@@ -2466,10 +2580,87 @@ impl JscContext {
         });
         // The C API has no job counter and no public drain entry point.
         // JSC drains the microtask queue at API-call boundaries, so an
-        // empty evaluation forces the boundary: jobs queued by the last
-        // eval run here, before the caller reads any state.
-        self.eval_inner("", "jsc-run-jobs.js")?;
-        Ok(0)
+        // evaluation forces the boundary: jobs queued by the last eval run
+        // here, before the caller reads any state.
+        //
+        // KYVELIX-W733A: arming the group execution-time limit around an
+        // EMPTY boundary eval was measured to STOP the checkpoint from
+        // running in this JSC build: with the limit armed, `run_jobs` drained
+        // nothing, so testharness callbacks never fired and WPT
+        // html/dom/documents/dom-tree-accessors/nameditem-02.html reported
+        // "zero sub-tests" (Regression, 3/3 deterministic, gone again with
+        // the budget disabled). The navigation deadline is therefore also
+        // enforced on the JS LANES that cdp dispatches (every eval is routed
+        // through `eval_with_timeout(remaining)` — see `ky_nav_bounded_eval`).
+        //
+        // KYVELIX-W761A: the checkpoint IS bounded now, with the two changes
+        // that make it safe (see `DEFAULT_JOB_PUMP_BUDGET_MS` in
+        // `crate::jobs` for the mechanism and the measurements):
+        //   * the boundary program is a non-empty statement (`";"`), not
+        //     `""` — an empty program can short-circuit before JSC's
+        //     `JSLockHolder`-destructor drain, which is exactly the
+        //     "drained nothing" shape W733A hit;
+        //   * the budget is armed through the per-context DEADLINE (the same
+        //     field `eval_with_timeout` uses, proven to interrupt an
+        //     in-progress drain: W761A cut a self-feeding promise chain at
+        //     the nav deadline inside a script eval) and is never extended
+        //     past an outer, earlier deadline.
+        // Fail-open: a cut drain leaves the remaining jobs queued for the
+        // next checkpoint (W716A's QuickJS contract) and reports `Ok(0)`.
+        self.shared.deadline_fired.store(false, Ordering::SeqCst);
+        let budget = self.arm_eval_budget(crate::jobs::job_pump_budget());
+        let out = self.eval_inner(";", "jsc-run-jobs.js");
+        drop(budget);
+        match out {
+            Ok(_) => Ok(0),
+            Err(JsError::Timeout) | Err(JsError::Interrupted) => {
+                crate::jobs::note_job_pump_budget_hit();
+                Ok(0)
+            }
+            Err(e) => Err(e),
+        }
+    }
+
+    /// KYVELIX-W761A: arm `budget` as this context's eval deadline for the
+    /// dynamic extent of one engine call.
+    ///
+    /// This is the JSC half of the W716A watchdogs. Until W761A the JSC
+    /// backend had **neither**: `crate::jobs::script_budget()` /
+    /// `job_pump_budget()` were only ever armed by the QuickJS eval funnel
+    /// (`Context::eval_value_ref` / `Context::run_jobs_inner`, both of which
+    /// reach `RuntimeInner`), so on JSC a page script and the microtask
+    /// checkpoint were unbounded. Measured (W761A, artifact `15ec2d19`,
+    /// extraction, one fixture whose `DOMContentLoaded` handler starts a
+    /// self-feeding promise chain): QuickJS cut the checkpoint at 15 009 ms
+    /// (the W716A job budget) and the document reached `complete`; JSC ran
+    /// at 99 % CPU for the whole 45 s cap with **0/6 `Runtime.evaluate`
+    /// polls answered** and `readyState` never left the commit's DCL phase —
+    /// `perf` stack: `JSC::VM::drainMicrotasks()` ← `JSC::runInternalMicrotask`
+    /// ← `JSC::JSLockHolder::~JSLockHolder()` ← `JSEvaluateScript`.
+    ///
+    /// Semantics are `arm_deadline_at_most`'s (QuickJS): an already armed,
+    /// EARLIER deadline (an explicit `eval_with_timeout`, the cdp navigation
+    /// budget, a test runner) is never loosened, and the previous deadline is
+    /// restored on every return path by the RAII guard.
+    fn arm_eval_budget(&self, budget: Option<std::time::Duration>) -> Option<JscDeadlineGuard<'_>> {
+        let budget = budget?;
+        let want = Instant::now() + budget;
+        let prev = {
+            let mut guard = self.shared.deadline.lock().unwrap();
+            let prev = *guard;
+            let deadline = match prev {
+                Some(earlier) if earlier <= want => earlier,
+                _ => want,
+            };
+            *guard = Some(deadline);
+            prev
+        };
+        // Outside the lock: `refresh_limit` reads `deadline` itself.
+        self.shared.refresh_limit();
+        Some(JscDeadlineGuard {
+            shared: &self.shared,
+            prev,
+        })
     }
 
     /// Internal version of `gc` that takes `&self`.
@@ -2792,7 +2983,20 @@ impl JsContextHandle for JscContext {
         self.shared.refresh_limit();
         self.shared.deadline_fired.store(false, Ordering::SeqCst);
         self.shared.abort_fired.store(false, Ordering::SeqCst);
-        self.eval_inner(code, filename)
+        // KYVELIX-W761A: the QuickJS eval funnel arms `crate::jobs::script_budget()`
+        // on every eval (`Context::eval_value_ref`); JSC armed nothing, so a
+        // page script (or a host-driven pump/settle eval) could spin forever
+        // on this backend. Same budget, same "never loosen an outer deadline"
+        // rule, same one-shot note — see `arm_eval_budget`.
+        let budget = self.arm_eval_budget(crate::jobs::script_budget());
+        let out = self.eval_inner(code, filename);
+        drop(budget);
+        if let Err(e) = &out {
+            if matches!(e, JsError::Timeout) {
+                crate::jobs::note_script_budget_hit(filename, code.len());
+            }
+        }
+        out
     }
 
     fn eval_and_run_jobs(&mut self, code: &str, filename: &str) -> Result<Box<dyn JsValueHandle>, JsError> {
@@ -2838,7 +3042,10 @@ impl JsContextHandle for JscContext {
         >,
     ) -> Result<(), String> {
         let entry = Arc::new(HostFnEntry::Json(Arc::from(f)));
-        let key: Arc<str> = Arc::from(name);
+        // KYVELIX-W634A: the per-realm `host_fns` map key is interned — a page
+        // registers the same ~186 names in every realm, so the `Arc<str>` is
+        // shared instead of re-allocated per realm.
+        let key: Arc<str> = crate::function::intern_host_fn_arc(name);
         self.shared
             .host_fns
             .lock()
@@ -2859,7 +3066,8 @@ impl JsContextHandle for JscContext {
         >,
     ) -> Result<(), String> {
         let entry = Arc::new(HostFnEntry::Live(Arc::from(f)));
-        let key: Arc<str> = Arc::from(name);
+        // KYVELIX-W634A: interned per-realm map key (see `register_fn`).
+        let key: Arc<str> = crate::function::intern_host_fn_arc(name);
         self.shared
             .host_fns
             .lock()
@@ -3121,8 +3329,14 @@ fn value_to_json(
                     } else {
                         ffi::JSValueToNumber(ctx, length_value, std::ptr::null_mut()) as usize
                     };
-                    let mut items = Vec::with_capacity(length.min(4096));
-                    for index in 0..length {
+                    // KYVELIX-W669A: same element bound as the QuickJS
+                    // walker (`to_json_inner` caps at 10_000) so a
+                    // `returnByValue` array serializes to the IDENTICAL
+                    // shape on both backends and a pathological length can
+                    // never blow the response up.
+                    let count = length.min(MAX_JSON_ARRAY_ITEMS);
+                    let mut items = Vec::with_capacity(count);
+                    for index in 0..count {
                         let element = ffi::JSObjectGetPropertyAtIndex(
                             ctx,
                             object,
@@ -3846,7 +4060,8 @@ fn parse_disk_blob(raw: &[u8], key: &PreludeKey) -> Option<JscPreludeBytecode> {
     Some(JscPreludeBytecode::from_bytes(*key, bytes, filename, String::new()))
 }
 
-/// KYVELIX-W454A: per-source memo for the prelude key + fp-prelude fix.
+/// KYVELIX-W454A: per-source memo for the prelude key + the *effective*
+/// source (fp-prelude fix, and since W634A the dom-prelude compat trim).
 ///
 /// Every world calls `compile_prelude` for the same dom/fp/console sources.
 /// Recomputing `PreludeKey::of` (SipHash over the 4.1 MB dom prelude) and
@@ -3854,13 +4069,23 @@ fn parse_disk_blob(raw: &[u8], key: &PreludeKey) -> Option<JscPreludeBytecode> {
 /// fp prelude) on every world cost ~1.6 ms + 206 KB of churn per world. The
 /// memo keys on (pointer, length, sampled head/mid/tail bytes) so a recycled
 /// allocation with different content misses; identical content hits.
+///
+/// KYVELIX-W634A: `effective` now also carries the W634A compatibility-tail
+/// trim of the dom prelude (`prelude_split::compat_trim`), so the one-time
+/// 4.18 MB rewrite is paid once per process and every realm reuses the same
+/// `Arc<str>` — no per-realm rewrite, no per-realm copy.
 struct SourceMemo {
     ptr: usize,
     len: usize,
     sample: u64,
     key: PreludeKey,
-    fixed: Option<Arc<str>>,
+    effective: Option<Arc<str>>,
 }
+
+/// KYVELIX-W634A: only the dom prelude (4.18 MB) is large enough to pay the
+/// compatibility-tail rewrite. The fp prelude (206 KB) keeps the existing
+/// fp-only fix so its lazy-install semantics stay exactly as they are on JSC.
+const JSC_COMPAT_TRIM_MIN_LEN: usize = 1_000_000;
 
 static SOURCE_MEMO: LazyLock<Mutex<Vec<SourceMemo>>> = LazyLock::new(|| Mutex::new(Vec::new()));
 
@@ -3892,12 +4117,28 @@ fn resolve_prelude_source(source: &str) -> (PreludeKey, Option<Arc<str>>) {
             .iter()
             .find(|e| e.ptr == ptr && e.len == len && e.sample == sample)
         {
-            return (e.key, e.fixed.clone());
+            return (e.key, e.effective.clone());
         }
     }
-    let fixed = crate::prelude_split::fix_fp_lazy_prop_source(source).map(Arc::<str>::from);
-    let effective = fixed.as_deref().unwrap_or(source);
-    let key = PreludeKey::of(effective);
+    // KYVELIX-W432A: the fp prelude's lazy-property failure fix (a correctness
+    // fix; a no-op for the dom prelude and any non-fp source).
+    // KYVELIX-W634A: the dom prelude additionally takes the self-contained
+    // compatibility-tail trim — the same behaviour-neutral rewrite the QuickJS
+    // path has run since W385A/W392A, which this backend never applied, so
+    // every JSC world and every `<iframe>` realm executed the untrimmed tail
+    // (two full `globalThis` enumerations + 617 stub redefinitions).
+    // Fail-closed: `compat_trim` returns `None` on any anchor mismatch.
+    let effective = crate::prelude_split::fix_fp_lazy_prop_source(source)
+        .map(Arc::<str>::from)
+        .or_else(|| {
+            if len >= JSC_COMPAT_TRIM_MIN_LEN {
+                crate::prelude_split::compat_trim(source).map(Arc::<str>::from)
+            } else {
+                None
+            }
+        });
+    let effective_src = effective.as_deref().unwrap_or(source);
+    let key = PreludeKey::of(effective_src);
     if let Ok(mut guard) = SOURCE_MEMO.lock() {
         if guard.len() >= 16 {
             guard.remove(0);
@@ -3907,10 +4148,10 @@ fn resolve_prelude_source(source: &str) -> (PreludeKey, Option<Arc<str>>) {
             len,
             sample,
             key,
-            fixed: fixed.clone(),
+            effective: effective.clone(),
         });
     }
-    (key, fixed)
+    (key, effective)
 }
 
 /// KYVELIX-W541A: bounded in-memory JSC prelude cache (same entry/byte caps
@@ -3971,12 +4212,16 @@ impl JscPreludeCache {
 
     /// Look up compiled prelude for `source` without compiling.
     pub fn lookup(&self, source: &str) -> Option<Arc<JscPreludeBytecode>> {
-        // KYVELIX-W432A: JSC does not run the QuickJS split/trim pass, so the
+        // KYVELIX-W432A: JSC does not run the QuickJS table-lift pass, so the
         // fp-prelude lazy-property failure fix is applied here (fail-closed:
         // only the exact fp anchor is rewritten; every other source is used
         // verbatim). Key and compiled script both see the fixed source.
-        // KYVELIX-W454A: key + fix are memoized per source (see SOURCE_MEMO).
-        let (key, _fixed) = resolve_prelude_source(source);
+        // KYVELIX-W634A: the dom prelude additionally takes the
+        // compatibility-tail trim (`prelude_split::compat_trim`), so the key
+        // and the compiled script see the trimmed source.
+        // KYVELIX-W454A: key + effective source are memoized per source (see
+        // SOURCE_MEMO).
+        let (key, _effective) = resolve_prelude_source(source);
         if let Some(hit) = self.mem_lookup(&key) {
             self.bump(|s| s.memory_hits += 1);
             return Some(hit);
@@ -4014,10 +4259,13 @@ impl JscPreludeCache {
     ) -> Result<Arc<JscPreludeBytecode>, String> {
         // KYVELIX-W432A: same fp-prelude failure-branch fix as `lookup`; the
         // compiled script must see the fixed source, not the raw one.
-        // KYVELIX-W454A: resolve key + fixed source once (memoized) instead
-        // of hashing the 4.1 MB dom prelude twice per world.
-        let (key, fixed) = resolve_prelude_source(source);
-        let source = fixed.as_deref().unwrap_or(source);
+        // KYVELIX-W634A: and the dom prelude's compatibility-tail trim — the
+        // compiled JSScript is what every realm evaluates, so it must be the
+        // trimmed text.
+        // KYVELIX-W454A: resolve key + effective source once (memoized)
+        // instead of hashing the 4.1 MB dom prelude twice per world.
+        let (key, effective) = resolve_prelude_source(source);
+        let source = effective.as_deref().unwrap_or(source);
         if let Some(hit) = self.mem_lookup(&key) {
             if hit.is_executable() {
                 self.bump(|s| s.memory_hits += 1);
@@ -4156,8 +4404,11 @@ pub fn jsc_install_prelude(
     if !wrapper.0.is_executable() {
         // KYVELIX-W432A: the source fallback must evaluate the same fixed
         // fp-prelude source the compile path used (see JscPreludeCache).
-        let fixed = crate::prelude_split::fix_fp_lazy_prop_source(source);
-        let source = fixed.as_deref().unwrap_or(source);
+        // KYVELIX-W634A: the effective source also carries the dom-prelude
+        // compat trim, and `resolve_prelude_source` memoizes it — so this
+        // fallback can never install a different prelude than the cache path.
+        let (_, effective) = resolve_prelude_source(source);
+        let source = effective.as_deref().unwrap_or(source);
         let fallback = JscPreludeBytecode::from_source(
             wrapper.0.key,
             source.to_string(),
@@ -4167,8 +4418,8 @@ pub fn jsc_install_prelude(
     }
     // KYVELIX-W477A: the cache entry retains no source; pass the (fixed)
     // source so a group that has no compiled script yet can parse it.
-    let (_, fixed) = resolve_prelude_source(source);
-    let src = fixed.as_deref().unwrap_or(source);
+    let (_, effective) = resolve_prelude_source(source);
+    let src = effective.as_deref().unwrap_or(source);
     wrapper.0.install_with_source(jsc_ctx, src)
 }
 
