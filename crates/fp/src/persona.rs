@@ -365,7 +365,10 @@ fn viewport(&self) -> Viewport {
         match self {
             PersonaProfile::Chrome131Win11 => 8.0,
             PersonaProfile::Chrome131MacOS => 8.0,
-            PersonaProfile::Chrome131Linux => 16.0,
+            // W757A: `navigator.deviceMemory` is capped at 8 by the spec
+            // (0.25/0.5/1/2/4/8) — Chrome on a 32 GiB box still reports 8.
+            // 16 was a one-line tell on the Linux persona (W750A/W752A).
+            PersonaProfile::Chrome131Linux => 8.0,
             PersonaProfile::Chrome131HeadlessLinux => 8.0,
             PersonaProfile::Chrome131Android => 4.0,
             PersonaProfile::FirefoxLinux => 8.0,
@@ -452,6 +455,17 @@ fn viewport(&self) -> Viewport {
                 "Zapfino".to_string(),
             ],
             PersonaProfile::Chrome131Linux => vec![
+                // W757A: the Microsoft/macOS family names fontconfig ALIASES
+                // to the Liberation/DejaVu faces above. Chrome resolves them
+                // through fontconfig, so `document.fonts.check('14px Arial')`
+                // answers true on a stock Linux desktop (and canvas metrics
+                // for Arial are Liberation Sans's) — omitting them made the
+                // engine's FontFaceSet the only "browser" that said false
+                // (W750A/W752A).
+                "Arial".to_string(), "Arial Black".to_string(), "Arial Narrow".to_string(),
+                "Courier".to_string(), "Courier New".to_string(), "Georgia".to_string(),
+                "Helvetica".to_string(), "Tahoma".to_string(), "Times".to_string(),
+                "Times New Roman".to_string(), "Trebuchet MS".to_string(), "Verdana".to_string(),
                 "DejaVu Sans".to_string(), "DejaVu Serif".to_string(), "DejaVu Sans Mono".to_string(),
                 "Liberation Sans".to_string(), "Liberation Serif".to_string(), "Liberation Mono".to_string(),
                 "Noto Sans".to_string(), "Noto Serif".to_string(), "Noto Mono".to_string(),
@@ -459,6 +473,11 @@ fn viewport(&self) -> Viewport {
                 "FreeSans".to_string(), "FreeSerif".to_string(), "FreeMono".to_string(),
             ],
             PersonaProfile::Chrome131HeadlessLinux => vec![
+                // W757A: same fontconfig alias set as the headed Linux persona.
+                "Arial".to_string(), "Arial Black".to_string(), "Arial Narrow".to_string(),
+                "Courier".to_string(), "Courier New".to_string(), "Georgia".to_string(),
+                "Helvetica".to_string(), "Tahoma".to_string(), "Times".to_string(),
+                "Times New Roman".to_string(), "Trebuchet MS".to_string(), "Verdana".to_string(),
                 "DejaVu Sans".to_string(), "DejaVu Serif".to_string(), "DejaVu Sans Mono".to_string(),
                 "Liberation Sans".to_string(), "Liberation Serif".to_string(), "Liberation Mono".to_string(),
                 "Noto Sans".to_string(), "Noto Serif".to_string(), "Noto Mono".to_string(),
