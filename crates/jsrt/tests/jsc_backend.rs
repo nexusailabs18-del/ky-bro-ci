@@ -710,3 +710,61 @@ fn w383a_shared_group_concurrent_tabs() {
         h.join().expect("tab thread panicked");
     }
 }
+/// KYVELIX-W669A: the `returnByValue` payload (`JsValueHandle::to_json`) must
+/// serialize objects/arrays recursively with the SAME shape the QuickJS
+/// backend produces — this is what the CDP evaluate arm now always reads.
+/// W664A §5(f): JSC `Runtime.evaluate` dropped `value` for object results.
+#[test]
+fn w669a_by_value_json_shapes() {
+    use serde_json::json;
+    let mut ctx = mk();
+    fn raw(ctx: &mut dyn JsContextHandle, expr: &str) -> serde_json::Value {
+        ctx.eval_and_run_jobs(expr, "w669a.js")
+            .unwrap_or_else(|e| panic!("eval `{expr}`: {e}"))
+            .to_json()
+    }
+
+    // Plain object / array / nested (identical to the QuickJS shape).
+    assert_eq!(raw(&mut *ctx, "({a:1,b:'x'})"), json!({"a":1,"b":"x"}));
+    assert_eq!(raw(&mut *ctx, "[1,2,3]"), json!([1,2,3]));
+    assert_eq!(
+        raw(&mut *ctx, "({a:{b:[1,{c:2}]}})"),
+        json!({"a":{"b":[1,{"c":2}]}})
+    );
+
+    // Primitives / null / undefined are unchanged.
+    assert_eq!(raw(&mut *ctx, "1+1"), json!(2));
+    assert_eq!(raw(&mut *ctx, "'s'"), json!("s"));
+    assert_eq!(raw(&mut *ctx, "true"), json!(true));
+    assert_eq!(raw(&mut *ctx, "null"), serde_json::Value::Null);
+    assert_eq!(raw(&mut *ctx, "undefined"), json!({"type":"undefined"}));
+
+    // Date / Map have no own enumerable data properties → `{}` on both
+    // backends (the engines' parity contract, not V8's Date ISO form).
+    assert_eq!(raw(&mut *ctx, "new Date(0)"), json!({}));
+    assert_eq!(raw(&mut *ctx, "new Map([['a',1]])"), json!({}));
+
+    // A cycle is a tagged marker (no hang, no infinite recursion).
+    assert_eq!(
+        raw(&mut *ctx, "(()=>{const a={};a.self=a;return a;})()"),
+        json!({"self":{"type":"object","circular":true}})
+    );
+
+    // Depth is bounded at 4 (QuickJS `MAX_JSON_DEPTH` parity).
+    let deep = raw(
+        &mut *ctx,
+        "(()=>{let o={v:1};for(let i=0;i<8;i++)o={n:o};return o;})()",
+    );
+    assert!(
+        deep.to_string().contains("depth_limited"),
+        "depth bound must engage: {deep}"
+    );
+
+    // Element count is bounded at 10_000 (QuickJS parity).
+    let arr = raw(&mut *ctx, "new Array(20000).fill(0)");
+    assert_eq!(
+        arr.as_array().map(Vec::len),
+        Some(10_000),
+        "array serialization must cap at 10_000 elements"
+    );
+}
