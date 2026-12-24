@@ -152,7 +152,7 @@ const CHROME114_PARITY_JS: &str = r#"
 /// (`__kyvelix_fp_activate(unit)` / `__kyvelix_fp_activate_all()`).
 pub const PRELUDE_UNITS: &[&str] = &[
     "navigator", "uach", "geometry", "media", "timezone", "intl", "chrome",
-    "permissions", "plugins", "canvas", "fonts", "audio", "battery",
+    "permissions", "plugins", "canvas", "webgl", "fonts", "audio", "battery",
     "media-devices", "webrtc", "performance", "visibility", "surface",
 ];
 
@@ -492,6 +492,44 @@ fn generate_prelude(persona: &Persona) -> String {
         ProfileKind::Firefox => format!("defineValue(navigator, 'oscpu', {});", platform),
         _ => "try { delete navigator.oscpu; } catch (_) {}".to_string(),
     };
+
+    // KYVELIX-W757A: Gecko's navigator surface is NOT a UA string swap. The
+    // W750A/W752A probe scored the `firefox-linux` persona as Chrome-with-a-
+    // Firefox-UA because it still carried `vendor: 'Google Inc.'`,
+    // `navigator.userAgentData`, `window.chrome` and no `buildID` — four
+    // one-line tells. Resolve every branch Rust-side (as with oscpu) so the
+    // generated prelude carries only the live arm and a persona rotation can
+    // never leave a stale Chrome-only property behind.
+    let is_firefox = persona_profile_kind(&persona.user_agent) == ProfileKind::Firefox;
+    let vendor_js = if is_firefox { "\"\"".to_string() } else { "\"Google Inc.\"".to_string() };
+    // Firefox's `navigator.productSub` is the Gecko build date token.
+    let product_sub_js = if is_firefox { "\"20100101\"".to_string() } else { "\"20030107\"".to_string() };
+    // `navigator.buildID` exists ONLY in Gecko.
+    let build_id_block = if is_firefox {
+        "defineValue(navigator, 'buildID', '20181001000000');"
+    } else {
+        "try { delete navigator.buildID; } catch (_) {}"
+    };
+    // `navigator.deviceMemory` exists ONLY in Chromium.
+    let device_memory_block = if is_firefox {
+        "try { delete navigator.deviceMemory; } catch (_) {}".to_string()
+    } else {
+        format!("defineValue(navigator, 'deviceMemory', {});", device_memory)
+    };
+    // UA-CH (`navigator.userAgentData`) is Chromium-only.
+    let ua_data_absent = if is_firefox { "true" } else { "false" };
+    // `window.chrome` is Chromium-only.
+    let chrome_absent = if is_firefox { "true" } else { "false" };
+    // UA-CH `formFactors`: Chromium reports the device class.
+    let form_factors_js = if persona.ua_client_hints.mobile { "\"Mobile\"" } else { "\"Desktop\"" };
+    // `screen.orientation` follows the persona's screen aspect. The old value
+    // was hardcoded `landscape-primary`, so the 412×915 Android persona
+    // reported a landscape phone (W750A/W752A).
+    let screen_orientation_js = if persona.screen.width > persona.screen.height {
+        "\"landscape-primary\""
+    } else {
+        "\"portrait-primary\""
+    };
     
     let raw = format!(r#"
 // ============================================================================
@@ -763,20 +801,34 @@ fn generate_prelude(persona: &Persona) -> String {
     function __kyLazyProp(obj, name, unit, installer, enumerable) {{
         if (!obj) return false;
         let failure = null;
+        // W757A: a re-entrant access fails closed instead of recursing. The
+        // surface fixup can wrap this getter in a method shim, and the
+        // `d.get === getter` check below cannot see through that shim — if an
+        // installer ever fails to define the property, the getter would call
+        // the shim, which calls this getter, forever (a hang, not a tell).
+        let busy = false;
         function getter() {{
             if (failure) throw failure;
-            try {{ __kyEnsure(unit, installer); }}
-            catch (e) {{ failure = e; throw e; }}
-            const d = Object.getOwnPropertyDescriptor(obj, name);
-            if (!d) return undefined;
-            if (d.get === getter) {{
-                const err = new TypeError('fingerprint prelude: lazy install did not resolve ' + String(name));
+            if (busy) {{
+                const err = new TypeError('fingerprint prelude: lazy install re-entered ' + String(name));
                 failure = err;
                 throw err;
             }}
-            if ('value' in d) return d.value;
-            if (typeof d.get === 'function') return d.get.call(obj);
-            return undefined;
+            busy = true;
+            try {{
+                try {{ __kyEnsure(unit, installer); }}
+                catch (e) {{ failure = e; throw e; }}
+                const d = Object.getOwnPropertyDescriptor(obj, name);
+                if (!d) return undefined;
+                if (d.get === getter) {{
+                    const err = new TypeError('fingerprint prelude: lazy install did not resolve ' + String(name));
+                    failure = err;
+                    throw err;
+                }}
+                if ('value' in d) return d.value;
+                if (typeof d.get === 'function') return d.get.call(obj);
+                return undefined;
+            }} finally {{ busy = false; }}
         }}
         const en = enumerable !== false;
         if (!defineProp(obj, name, {{ get: getter, configurable: true, enumerable: en }})) {{
@@ -894,7 +946,7 @@ fn generate_prelude(persona: &Persona) -> String {
     // materializes, instead of waiting for a page read. Unknown unit -> throws.
     const __kyFpUnitNames = Object.freeze([
         'navigator','uach','geometry','media','timezone','intl','chrome',
-        'permissions','plugins','canvas','fonts','audio','battery',
+        'permissions','plugins','canvas','webgl','fonts','audio','battery',
         'media-devices','webrtc','performance','visibility','surface'
     ]);
     __kyInt.__kyvelix_fp_units = __kyFpUnitNames;
@@ -912,7 +964,10 @@ fn generate_prelude(persona: &Persona) -> String {
                 case 'chrome': __kyEnsure('chrome', __kyInstallChrome); break;
                 case 'permissions': __kyEnsure('permissions', __kyInstallPermissions); break;
                 case 'plugins': __kyEnsure('plugins', __kyInstallPlugins); break;
-                case 'canvas': __kyEnsure('canvas', __kyInstallCanvasWebGL); break;
+                case 'canvas': __kyEnsure('canvas', __kyInstallCanvas2D); break;
+                // W757A: the WebGL half is its own unit so activating (or
+                // touching) WebGL can never re-skin a live 2D prototype.
+                case 'webgl': __kyEnsure('webgl', __kyInstallWebGL); break;
                 case 'fonts': __kyEnsure('fonts', __kyInstallFonts); break;
                 case 'audio': __kyEnsure('audio', __kyInstallAudio); break;
                 case 'battery': __kyEnsure('battery', __kyInstallBattery); break;
@@ -938,6 +993,13 @@ fn generate_prelude(persona: &Persona) -> String {
     let __kyOrigCreateOffer = null, __kyOrigCreateAnswer = null, __kyOrigStartRendering = null;
     let __kySavedMatchMedia = null;
     let __kyOrigGetContext = null, __kyOrigToDataURL = null, __kyOrigToBlob = null;
+    // KYVELIX-W757A: which half of the canvas installer to run. A flag, not a
+    // parameter, because the W474A eval wrapper
+    // (`function f() {{ return (__kyEval_f || (__kyEval_f = eval(...)))(); }}`)
+    // calls the compiled body with NO arguments — a parameter would arrive as
+    // undefined and every call would take the 2D arm (which is exactly the
+    // WebGL-touch re-skin this wave removes).
+    let __kyCanvasGLOnly = false;
     let __kyOrigGLGetParameter = null, __kyOrigGLGetExtension = null, __kyOrigGLGetSupportedExtensions = null;
     let __kyOrigGLClearColor = null, __kyOrigGLReadPixels = null, __kyOrigGL2GetParameter = null;
     let __kyOrigCanvasGetImageData = null, __kyOrigOffscreenGetImageData = null;
@@ -964,10 +1026,12 @@ fn generate_prelude(persona: &Persona) -> String {
         // self-contradiction any detector reads.
         defineValue(navigator, 'appVersion', {app_version});
         defineValue(navigator, 'appName', 'Netscape');
-        defineValue(navigator, 'vendor', 'Google Inc.');
+        defineValue(navigator, 'vendor', {vendor_js});
         defineValue(navigator, 'vendorSub', '');
         defineValue(navigator, 'product', 'Gecko');
-        defineValue(navigator, 'productSub', '20030107');
+        defineValue(navigator, 'productSub', {product_sub_js});
+        // W757A: Gecko-only `buildID`; Chromium leaves it undefined.
+        {build_id_block}
         // KYVELIX-M6-FP (Agent C): `navigator.oscpu` is FIREFOX-ONLY. Chrome
         // leaves it undefined, so a Chrome persona that defines it is
         // self-contradicting (the M6 probe caught exactly this). The branch
@@ -979,8 +1043,10 @@ fn generate_prelude(persona: &Persona) -> String {
         // Hardware concurrency
         defineValue(navigator, 'hardwareConcurrency', {hardware_concurrency});
 
-        // Device memory
-        defineValue(navigator, 'deviceMemory', {device_memory});
+        // Device memory (Chromium-only — Gecko has no such member, and the
+        // W752A probe flagged `deviceMemory: 16` on the Linux persona because
+        // the spec caps the reported value at 8).
+        {device_memory_block}
 
         // Max touch points
         defineValue(navigator, 'maxTouchPoints', {ua_mobile} ? 5 : 0);
@@ -1125,31 +1191,55 @@ fn generate_prelude(persona: &Persona) -> String {
     // ========================================================================
     
     function __kyInstallUaData() {{
+    // W757A: UA-CH is Chromium-only. Gecko exposes no `navigator.userAgentData`
+    // at all, so the Firefox persona actively removes whatever the DOM shim
+    // installed (the shim fills it in unconditionally).
+    if ({ua_data_absent}) {{
+        try {{ delete navigator.userAgentData; }} catch (_) {{}}
+        return;
+    }}
     if (typeof navigator !== 'undefined') {{
         const brands = [{brands_js}];
-        const uaData = {{
-            brands: Object.freeze(brands),
-            mobile: {ua_mobile},
-            platform: {ua_platform},
+        const fullList = Object.freeze([{full_version_list_js}]);
+        // W757A: high-entropy values live in a CLOSURE, not on the exposed
+        // object. Chrome 131's `navigator.userAgentData` has exactly three
+        // enumerable members (brands/mobile/platform); the old object carried
+        // all eight as data properties and its `toJSON` returned seven, so
+        // `Object.keys()`/`JSON.stringify()` were a two-line tell. The
+        // `getHighEntropyValues` below also returns the REQUESTED hints
+        // instead of always the same low-entropy payload.
+        const HE = {{
             platformVersion: {ua_platform_version},
             architecture: {ua_architecture},
             bitness: {ua_bitness},
             model: {ua_model},
-            fullVersionList: Object.freeze([{full_version_list_js}]),
-            getHighEntropyValues: async function() {{
-                return {{
-                    brands: this.brands,
-                    mobile: this.mobile,
-                    platform: this.platform,
-                    platformVersion: this.platformVersion,
-                    architecture: this.architecture,
-                    bitness: this.bitness,
-                    model: this.model,
-                    fullVersionList: this.fullVersionList,
-                    uaFullVersion: {ua_full_version}
-                }};
-            }}
+            fullVersionList: fullList,
+            uaFullVersion: {ua_full_version},
+            wow64: false,
+            formFactors: [{form_factors_js}]
         }};
+        const uaData = {{
+            brands: Object.freeze(brands),
+            mobile: {ua_mobile},
+            platform: {ua_platform}
+        }};
+        defineProp(uaData, 'getHighEntropyValues', {{
+            value: function(hints) {{
+                const out = {{ brands: this.brands, mobile: this.mobile, platform: this.platform }};
+                const list = Array.isArray(hints) ? hints : [];
+                for (let i = 0; i < list.length; i++) {{
+                    const k = String(list[i]);
+                    if (Object.prototype.hasOwnProperty.call(HE, k)) out[k] = HE[k];
+                }}
+                return Promise.resolve(out);
+            }},
+            configurable: true, writable: true, enumerable: false
+        }});
+        defineProp(uaData, 'toJSON', {{
+            value: function() {{ return {{ brands: this.brands, mobile: this.mobile, platform: this.platform }}; }},
+            configurable: true, writable: true, enumerable: false
+        }});
+        try {{ Object.defineProperty(uaData, Symbol.toStringTag, {{ value: 'NavigatorUAData', configurable: true }}); }} catch (_) {{}}
         defineValue(navigator, 'userAgentData', uaData);
         __kyAfterInstall(navigator, false);
     }}
@@ -1296,8 +1386,11 @@ fn generate_prelude(persona: &Persona) -> String {
         defineValue(screen, 'isExtended', false);
         defineValue(screen, 'colorDepth', {screen_color_depth});
         defineValue(screen, 'pixelDepth', {screen_pixel_depth});
+        // W757A: the orientation follows the persona's screen aspect. The old
+        // value was hardcoded `landscape-primary`, so the 412×915 Android
+        // persona claimed a landscape phone (W750A/W752A).
         defineValue(screen, 'orientation', Object.freeze({{
-            type: 'landscape-primary',
+            type: {screen_orientation_js},
             angle: 0,
             onchange: null
         }}));
@@ -2116,6 +2209,11 @@ fn generate_prelude(persona: &Persona) -> String {
     //     reports `[native code]` instead of leaking the shim source.
     // __KY_W474A_WRAP_BEGIN__
     function __kyInstallChrome() {{
+    // W757A: `window.chrome` is Chromium-only; Gecko has no such object.
+    if ({chrome_absent}) {{
+        try {{ delete window.chrome; }} catch (_) {{}}
+        return;
+    }}
     if (typeof window !== 'undefined') {{
         defineProp(window, 'chrome', {{
             value: {{
@@ -2136,26 +2234,37 @@ fn generate_prelude(persona: &Persona) -> String {
                         connectionInfo: 'h2'
                     }};
                 }}),
-                csi: __kyNative('csi', function() {{ return {{ onloadT: Date.now(), startE: Date.now() }}; }}),
+                csi: __kyNative('csi', function() {{
+                    // W757A: Chrome 131's csi() returns
+                    // {{startE, onloadT, pageT, tran}} in THAT key order with
+                    // epoch-ms timestamps (captured live: startE
+                    // 1798070667246 / onloadT 1798070667270 / pageT 65.725 /
+                    // tran 15). The old body returned only {{onloadT, startE}}
+                    // — two keys and no pageT (W752A tell).
+                    const t = Date.now();
+                    const page = (typeof performance !== 'undefined' && performance && typeof performance.now === 'function')
+                        ? Math.round(performance.now() * 1000) / 1000 : 12.5;
+                    return {{ startE: t - 24, onloadT: t, pageT: page, tran: 15 }};
+                }}),
                 app: {{
                     isInstalled: false,
                     InstallState: {{ DISABLED: 'disabled', INSTALLED: 'installed', NOT_INSTALLED: 'not_installed' }},
                     runningState: {{ CANNOT_RUN: 'cannot_run', READY_TO_RUN: 'ready_to_run', RUNNING: 'running' }}
-                }},
-                runtime: Object.freeze({{
-                    onConnect: null,
-                    onMessage: null,
-                    sendMessage: __kyNative('sendMessage', () => {{}}),
-                    connect: __kyNative('connect', () => ({{ postMessage: () => {{}}, onMessage: {{ addListener: () => {{}} }} }})),
-                    getManifest: __kyNative('getManifest', function() {{ return {{ version: '131.0.6778.33', name: 'Chrome' }}; }}),
-                    getURL: __kyNative('getURL', function(path) {{ return 'chrome-extension://' + path; }}),
-                    id: 'dummy-extension-id'
-                }})
+                }}
             }},
             writable: true,
             configurable: false,
             enumerable: true
         }});
+        // W757A: `window.chrome.runtime` is NOT installed. A live capture of
+        // Chrome-for-Testing 131 on a plain page (W752A `extras.js`
+        // chromeObj.runtime) reports it ABSENT — `Object.keys(window.chrome)`
+        // is exactly ["loadTimes","csi","app"] — so the old fabricated
+        // runtime object (with its `dummy-extension-id`, sendMessage, connect,
+        // getManifest, getURL) was a four-key, self-inventing extension
+        // context. CreepJS's `hasBadChromeRuntime` treats a MISSING runtime as
+        // clean (it only inspects the shape when one exists), so absence is
+        // both faithful and safe.
         __kyAfterInstall([window.chrome], false);
     }}
     }}
@@ -2329,8 +2438,140 @@ fn generate_prelude(persona: &Persona) -> String {
     // made all 12 WebGL.*/Canvas2D.* probe fields throw "not a function".
     // Define the surface here when absent; sections 8/9 below then patch the
     // persona values (vendor/renderer/noise) on top, exactly as designed.
+    // KYVELIX-W757A: ONE body, TWO units. `glOnly === true` installs the
+    // WebGL half, `glOnly === false` the 2D half. Before this split a single
+    // installer owned both halves and every GL lazy property was wired to it,
+    // so the FIRST `gl.getParameter()` re-skinned the live
+    // `CanvasRenderingContext2D.prototype` with the software rasteriser —
+    // permanently changing the canvas hash mid-page (W750A/W752A "canvas
+    // flip": top 4015139259/80.08 vs fresh iframe 662048736/182, Chrome
+    // 310364452 everywhere). A WebGL touch now never mutates a live 2D
+    // prototype.
     // __KY_W474A_WRAP_BEGIN__
     function __kyInstallCanvasWebGL() {{
+    const glOnly = __kyCanvasGLOnly;
+    // KYVELIX-W757A: per-glyph advance table, shared by the 7b fallback class
+    // and the 7c software canvas. The old `measureText` was
+    // `len × fontSize × 0.44`, which made 72px monospace == sans-serif ==
+    // serif == 1296 for the same string (Chrome 780.26 / 1092.76 / 1091.18)
+    // and gave every glyph inside a family the same width — two independent
+    // "no font stack" tells. Widths now depend on the family class and on the
+    // glyph, and the digits/caps buckets keep the ordering a real text shaper
+    // produces.
+    function __kyGlyphEm(ch, mono) {{
+        if (mono) return 0.6;
+        const c = ch.charCodeAt(0);
+        if (c === 32) return 0.28;
+        if ("mMwW@%".indexOf(ch) >= 0) return 0.85;
+        if ("ijltrI.,:;!|()[]/{{}}\\'\"`".indexOf(ch) >= 0) return 0.30;
+        if (c >= 48 && c <= 57) return 0.556;
+        if (c >= 65 && c <= 90) return 0.667;
+        return 0.52;
+    }}
+    function __kyFontEm(text, fs, fam) {{
+        const mono = /mono|courier|consolas|menlo|monaco/.test(fam);
+        const serif = !mono && !/sans-serif/.test(fam)
+            && /serif|times|georgia|cambria|garamond|palatino|book/.test(fam);
+        const str = String(text);
+        let em = 0;
+        for (let i = 0; i < str.length; i++) em += __kyGlyphEm(str.charAt(i), mono);
+        return em * fs * (serif ? 0.96 : 1);
+    }}
+    // KYVELIX-W757A: real deflate (fixed-Huffman blocks + greedy LZ77
+    // with a 32 KiB hash-chain window). The previous encoder emitted
+    // STORED (uncompressed) deflate blocks with filter 0, so
+    // `toDataURL()` length was a pure function of width×height —
+    // 76,994 base64 chars for ANY 240×60 content — while Chrome
+    // answers 634 for a blank canvas and 4,298 for a drawn one. A
+    // content-independent length is an instant "no real rasteriser"
+    // tell (W750A/W752A). Rows are adaptively filtered (None/Up) so
+    // flat regions cost almost nothing, exactly like a real encoder.
+    function __kyDeflate(raw) {{
+        const n = raw.length;
+        const out = [];
+        let cur = 0, nbits = 0;
+        const bits = (v, k) => {{
+            for (let i = 0; i < k; i++) {{
+                cur |= ((v >>> i) & 1) << nbits;
+                if (++nbits === 8) {{ out.push(cur & 0xFF); cur = 0; nbits = 0; }}
+            }}
+        }};
+        const huff = (code, k) => {{
+            let r = 0;
+            for (let i = 0; i < k; i++) r |= ((code >>> (k - 1 - i)) & 1) << i;
+            bits(r, k);
+        }};
+        const lit = (v) => {{
+            if (v < 144) huff(0x30 + v, 8);
+            else if (v < 256) huff(0x190 + (v - 144), 9);
+            else if (v < 280) huff(v - 256, 7);
+            else huff(0xC0 + (v - 280), 8);
+        }};
+        const LB = [3,4,5,6,7,8,9,10,11,13,15,17,19,23,27,31,35,43,51,59,67,83,99,115,131,163,195,227,258];
+        const LE = [0,0,0,0,0,0,0,0,1,1,1,1,2,2,2,2,3,3,3,3,4,4,4,4,5,5,5,5,0];
+        const DB = [1,2,3,4,5,7,9,13,17,25,33,49,65,97,129,193,257,385,513,769,1025,1537,2049,3073,4097,6145,8193,12289,16385,24577];
+        const DE = [0,0,0,0,1,1,2,2,3,3,4,4,5,5,6,6,7,7,8,8,9,9,10,10,11,11,12,12,13,13];
+        bits(1, 1);   // BFINAL
+        bits(1, 2);   // BTYPE = fixed Huffman
+        const head = new Int32Array(1 << 15).fill(-1);
+        const prev = new Int32Array(32768).fill(-1);
+        // Long inputs (a page calling toDataURL on a 1080p canvas)
+        // get a shallower chain so the scan stays linear in practice.
+        const chainLimit = n > 262144 ? 6 : 64;
+        const hash = (p) => ((raw[p] | (raw[p + 1] << 8) | (raw[p + 2] << 16)) * 2654435761 >>> 17) & 0x7FFF;
+        let i = 0;
+        while (i < n) {{
+            let bestLen = 0, bestDist = 0;
+            if (i + 2 < n) {{
+                const h = hash(i);
+                let cand = head[h], chain = 0;
+                const maxLen = Math.min(258, n - i);
+                while (cand >= 0 && chain++ < chainLimit && cand < i && i - cand <= 32768) {{
+                    let l = 0;
+                    while (l < maxLen && raw[cand + l] === raw[i + l]) l++;
+                    if (l > bestLen) {{ bestLen = l; bestDist = i - cand; if (l >= maxLen) break; }}
+                    cand = prev[cand & 32767];
+                }}
+                prev[i & 32767] = head[h];
+                head[h] = i;
+            }}
+            if (bestLen >= 3 && bestDist >= 1 && bestDist <= i) {{
+                let lc = 28;
+                while (lc > 0 && LB[lc] > bestLen) lc--;
+                lit(257 + lc);
+                if (LE[lc]) bits(bestLen - LB[lc], LE[lc]);
+                let dc = 29;
+                while (dc > 0 && DB[dc] > bestDist) dc--;
+                huff(dc, 5);
+                if (DE[dc]) bits(bestDist - DB[dc], DE[dc]);
+                for (let k = 1; k < bestLen; k++) {{
+                    const p = i + k;
+                    if (p + 2 < n) {{
+                        const h2 = hash(p);
+                        prev[p & 32767] = head[h2];
+                        head[h2] = p;
+                    }}
+                }}
+                i += bestLen;
+            }} else {{
+                lit(raw[i]);
+                i++;
+            }}
+        }}
+        lit(256);
+        if (nbits) out.push(cur & 0xFF);
+        const z = new Uint8Array(2 + out.length + 4);
+        z[0] = 0x78; z[1] = 0x01;
+        for (let k = 0; k < out.length; k++) z[2 + k] = out[k];
+        let __a = 1, __b = 0;
+        for (let k = 0; k < n; k++) {{ __a = (__a + raw[k]) % 65521; __b = (__b + __a) % 65521; }}
+        const ad = ((__b << 16) | __a) >>> 0;
+        z[z.length - 4] = (ad >>> 24) & 0xFF;
+        z[z.length - 3] = (ad >>> 16) & 0xFF;
+        z[z.length - 2] = (ad >>> 8) & 0xFF;
+        z[z.length - 1] = ad & 0xFF;
+        return z;
+    }}
     let __kyGL = __kyPeekGlobal('WebGLRenderingContext');
     let __kyGL2 = __kyPeekGlobal('WebGL2RenderingContext');
     let __kyC2D = __kyPeekGlobal('CanvasRenderingContext2D');
@@ -2342,6 +2583,10 @@ fn generate_prelude(persona: &Persona) -> String {
     const __kyOrigTdu = __kyOrigToDataURL || (__kyHCTduDesc && 'value' in __kyHCTduDesc ? __kyHCTduDesc.value : null);
     const __kyHCTblobDesc = (__kyHC && __kyHC.prototype) ? Object.getOwnPropertyDescriptor(__kyHC.prototype, 'toBlob') : null;
     const __kyOrigTblob = __kyOrigToBlob || (__kyHCTblobDesc && 'value' in __kyHCTblobDesc ? __kyHCTblobDesc.value : null);
+    // W757A: the class-definition fallback belongs to the 2D half. Running it
+    // from a GL touch would re-define HTMLCanvasElement.getContext/toDataURL
+    // over the live surface — the same flip the unit split removes.
+    if (!glOnly) {{
     if (__kyGL === undefined) {{
         const __mkGL = (tag) => class {{ get [Symbol.toStringTag]() {{ return tag; }} }};
         globalThis.WebGLBuffer = __mkGL('WebGLBuffer');
@@ -2524,30 +2769,17 @@ fn generate_prelude(persona: &Persona) -> String {
             const dv = new DataView(ihdr.buffer);
             dv.setUint32(0, w); dv.setUint32(4, h);
             ihdr[8] = 8; ihdr[9] = 6; // 8-bit RGBA
-            const raw = new Uint8Array(h * (1 + w * 4));
+            // W757A: the same fixed-Huffman deflate as the 7c encoder, so a
+            // bare realm (no host canvas class) is not the one environment
+            // whose toDataURL length is a pure function of w×h.
+            const stride = 1 + w * 4;
+            const raw = new Uint8Array(h * stride);
             for (let j = 0; j < h; j++) {{
-                raw[j * (1 + w * 4)] = 0; // filter: none
-                raw.set(rgba.subarray(j * w * 4, (j + 1) * w * 4), j * (1 + w * 4) + 1);
+                const off = j * stride, src = j * w * 4;
+                raw[off] = 0;
+                raw.set(rgba.subarray(src, src + w * 4), off + 1);
             }}
-            const blocks = [];
-            let off = 0;
-            do {{
-                const n = Math.min(65535, raw.length - off);
-                const blk = new Uint8Array(5 + n);
-                blk[0] = (off + n >= raw.length) ? 1 : 0;
-                blk[1] = n & 0xFF; blk[2] = (n >> 8) & 0xFF;
-                blk[3] = (~n) & 0xFF; blk[4] = ((~n) >> 8) & 0xFF;
-                blk.set(raw.subarray(off, off + n), 5);
-                blocks.push(blk);
-                off += n;
-            }} while (off < raw.length);
-            let idatLen = 0;
-            for (const b of blocks) idatLen += b.length;
-            const z = new Uint8Array(2 + idatLen + 4);
-            z[0] = 0x78; z[1] = 0x01;
-            let zo = 2;
-            for (const b of blocks) {{ z.set(b, zo); zo += b.length; }}
-            new DataView(z.buffer).setUint32(zo, __kyAdler32(raw));
+            const z = __kyDeflate(raw);
             const ihdrC = __kyChunk('IHDR', ihdr);
             const idatC = __kyChunk('IDAT', z);
             const iendC = __kyChunk('IEND', new Uint8Array(0));
@@ -2696,7 +2928,7 @@ fn generate_prelude(persona: &Persona) -> String {
             createImageData(w, h) {{ return {{ width: w, height: h, data: new Uint8ClampedArray(w * h * 4) }}; }}
             measureText(text) {{
                 const fs = this._fontSize();
-                const w = String(text).length * fs * 0.44;
+                const w = __kyFontEm(text, fs, String(this.font || '').toLowerCase());
                 return {{
                     width: w,
                     actualBoundingBoxAscent: fs * 0.75,
@@ -2775,6 +3007,7 @@ fn generate_prelude(persona: &Persona) -> String {
             }}
         }}
     }}
+    }}
 
     // ========================================================================
     // 7c. CANVAS / WEBGL BEHAVIOR PATCHES (KYVELIX-W81C, unconditional)
@@ -2840,30 +3073,31 @@ fn generate_prelude(persona: &Persona) -> String {
                 const dv = new DataView(ihdr.buffer);
                 dv.setUint32(0, w); dv.setUint32(4, h);
                 ihdr[8] = 8; ihdr[9] = 6;
-                const raw = new Uint8Array(h * (1 + w * 4));
+                const stride = 1 + w * 4;
+                const raw = new Uint8Array(h * stride);
                 for (let j = 0; j < h; j++) {{
-                    raw[j * (1 + w * 4)] = 0;
-                    raw.set(rgba.subarray(j * w * 4, (j + 1) * w * 4), j * (1 + w * 4) + 1);
+                    const off = j * stride, src = j * w * 4;
+                    if (j > 0) {{
+                        // Adaptive row filter: pick None or Up, whichever has
+                        // the smaller sum of absolute signed deltas (the
+                        // heuristic libpng/zlib use).
+                        let sNone = 0, sUp = 0;
+                        for (let k = 0; k < w * 4; k++) {{
+                            const c = rgba[src + k], p0 = rgba[src - w * 4 + k];
+                            sNone += c < 128 ? c : 256 - c;
+                            const d = (c - p0) & 0xFF;
+                            sUp += d < 128 ? d : 256 - d;
+                        }}
+                        if (sUp < sNone) {{
+                            raw[off] = 2;
+                            for (let k = 0; k < w * 4; k++) raw[off + 1 + k] = (rgba[src + k] - rgba[src - w * 4 + k]) & 0xFF;
+                            continue;
+                        }}
+                    }}
+                    raw[off] = 0;
+                    raw.set(rgba.subarray(src, src + w * 4), off + 1);
                 }}
-                const blocks = [];
-                let off = 0;
-                do {{
-                    const n = Math.min(65535, raw.length - off);
-                    const blk = new Uint8Array(5 + n);
-                    blk[0] = (off + n >= raw.length) ? 1 : 0;
-                    blk[1] = n & 0xFF; blk[2] = (n >> 8) & 0xFF;
-                    blk[3] = (~n) & 0xFF; blk[4] = ((~n) >> 8) & 0xFF;
-                    blk.set(raw.subarray(off, off + n), 5);
-                    blocks.push(blk);
-                    off += n;
-                }} while (off < raw.length);
-                let idatLen = 0;
-                for (const b of blocks) idatLen += b.length;
-                const z = new Uint8Array(2 + idatLen + 4);
-                z[0] = 0x78; z[1] = 0x01;
-                let zo = 2;
-                for (const b of blocks) {{ z.set(b, zo); zo += b.length; }}
-                new DataView(z.buffer).setUint32(zo, adler32(raw));
+                const z = __kyDeflate(raw);
                 const ihdrC = chunk('IHDR', ihdr);
                 const idatC = chunk('IDAT', z);
                 const iendC = chunk('IEND', new Uint8Array(0));
@@ -2893,6 +3127,7 @@ fn generate_prelude(persona: &Persona) -> String {
         const pngB64 = (rgba, w, h) => __kyBase64(__kyPng(rgba, w, h));
 
         // --- 1. GL constants + params + solid-clear readback on the live GL class ---
+        if (glOnly) {{
         const GL = __kyGL;
         if (GL && GL.prototype) {{
             const C = {{
@@ -2957,12 +3192,15 @@ fn generate_prelude(persona: &Persona) -> String {
                 writable: false
             }});
         }}
+        }}
 
         // --- 2. software-canvas methods on the live 2D prototype(s) ---
+        if (!glOnly) {{
         const S_ENSURE = Symbol('kyEnsure');
         const S_FONT = Symbol('kyFontSize');
         const S_SETPX = Symbol('kySetPx');
         const S_PATH = Symbol('kyPath');
+        const S_FAMILY = Symbol('kyFontFamily');
         const methods = {{
             fillRect: function(x, y, w, h) {{
                 const buf = this[S_ENSURE](); if (!buf) return;
@@ -3053,7 +3291,8 @@ fn generate_prelude(persona: &Persona) -> String {
             createImageData: function(w, h) {{ return {{ width: w, height: h, data: new Uint8ClampedArray(w * h * 4) }}; }},
             measureText: function(text) {{
                 const fs = this[S_FONT]();
-                const w = String(text).length * fs * 0.44;
+                const fam = this[S_FAMILY] ? this[S_FAMILY]() : '';
+                const w = __kyFontEm(text, fs, fam);
                 return {{
                     width: w,
                     actualBoundingBoxAscent: fs * 0.75,
@@ -3075,6 +3314,13 @@ fn generate_prelude(persona: &Persona) -> String {
         methods[S_FONT] = function() {{
             const m = /(\d+(?:\.\d+)?)px/.exec(this.font || '');
             return m ? parseFloat(m[1]) : 10;
+        }};
+        // W757A: the CSS font shorthand's family list (everything after the
+        // size token), lower-cased. Drives the per-family advance class.
+        methods[S_FAMILY] = function() {{
+            const f = String(this.font || '');
+            const m = /\d+(?:\.\d+)?px\s+(.+)$/.exec(f);
+            return (m ? m[1] : f).toLowerCase();
         }};
         methods[S_SETPX] = function(buf, x, y, c, mult) {{
             const cv = this.canvas || this._canvas;
@@ -3131,12 +3377,14 @@ fn generate_prelude(persona: &Persona) -> String {
                 writable: true
             }});
         }}
+        }}
     }})();
 
     // ========================================================================
     // 8. WEBGL PARAMETER SPOOFING
     // ========================================================================
     
+    if (glOnly) {{
     if (__kyGL !== undefined) {{
         const __kyGLProto = __kyGL.prototype;
         // 7c has already installed the params-table getParameter; wrap THAT
@@ -3229,19 +3477,28 @@ fn generate_prelude(persona: &Persona) -> String {
             writable: false
         }});
     }}
-    
+    }}
+
     // ========================================================================
     // 9. CANVAS NOISE INJECTION
     // ========================================================================
     
+    if (!glOnly) {{
     // Deterministic noise function (xorshift64*)
     function kyvelixNoise(seed) {{
         let state = seed >>> 0;
         return function() {{
-            state ^= state >>> 12;
-            state ^= (state << 25) >>> 0;
-            state ^= state >>> 27;
-            return (state * 0x2545F491) >>> 0;
+            state ^= state >>> 12; state >>>= 0;
+            state ^= (state << 25) >>> 0; state >>>= 0;
+            state ^= state >>> 27; state >>>= 0;
+            // KYVELIX-W757A: `state * 0x2545F491` exceeds 2^53 for any state
+            // above ~2^21, so the double product's LOW BITS are rounded away —
+            // the returned value was a multiple of a large power of two and
+            // `n & 3` / `(n>>2) & 3` / `(n>>4) & 3` were 0 for essentially
+            // every pixel. The canvas noise was therefore a no-op even where
+            // the wrapper did run (a probe sample of 1,600 drawn pixels
+            // changed 0). Math.imul keeps the low 32 bits exactly.
+            return Math.imul(state, 0x2545F491) >>> 0;
         }};
     }}
     
@@ -3353,10 +3610,23 @@ fn generate_prelude(persona: &Persona) -> String {
             writable: false
         }});
     }}
-    
-    __kyAfterInstall([__kyC2D && __kyC2D.prototype, __kyHC && __kyHC.prototype, __kyGL && __kyGL.prototype, __kyGL2 && __kyGL2.prototype, __kyOC2D && __kyOC2D.prototype], true);
+    }}
+
+    // W757A: only the prototypes this half actually touched.
+    __kyAfterInstall(glOnly
+        ? [__kyGL && __kyGL.prototype, __kyGL2 && __kyGL2.prototype]
+        : [__kyC2D && __kyC2D.prototype, __kyHC && __kyHC.prototype, __kyOC2D && __kyOC2D.prototype], true);
     }}
     // __KY_W474A_WRAP_END__
+    // W757A: the two unit entry points (see the mode note above the installer).
+    function __kyInstallCanvas2D() {{
+        __kyCanvasGLOnly = false;
+        __kyInstallCanvasWebGL();
+    }}
+    function __kyInstallWebGL() {{
+        __kyCanvasGLOnly = true;
+        try {{ __kyInstallCanvasWebGL(); }} finally {{ __kyCanvasGLOnly = false; }}
+    }}
     (function __kyDeferCanvasWebGL() {{
         function capMethod(proto, key) {{
             const d = proto ? Object.getOwnPropertyDescriptor(proto, key) : null;
@@ -3368,18 +3638,18 @@ fn generate_prelude(persona: &Persona) -> String {
             if (!__kyOrigToDataURL) __kyOrigToDataURL = capMethod(v.prototype, 'toDataURL');
             if (!__kyOrigToBlob) __kyOrigToBlob = capMethod(v.prototype, 'toBlob');
             for (const k of ['getContext','toDataURL','toBlob']) {{
-                __kyLazyProp(v.prototype, k, 'canvas', __kyInstallCanvasWebGL, false);
+                __kyLazyProp(v.prototype, k, 'canvas', __kyInstallCanvas2D, false);
             }}
         }}
         function prepC2d(v) {{
             if (!v || !v.prototype) return;
             if (!__kyOrigCanvasGetImageData) __kyOrigCanvasGetImageData = capMethod(v.prototype, 'getImageData');
-            __kyLazyProp(v.prototype, 'getImageData', 'canvas', __kyInstallCanvasWebGL, false);
+            __kyLazyProp(v.prototype, 'getImageData', 'canvas', __kyInstallCanvas2D, false);
         }}
         function prepOffscreen(v) {{
             if (!v || !v.prototype) return;
             if (!__kyOrigOffscreenGetImageData) __kyOrigOffscreenGetImageData = capMethod(v.prototype, 'getImageData');
-            __kyLazyProp(v.prototype, 'getImageData', 'canvas', __kyInstallCanvasWebGL, false);
+            __kyLazyProp(v.prototype, 'getImageData', 'canvas', __kyInstallCanvas2D, false);
         }}
         function prepGL(v) {{
             if (!v || !v.prototype) return;
@@ -3389,7 +3659,7 @@ fn generate_prelude(persona: &Persona) -> String {
             if (!__kyOrigGLClearColor) __kyOrigGLClearColor = capMethod(v.prototype, 'clearColor');
             if (!__kyOrigGLReadPixels) __kyOrigGLReadPixels = capMethod(v.prototype, 'readPixels');
             for (const k of ['getParameter','getExtension','getSupportedExtensions','clearColor','readPixels']) {{
-                __kyLazyProp(v.prototype, k, 'canvas', __kyInstallCanvasWebGL, false);
+                __kyLazyProp(v.prototype, k, 'webgl', __kyInstallWebGL, false);
             }}
         }}
         function prepGL2(v) {{
@@ -3402,7 +3672,7 @@ fn generate_prelude(persona: &Persona) -> String {
                     try {{ o = Object.getPrototypeOf(o); }} catch (_) {{ break; }}
                 }}
             }}
-            __kyLazyProp(v.prototype, 'getParameter', 'canvas', __kyInstallCanvasWebGL, false);
+            __kyLazyProp(v.prototype, 'getParameter', 'webgl', __kyInstallWebGL, false);
         }}
         const defs = [
             ['WebGLRenderingContext', prepGL],
@@ -3420,9 +3690,73 @@ fn generate_prelude(persona: &Persona) -> String {
                 // The fallback installer defines these three; absent globals
                 // the old prelude never created (HTMLCanvasElement,
                 // OffscreenCanvasRenderingContext2D) stay absent.
-                __kyLazyGlobal(name, 'canvas', __kyInstallCanvasWebGL, false);
+                __kyLazyGlobal(name, 'canvas', __kyInstallCanvas2D, false);
             }}
         }}
+        // KYVELIX-W757A: the canvas noise hook, installed at world setup.
+        //
+        // cdp's W109A repair (evaluated immediately after this prelude)
+        // captures the noise wrapper with
+        // `Object.getOwnPropertyDescriptor(proto, 'getImageData').value` — a
+        // LAZY accessor is invisible to it, which is why every persona used to
+        // fall back to un-noised pixels and share the canvas hash 662048736.
+        // The hook must therefore be a DATA property before the repair runs,
+        // but compiling the whole software canvas here would cost ~6 ms per
+        // world (measured: prelude eval 0.59 → 6.56 ms in V8, more in
+        // QuickJS) for a rasteriser the engine deletes again immediately.
+        // So this is the minimal hook only: it noises the repair's shadow
+        // buffer in place, and for a direct call it delegates to whatever
+        // reader is installed and noises that. The heavy 2D unit stays lazy
+        // (bare realms only).
+        const __kyNoiseC2 = __kyPeekGlobal('CanvasRenderingContext2D');
+        const __kyNoiseOC = __kyPeekGlobal('OffscreenCanvasRenderingContext2D');
+        function __kyEagerNoiseHook(proto, Cls) {{
+            if (!proto) return;
+            const cur = Object.getOwnPropertyDescriptor(proto, 'getImageData');
+            const orig = (cur && 'value' in cur) ? cur.value : null;
+            // A concise METHOD, not a function expression: no own
+            // `prototype`, not constructible, own keys exactly
+            // [length, name] — Chrome's getImageData shape (CreepJS reads
+            // `'prototype' in ctx.getImageData`).
+            const hook = {{
+                getImageData(sx, sy, sw, sh) {{
+                    const shadowBuf = this && this._kyBuf;
+                    const isShadow = !(this instanceof Cls);
+                    if (isShadow && shadowBuf && shadowBuf.length === sw * sh * 4) {{
+                        return {{ width: sw, height: sh, data: __kyNoisePixels(shadowBuf, sw, sh) }};
+                    }}
+                    const img = orig ? orig.call(this, sx, sy, sw, sh) : null;
+                    if (!img || !img.data) return img;
+                    return __kyNoisePixels(img, img.width, img.height);
+                }}
+            }}.getImageData;
+            defineProp(proto, 'getImageData', {{ value: hook, configurable: true, writable: true, enumerable: false }});
+        }}
+        function __kyNoisePixels(target, w, h) {{
+            const data = target.data || target;
+            const seed = {canvas_noise_seed} + w * 31 + h * 17;
+            let st = seed >>> 0;
+            for (let i = 0; i < data.length; i += 4) {{
+                // Chrome stores canvas pixels premultiplied: a transparent
+                // pixel always reads back (0,0,0,0), so noising RGB there is an
+                // instant getImageData lie (W146A).
+                if (data[i + 3] === 0) {{
+                    data[i] = 0; data[i + 1] = 0; data[i + 2] = 0;
+                    continue;
+                }}
+                st ^= st >>> 12; st >>>= 0;
+                st ^= (st << 25) >>> 0; st >>>= 0;
+                st ^= st >>> 27; st >>>= 0;
+                const n = Math.imul(st, 0x2545F491) >>> 0;
+                data[i] = (data[i] ^ (n & 3)) & 0xFF;
+                data[i + 1] = (data[i + 1] ^ ((n >> 2) & 3)) & 0xFF;
+                data[i + 2] = (data[i + 2] ^ ((n >> 4) & 3)) & 0xFF;
+            }}
+            if (target && target.data) return target;
+            return {{ width: w, height: h, data: data }};
+        }}
+        if (__kyNoiseC2) __kyEagerNoiseHook(__kyNoiseC2.prototype, __kyNoiseC2);
+        if (__kyNoiseOC) __kyEagerNoiseHook(__kyNoiseOC.prototype, __kyNoiseOC);
     }})();
 
     // ========================================================================
@@ -3430,6 +3764,17 @@ fn generate_prelude(persona: &Persona) -> String {
     // ========================================================================
     
     const fontList = [{fonts_js}];
+
+    // KYVELIX-W757A: css-fonts-4 generic families and the system-font
+    // shorthands are ALWAYS available (Chrome answers true for
+    // `document.fonts.check('14px sans-serif')` with an empty FontFaceSet).
+    const __kyFontGenerics = Object.create(null);
+    for (const __kyG of ['serif','sans-serif','monospace','cursive','fantasy',
+        'system-ui','math','ui-serif','ui-sans-serif','ui-monospace','ui-rounded',
+        'emoji','fangsong','inherit','initial','unset','revert','revert-layer',
+        'caption','icon','menu','message-box','small-caption','status-bar']) {{
+        __kyFontGenerics[__kyG] = 1;
+    }}
 
     // Expose font list globally for probe fallback.
     //
@@ -3451,6 +3796,28 @@ fn generate_prelude(persona: &Persona) -> String {
     // Ensure document.fonts exists and has a working check() method
     // __KY_W474A_WRAP_BEGIN__
     function __kyInstallFonts() {{
+    // KYVELIX-W757A: family extraction for FontFaceSet.check(). The old body
+    // only matched a QUOTED family (`/["']([^"']+)["']/`), so the canonical
+    // call shape `check('14px Arial')` produced null and answered false even
+    // when Arial was in the persona list — the engine's FontFaceSet was the
+    // only "browser" that denied a font it shipped with (W750A/W752A). Per
+    // css-fonts-4 a family is available when it is a system font (the persona
+    // list) or a generic/system shorthand, so both are accepted here.
+    function __kyFontFamilyOk(font) {{
+        const s = String(font || '');
+        const m = /\d+(?:\.\d+)?(?:px|pt|em|rem|ex|ch|vw|vh|%)\s+(.+)$/.exec(s);
+        const list = (m ? m[1] : s).split(',');
+        for (let i = 0; i < list.length; i++) {{
+            const fam = list[i].trim().replace(/^["']|["']$/g, '');
+            if (!fam) continue;
+            const lower = fam.toLowerCase();
+            if (__kyFontGenerics[lower]) return true;
+            for (let j = 0; j < fontList.length; j++) {{
+                if (String(fontList[j]).toLowerCase() === lower) return true;
+            }}
+        }}
+        return false;
+    }}
     if (__kyFontDoc) {{
         // Create or get the FontFaceSet
         let fontFaceSet;
@@ -3458,10 +3825,7 @@ fn generate_prelude(persona: &Persona) -> String {
             // Minimal FontFaceSet shim
             fontFaceSet = {{
                 _fonts: new Set(fontList),
-                check: function(font, text) {{
-                    const fontFamily = String(font).match(/["']([^"']+)["']/);
-                    return fontFamily && this._fonts.has(fontFamily[1]);
-                }},
+                check: function(font, text) {{ return __kyFontFamilyOk(font); }},
                 load: function(font, text) {{
                     return Promise.resolve([]);
                 }},
@@ -3488,10 +3852,7 @@ fn generate_prelude(persona: &Persona) -> String {
             
             defineProp(fontFaceSet, 'check', {{
                 value: function(font, text) {{
-                    const fontFamily = String(font).match(/["']([^"']+)["']/);
-                    if (fontFamily && fontList.includes(fontFamily[1])) {{
-                        return true;
-                    }}
+                    if (__kyFontFamilyOk(font)) return true;
                     return originalCheck(font, text);
                 }},
                 configurable: true,
@@ -3549,10 +3910,14 @@ fn generate_prelude(persona: &Persona) -> String {
                     const seed = {audio_noise_seed};
                     let state = seed >>> 0;
                     function rng() {{
-                        state ^= state >>> 12;
-                        state ^= (state << 25) >>> 0;
-                        state ^= state >>> 27;
-                        return (state * 0x2545F491) >>> 0;
+                        // W757A: same precision fix as the canvas generator —
+                        // `state * 0x2545F491` loses its low bits above 2^21,
+                        // so `n & 0xFFFFFF` was 0 for most samples and the
+                        // audio noise never landed.
+                        state ^= state >>> 12; state >>>= 0;
+                        state ^= (state << 25) >>> 0; state >>>= 0;
+                        state ^= state >>> 27; state >>>= 0;
+                        return Math.imul(state, 0x2545F491) >>> 0;
                     }}
                     for (let ch = 0; ch < buffer.numberOfChannels; ch++) {{
                         const data = buffer.getChannelData(ch);
@@ -4449,7 +4814,8 @@ mod tests {
     #[test]
     fn test_w396a_lazy_units_and_api_present() {
         let prelude = fingerprint_prelude(&Persona::from_profile(PersonaProfile::Chrome131Win11, 0x123456789ABCDEF0));
-        assert_eq!(PRELUDE_UNITS.len(), 18);
+        // W757A: `webgl` split out of `canvas` (18 -> 19).
+        assert_eq!(PRELUDE_UNITS.len(), 19);
         for unit in PRELUDE_UNITS {
             assert!(prelude.contains(&format!("case '{}'", unit)), "activation API missing unit {unit}");
         }
@@ -4834,31 +5200,34 @@ mod tests {
                 "{}: window.chrome must not be frozen",
                 profile.name()
             );
-            // Key order is observable: Chrome 131 lists loadTimes, csi, app.
-            let order = ["loadTimes", "csi", "app", "runtime"]
+            // Key order is observable: Chrome 131 lists exactly
+            // loadTimes, csi, app in `Object.keys(window.chrome)`.
+            let order = ["loadTimes", "csi", "app"]
                 .iter()
                 .map(|k| block.find(&format!("{}:", k)))
                 .collect::<Option<Vec<_>>>()
                 .unwrap_or_else(|| panic!("{}: chrome keys missing", profile.name()));
             assert!(order.windows(2).all(|w| w[0] < w[1]), "{}: chrome key order", profile.name());
-            // chrome.runtime IS frozen in Chrome 131.
+            // W757A: `chrome.runtime` must NOT exist — Chrome 131 on a plain
+            // page has exactly loadTimes/csi/app and no extension surface.
             assert!(
-                block.contains("runtime: Object.freeze("),
-                "{}: chrome.runtime must be frozen",
+                !block.contains("runtime:"),
+                "{}: chrome must not carry an enumerable runtime",
                 profile.name()
             );
-            // Native bindings: no `prototype`, not constructible, [native code].
-            for name in ["sendMessage", "connect", "getManifest", "getURL"] {
-                assert!(
-                    block.contains(&format!("__kyNative('{}'", name)),
-                    "{}: chrome.runtime.{} must be tagged native",
-                    profile.name(),
-                    name
-                );
-            }
             assert!(
-                !block.contains("sendMessage: function()"),
-                "{}: sendMessage must not be a plain function expression",
+                !prelude.contains("defineProp(window.chrome, 'runtime'"),
+                "{}: chrome.runtime must not be installed",
+                profile.name()
+            );
+            assert!(
+                !prelude.contains("dummy-extension-id"),
+                "{}: no fabricated runtime.id",
+                profile.name()
+            );
+            assert!(
+                !prelude.contains("sendMessage"),
+                "{}: no fabricated chrome.runtime.sendMessage",
                 profile.name()
             );
         }
@@ -5189,5 +5558,129 @@ mod tests {
             .unwrap_or_else(|e| e.into_inner())
             .len();
         assert!(len <= PRELUDE_CACHE_CAP, "cache len {len}");
+    }
+
+    // ------------------------------------------------------------------
+    // KYVELIX-W757A: anti-detection fixes (canvas stability + persona
+    // seeding, real metrics/PNG, UA-CH/window.chrome/Gecko surface)
+    // ------------------------------------------------------------------
+
+    /// The WebGL half must be its OWN unit: a `gl.getParameter()` touch may
+    /// never run the software-canvas install that re-skins the live 2D
+    /// prototype (the W750A/W752A "canvas flip").
+    #[test]
+    fn test_w757a_canvas_and_webgl_are_separate_units() {
+        let prelude =
+            fingerprint_prelude(&Persona::from_profile(PersonaProfile::Chrome131Win11, 0x757A_0001));
+        assert!(prelude.contains("if (glOnly) {"), "GL half must be guarded");
+        assert!(prelude.contains("if (!glOnly) {"), "2D half must be guarded");
+        assert!(prelude.contains("case 'canvas': __kyEnsure('canvas', __kyInstallCanvas2D)"));
+        assert!(prelude.contains("case 'webgl': __kyEnsure('webgl', __kyInstallWebGL)"));
+        // The GL lazy properties are wired to the GL unit only.
+        assert!(prelude.contains("__kyLazyProp(v.prototype, k, 'webgl', __kyInstallWebGL, false)"));
+        // The noise hook is installed at world setup so cdp's W109A repair can
+        // capture it as a DATA property (the heavy 2D unit stays lazy).
+        assert!(prelude.contains("__kyEagerNoiseHook(__kyNoiseC2.prototype, __kyNoiseC2)"));
+        assert!(prelude.contains("function __kyNoisePixels(target, w, h)"));
+        // The two unit entry points flip a flag (the W474A eval wrapper calls
+        // the body with no arguments, so a parameter would never arrive).
+        assert!(prelude.contains("let __kyCanvasGLOnly = false;"));
+        assert!(prelude.contains("const glOnly = __kyCanvasGLOnly;"));
+    }
+
+    /// `measureText` must not be `len × fontSize × constant`.
+    #[test]
+    fn test_w757a_measuretext_uses_family_and_glyph_advances() {
+        for profile in PersonaProfile::all() {
+            let prelude = fingerprint_prelude(&Persona::from_profile(*profile, 0x757A_0002));
+            assert!(!prelude.contains("length * fs * 0.44"), "{}: linear metric", profile.name());
+            assert!(prelude.contains("function __kyGlyphEm(ch, mono)"), "{}", profile.name());
+            assert!(prelude.contains("function __kyFontEm(text, fs, fam)"), "{}", profile.name());
+        }
+    }
+
+    /// `toDataURL` must emit a real (compressed) PNG, not stored blocks.
+    #[test]
+    fn test_w757a_png_encoder_is_real_deflate() {
+        let prelude =
+            fingerprint_prelude(&Persona::from_profile(PersonaProfile::Chrome131Win11, 0x757A_0003));
+        assert!(prelude.contains("function __kyDeflate(raw) {"));
+        assert!(prelude.contains("bits(1, 2);"), "fixed-Huffman block header");
+        // The old stored-block encoder is gone.
+        assert!(!prelude.contains("blk[0] = (off + n >= raw.length) ? 1 : 0;"));
+    }
+
+    /// UA-CH: three enumerable low-entropy keys, `toJSON`, hint-filtered
+    /// `getHighEntropyValues`.
+    #[test]
+    fn test_w757a_uadata_matches_chrome_shape() {
+        let prelude =
+            fingerprint_prelude(&Persona::from_profile(PersonaProfile::Chrome131Win11, 0x757A_0004));
+        assert!(prelude.contains("defineProp(uaData, 'toJSON'"));
+        assert!(prelude.contains("defineProp(uaData, 'getHighEntropyValues'"));
+        assert!(prelude.contains("Object.prototype.hasOwnProperty.call(HE, k)"));
+        // No more eight data properties on the exposed object.
+        assert!(!prelude.contains("bitness: this.bitness"), "hints must not leak into toJSON");
+        assert!(!prelude.contains("fullVersionList: Object.freeze([") , "no enumerable fullVersionList");
+    }
+
+    /// `window.chrome` carries no extension surface (`runtime` is ABSENT in
+    /// Chrome 131 on a plain page) and `csi()` carries pageT/tran.
+    #[test]
+    fn test_w757a_window_chrome_shape() {
+        let prelude =
+            fingerprint_prelude(&Persona::from_profile(PersonaProfile::Chrome131Win11, 0x757A_0005));
+        assert!(!prelude.contains("defineProp(window.chrome, 'runtime'"));
+        assert!(!prelude.contains("dummy-extension-id"));
+        assert!(!prelude.contains("sendMessage"));
+        assert!(prelude.contains("pageT: page"), "csi must report pageT");
+        assert!(prelude.contains("tran: 15"), "csi must report tran");
+    }
+
+    /// The Gecko persona is a full surface swap, not a UA string swap.
+    #[test]
+    fn test_w757a_firefox_persona_surface() {
+        let ff = fingerprint_prelude(&Persona::from_profile(PersonaProfile::FirefoxLinux, 0x757A_0006));
+        assert!(ff.contains("defineValue(navigator, 'vendor', \"\");"), "Gecko vendor is empty");
+        assert!(ff.contains("defineValue(navigator, 'productSub', \"20100101\");"));
+        assert!(ff.contains("defineValue(navigator, 'buildID',"));
+        assert!(ff.contains("try { delete navigator.deviceMemory; } catch (_) {}"));
+        assert!(ff.contains("try { delete navigator.userAgentData; } catch (_) {}"));
+        assert!(ff.contains("try { delete window.chrome; } catch (_) {}"));
+        assert!(!ff.contains("dummy-extension-id"));
+
+        let chrome = fingerprint_prelude(&Persona::from_profile(PersonaProfile::Chrome131Linux, 0x757A_0006));
+        assert!(chrome.contains("defineValue(navigator, 'vendor', \"Google Inc.\");"));
+        assert!(chrome.contains("defineValue(navigator, 'deviceMemory',"));
+        assert!(chrome.contains("try { delete navigator.buildID; } catch (_) {}"));
+        assert!(chrome.contains("if (false) {"));
+    }
+
+    /// `screen.orientation` follows the persona's screen aspect, and
+    /// `deviceMemory` never exceeds the spec ceiling of 8.
+    #[test]
+    fn test_w757a_orientation_and_device_memory() {
+        let android =
+            fingerprint_prelude(&Persona::from_profile(PersonaProfile::Chrome131Android, 0x757A_0007));
+        assert!(android.contains("type: \"portrait-primary\""));
+        let win =
+            fingerprint_prelude(&Persona::from_profile(PersonaProfile::Chrome131Win11, 0x757A_0007));
+        assert!(win.contains("type: \"landscape-primary\""));
+        for profile in PersonaProfile::all() {
+            let p = Persona::from_profile(*profile, 0x757A_0007);
+            assert!(p.device_memory <= 8.0, "{}: deviceMemory {}", profile.name(), p.device_memory);
+        }
+    }
+
+    /// The canvas noise generator must not lose its low bits to a double
+    /// product (the old `state * 0x2545F491` was a no-op above 2^21).
+    #[test]
+    fn test_w757a_canvas_noise_uses_imul() {
+        let prelude =
+            fingerprint_prelude(&Persona::from_profile(PersonaProfile::Chrome131Win11, 0x757A_0008));
+        // Both generators (canvas + offline-audio) must use imul; a plain
+        // double product zeroes the low bits and makes the noise a no-op.
+        assert!(!prelude.contains("(state * 0x2545F491)"));
+        assert_eq!(prelude.matches("Math.imul(state, 0x2545F491)").count(), 2);
     }
 }
