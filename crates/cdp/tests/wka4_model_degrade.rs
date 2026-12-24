@@ -296,3 +296,231 @@ window.__runs = (window.__runs || 0) + 1;
     assert_eq!(out["text"], serde_json::json!("rebuilt"), "rebuilt content present: {out}");
     restore_env(saved);
 }
+
+/// KYVELIX-WKA4/WKA8: the ChildNode mixin (`after`/`before`/`replaceWith`)
+/// must be served natively AND allowed through the Proxy. WKA8 pinned
+/// nextjs.org's `<html id="__next_error__">` (70 chars) to
+/// `TypeError: c.after is not a function` inside React 19's hydration commit;
+/// post-load the Proxy answers `undefined` for unlisted names, so the page's
+/// own error boundary replaced the document.
+#[tokio::test]
+async fn wka4_childnode_mixin_served() {
+    let _serial = ENV_SERIAL.lock().await;
+    let saved = enable_native();
+    let (_port, ws_url) = start_server().await;
+    let (mut ws, session) = open_page(&ws_url).await;
+
+    let page = r#"<!doctype html><html><body><div id="root"><b id="anchor">A</b></div>
+<script>
+var root = document.getElementById('root');
+var anchor = document.getElementById('anchor');
+window.__t = [];
+window.__t.push(typeof anchor.after, typeof anchor.before, typeof anchor.replaceWith);
+var tail = document.createElement('i'); tail.id = 'tail'; tail.textContent = 'T';
+anchor.after(tail, 'plain');
+var head = document.createElement('u'); head.id = 'head'; head.textContent = 'H';
+anchor.before(head);
+var rep = document.createElement('em'); rep.id = 'rep'; rep.textContent = 'R';
+anchor.replaceWith(rep);
+window.__html = root.innerHTML;
+</script></body></html>"#;
+    nav_data(&mut ws, &session, 11, page).await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+
+    let v = eval_value(
+        &mut ws,
+        &session,
+        12,
+        "(function(){var I=globalThis[Symbol.for('kyvelix.internal')]||{};return JSON.stringify({t:window.__t,html:window.__html,native:!!I.__kyNativeDomActive});})()",
+    )
+    .await;
+    let out: serde_json::Value = serde_json::from_str(v.as_str().unwrap()).unwrap();
+    assert_eq!(out["native"], serde_json::json!(true), "native stayed on: {out}");
+    assert_eq!(
+        out["t"],
+        serde_json::json!(["function", "function", "function"]),
+        "ChildNode methods are functions: {out}"
+    );
+    let html = out["html"].as_str().unwrap_or("");
+    assert!(html.contains("id=\"head\""), "before() inserted: {out}");
+    assert!(html.contains("id=\"rep\""), "replaceWith() inserted: {out}");
+    assert!(html.contains("id=\"tail\""), "after() inserted: {out}");
+    assert!(!html.contains("id=\"anchor\""), "replaceWith() removed the target: {out}");
+    restore_env(saved);
+}
+
+/// KYVELIX-WKA14/WKA24: a DEFERRED wipe — a client-rendered app that replaces
+/// the server-rendered DOM from a timer rather than synchronously.
+///
+/// WKA24 changed the DEFAULT: the probe no longer pumps page timers before
+/// `DOMContentLoaded` (that pump was measured to break hydrated frameworks —
+/// vercel.com 2,771 ms/3,706 chars at 0 ms vs 68 s timeout at 1,200 ms;
+/// nextjs.org 1,768 ms at 0 ms vs 61 s timeout at 400 ms), so a deferred wipe
+/// is no longer observed by pumping. The pump remains available as an explicit
+/// measurement mode (`KYVELIX_NATIVE_DOM_WIPE_MS`), and this test pins THAT
+/// mode: with a 400 ms pump the 160 ms deferred wipe is seen and the page falls
+/// back to the shim exactly once.
+#[tokio::test]
+async fn wka14_deferred_wipe_falls_back() {
+    let _serial = ENV_SERIAL.lock().await;
+    let mut saved = enable_native();
+    saved.extend(save_env(&["KYVELIX_NATIVE_DOM_WIPE_MS"]));
+    std::env::set_var("KYVELIX_NATIVE_DOM_WIPE_MS", "400");
+    let (_port, ws_url) = start_server().await;
+    let (mut ws, session) = open_page(&ws_url).await;
+
+    let filler = "server rendered text ".repeat(20); // > 200 inline chars
+    // `>= 8` scripts is the WKA4 "heavy-JS" shape that armed the pump.
+    let page = format!(
+        r#"<!doctype html><html><body><div id="root">{filler}</div>
+<script></script><script></script><script></script><script></script>
+<script></script><script></script><script></script>
+<script>
+var r = document.getElementById('root');
+setTimeout(function () {{
+  r.textContent = '';
+  r.textContent = 'rebuilt';
+  window.__runs = (window.__runs || 0) + 1;
+}}, 160);
+</script></body></html>"#
+    );
+    nav_data(&mut ws, &session, 13, &page).await;
+    // The shim re-run in the fresh realm schedules the same 160 ms timer.
+    tokio::time::sleep(Duration::from_millis(700)).await;
+
+    let v = eval_value(
+        &mut ws,
+        &session,
+        14,
+        "(function(){var I=globalThis[Symbol.for('kyvelix.internal')]||{};var r=document.getElementById('root');return JSON.stringify({runs:window.__runs,native:!!I.__kyNativeDomActive,text:r?r.textContent:null});})()",
+    )
+    .await;
+    let out: serde_json::Value = serde_json::from_str(v.as_str().unwrap()).unwrap();
+    assert_eq!(
+        out["native"],
+        serde_json::json!(false),
+        "an explicit pump still detects the deferred wipe and falls back: {out}"
+    );
+    assert_eq!(out["text"], serde_json::json!("rebuilt"), "rebuilt content present: {out}");
+    assert_eq!(out["runs"], serde_json::json!(1), "the page ran once (fresh realm): {out}");
+    restore_env(saved);
+}
+
+/// KYVELIX-WKA24: the DEFAULT probe must not pump page timers. The measured
+/// failure mode was a *pre-DCL* pump running a hydrated framework's timer, which
+/// wiped the SSR tree and ballooned DCL (vercel.com: 2.4 s → 8.3 s, text
+/// 3,706 → 20). The probe step snippet counts its own pump rounds in
+/// `I.__kyWka24Rounds`; with the default (no pump) that counter must stay
+/// absent, the native realm must stay active and the SSR text must survive.
+#[tokio::test]
+async fn wka24_no_page_timer_runs_before_dcl() {
+    let _serial = ENV_SERIAL.lock().await;
+    let mut saved = enable_native();
+    saved.extend(save_env(&["KYVELIX_NATIVE_DOM_WIPE_MS"]));
+    std::env::remove_var("KYVELIX_NATIVE_DOM_WIPE_MS");
+    let (_port, ws_url) = start_server().await;
+    let (mut ws, session) = open_page(&ws_url).await;
+
+    let filler = "server rendered text ".repeat(20); // > 200 inline chars
+    let page = format!(
+        r#"<!doctype html><html><body><div id="root">{filler}</div>
+<script></script><script></script><script></script><script></script>
+<script></script><script></script><script></script>
+<script>
+window.__dclFired = 0;
+document.addEventListener('DOMContentLoaded', function () {{ window.__dclFired = 1; }});
+setTimeout(function () {{ window.__timerRan = (window.__timerRan|0) + 1; }}, 0);
+</script></body></html>"#
+    );
+    nav_data(&mut ws, &session, 21, &page).await;
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    let v = eval_value(
+        &mut ws,
+        &session,
+        22,
+        "(function(){var I=globalThis[Symbol.for('kyvelix.internal')]||{};var r=document.getElementById('root');return JSON.stringify({probeRounds:I.__kyWka24Rounds|0,native:!!I.__kyNativeDomActive,text:r?r.textContent.length:null});})()",
+    )
+    .await;
+    let out: serde_json::Value = serde_json::from_str(v.as_str().unwrap()).unwrap();
+    assert_eq!(
+        out["native"],
+        serde_json::json!(true),
+        "a healthy SSR-shaped page keeps the native realm: {out}"
+    );
+    assert_eq!(
+        out["probeRounds"],
+        serde_json::json!(0),
+        "the default probe must not pump page timers: {out}"
+    );
+    assert!(
+        out["text"].as_u64().unwrap_or(0) >= 200,
+        "the server-rendered text survives the probe: {out}"
+    );
+    restore_env(saved);
+}
+
+/// KYVELIX-WKA24: the opt-in measurement pump is still wired — with
+/// `KYVELIX_NATIVE_DOM_WIPE_MS` set the step snippet runs and counts rounds.
+#[tokio::test]
+async fn wka24_optin_pump_counts_rounds() {
+    let _serial = ENV_SERIAL.lock().await;
+    let mut saved = enable_native();
+    saved.extend(save_env(&["KYVELIX_NATIVE_DOM_WIPE_MS"]));
+    std::env::set_var("KYVELIX_NATIVE_DOM_WIPE_MS", "200");
+    let (_port, ws_url) = start_server().await;
+    let (mut ws, session) = open_page(&ws_url).await;
+
+    let filler = "server rendered text ".repeat(20);
+    let page = format!(
+        r#"<!doctype html><html><body><div id="root">{filler}</div>
+<script></script><script></script><script></script><script></script>
+<script></script><script></script><script></script>
+<script>window.__keep = 1;</script></body></html>"#
+    );
+    nav_data(&mut ws, &session, 31, &page).await;
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    let v = eval_value(
+        &mut ws,
+        &session,
+        32,
+        "(function(){var I=globalThis[Symbol.for('kyvelix.internal')]||{};return JSON.stringify({probeRounds:I.__kyWka24Rounds|0,native:!!I.__kyNativeDomActive});})()",
+    )
+    .await;
+    let out: serde_json::Value = serde_json::from_str(v.as_str().unwrap()).unwrap();
+    assert_eq!(out["native"], serde_json::json!(true), "no wipe → native stays: {out}");
+    assert!(
+        out["probeRounds"].as_u64().unwrap_or(0) > 0,
+        "the opt-in pump must run and count rounds: {out}"
+    );
+    restore_env(saved);
+}
+
+/// KYVELIX-WKA24: the pre-load wipe predictor. The measured wipe class is the
+/// classic Pages-Router bootstrap payload (`__NEXT_DATA__`); App-Router
+/// streaming pages (`__next_f`) are measured correct under native and must NOT
+/// be predicted. Pure function, no engine needed.
+#[tokio::test]
+async fn wka24_predicts_pages_router_wipe_only() {
+    let _serial = ENV_SERIAL.lock().await;
+    let saved = save_env(&["KYVELIX_NATIVE_DOM_PREDICT"]);
+    std::env::remove_var("KYVELIX_NATIVE_DOM_PREDICT");
+    // Pages Router (react.dev) — predicted.
+    assert!(cdp::dispatch::wka24_predicted_wipe_for_test(
+        r#"<script id="__NEXT_DATA__" type="application/json">{"props":{}}</script>"#
+    ));
+    // App Router streaming (nextjs.org / vercel.com) — not predicted.
+    assert!(!cdp::dispatch::wka24_predicted_wipe_for_test(
+        r#"<script>self.__next_f.push([1,"..."])</script>"#
+    ));
+    // `=all` restores the broad WKA21 Next.js rejection.
+    std::env::set_var("KYVELIX_NATIVE_DOM_PREDICT", "all");
+    assert!(cdp::dispatch::wka24_predicted_wipe_for_test(
+        r#"<script>self.__next_f.push([1,"..."])</script>"#
+    ));
+    // `=off` disables prediction entirely.
+    std::env::set_var("KYVELIX_NATIVE_DOM_PREDICT", "off");
+    assert!(!cdp::dispatch::wka24_predicted_wipe_for_test(
+        r#"<script id="__NEXT_DATA__" type="application/json">{}</script>"#
+    ));
+    restore_env(saved);
+}
