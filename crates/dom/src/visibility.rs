@@ -177,10 +177,71 @@ impl DomStore {
     }
 }
 
+impl DomStore {
+    /// KYVELIX-WKA16: **extraction-only** hidden-subtree test for signals that
+    /// need no CSS parse and that `InlineVisibility` deliberately ignores
+    /// (W410A: honeypot probes must keep answering `aria-hidden` as visible).
+    ///
+    /// * `aria-hidden="true"` on the element — the standard marker for
+    ///   decorative duplicates (icons, mobile menu copies, off-canvas nav)
+    ///   that a visible-text payload must not repeat;
+    /// * the children of a **closed** `<details>` other than its first
+    ///   `<summary>` — the HTML user-agent rule, which pruning by inline
+    ///   declarations cannot see.
+    ///
+    /// O(attrs + first child) per element, allocation-free, no stylesheet or
+    /// computed-style consultation. Callers that need Chrome `innerText`
+    /// parity (which keeps both) must not use this.
+    pub fn extract_ua_hidden(&self, id: NodeId) -> bool {
+        let Some(node) = self.node(id) else { return false };
+        let Some(el) = node.data.as_element() else { return false };
+        for attr in el.attrs.iter() {
+            if attr.name.eq_ignore_ascii_case("aria-hidden") {
+                let v = attr.value.trim();
+                if v.eq_ignore_ascii_case("true") || v == "1" {
+                    return true;
+                }
+            }
+        }
+        let Some(parent) = self.parent(id) else { return false };
+        let Some(pnode) = self.node(parent) else { return false };
+        let Some(pel) = pnode.data.as_element() else { return false };
+        if !pel.tag_name.eq_ignore_ascii_case("details") {
+            return false;
+        }
+        if pel.attrs.iter().any(|a| a.name.eq_ignore_ascii_case("open")) {
+            return false;
+        }
+        // Only the first element child of a closed `<details>` may be the
+        // visible `<summary>`; every other child generates no box.
+        let mut first: Option<NodeId> = None;
+        if let Some(kids) = self.children(parent) {
+            for &c in kids {
+                if let Some(cn) = self.node(c) {
+                    if cn.is_element() {
+                        first = Some(c);
+                        break;
+                    }
+                }
+            }
+        }
+        if first != Some(id) {
+            return true;
+        }
+        !el.tag_name.eq_ignore_ascii_case("summary")
+    }
+}
+
 impl crate::Document {
     /// Mirror of [`DomStore::inline_visibility`] for document-level callers.
     pub fn inline_visibility(&self, id: NodeId) -> InlineVisibility {
         self.arena.inline_visibility(id)
+    }
+
+    /// Mirror of [`DomStore::extract_ua_hidden`] (WKA16 extraction-only UA
+    /// visibility).
+    pub fn extract_ua_hidden(&self, id: NodeId) -> bool {
+        self.arena.extract_ua_hidden(id)
     }
 
     /// Mirror of [`DomStore::is_inline_hidden_subtree`].
