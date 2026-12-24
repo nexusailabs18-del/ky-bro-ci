@@ -1773,6 +1773,7 @@ impl WptRunner {
         let mut fail_count = 0;
         let mut known_fail_count = 0;
         let mut regression_count = 0;
+        let mut status_change_count = 0;
         let mut skip_count = 0;
 
         for (i, test) in tests.iter().enumerate() {
@@ -1838,10 +1839,32 @@ impl WptRunner {
                     result.status = TestStatus::Regression;
                 }
             } else if let Some(&baseline_status) = self.baseline.get(&test.path) {
-                if baseline_status == TestStatus::Pass && result.status == TestStatus::Fail {
-                    // Only Pass→Fail is a regression; Fail→Pass is an
-                    // improvement (must not fail CI).
-                    result.status = TestStatus::Regression;
+                // KYVELIX-WKA10: full status matrix, not just Pass→Fail.
+                //  - baseline Pass  + observed non-Pass  => Regression
+                //  - baseline Fail  + observed Fail      => plain Fail (expected)
+                //  - baseline Fail  + observed Pass      => improvement (Pass)
+                //  - baseline KnownFail + observed Fail  => status change, NOT a
+                //    Regression (the test was already known to fail); the raw
+                //    Fail is kept so it still counts as failed, with a note.
+                match classify_baseline(baseline_status, raw_status) {
+                    BaselineVerdict::Regression => {
+                        result.status = TestStatus::Regression;
+                    }
+                    BaselineVerdict::StatusChange => {
+                        status_change_count += 1;
+                        let note = format!(
+                            "BASELINE STATUS CHANGE: {:?} -> {:?} (not a regression)",
+                            baseline_status, raw_status
+                        );
+                        // Always-on so the change is visible even without
+                        // --verbose, and it survives into results.json.
+                        println!("  [{}/{}] {}", i + 1, tests.len(), note);
+                        result.message = Some(match result.message.take() {
+                            Some(m) => format!("{}; {}", note, m),
+                            None => note,
+                        });
+                    }
+                    BaselineVerdict::Matches | BaselineVerdict::NotTracked => {}
                 }
             }
 
@@ -1884,6 +1907,7 @@ impl WptRunner {
         println!("║  Failed:         {:>5}                                       ║", fail_count);
         println!("║  Known Fail:     {:>5}                                       ║", known_fail_count);
         println!("║  Regressions:    {:>5}                                       ║", regression_count);
+        println!("║  Status changes: {:>5}                                       ║", status_change_count);
         println!("║  Skipped:        {:>5}                                       ║", skip_count);
         println!("╚══════════════════════════════════════════════════════════════╝");
 
@@ -2311,6 +2335,71 @@ fn sanitize_baseline(map: &mut HashMap<String, TestStatus>) -> usize {
     demoted
 }
 
+/// KYVELIX-WKA10: outcome of comparing a raw observed status against the
+/// recorded baseline entry for the same test.
+///
+/// This is the whole contract the runner needs; keeping it a pure function
+/// (no runner state, no I/O) makes the matrix unit-testable and stops the
+/// bookkeeping drifting again.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum BaselineVerdict {
+    /// No baseline entry — nothing to compare, keep the raw observed status.
+    NotTracked,
+    /// Observed matches (or improves on) the baseline — keep the raw status.
+    Matches,
+    /// Baseline promised `Pass` but the test observed a non-`Pass` status:
+    /// a genuine regression.
+    Regression,
+    /// Baseline was already fail-ish (`KnownFail`) and the test now observes
+    /// a raw `Fail`: a bookkeeping status change, NEVER a regression.
+    StatusChange,
+}
+
+/// KYVELIX-WKA10: classify a raw observed status against its baseline entry.
+///
+/// Matrix (raw observations are only `Pass`/`Fail` on the non-manual path;
+/// `Skip` is handled before classification but kept total here):
+///
+/// | baseline    | observed | verdict      |
+/// |-------------|----------|--------------|
+/// | (absent)    | any      | NotTracked   |
+/// | Pass        | Pass     | Matches      |
+/// | Pass        | non-Pass | Regression   |
+/// | Fail        | Fail     | Matches      |
+/// | Fail        | Pass     | Matches      | (improvement)
+/// | Fail        | Skip     | Matches      |
+/// | KnownFail   | Fail     | StatusChange |
+/// | KnownFail   | Pass     | Matches      | (improvement)
+/// | KnownFail   | Skip     | Matches      |
+/// | Regression* | Pass     | Matches      | (*should not exist post-sanitize)
+/// | Regression* | non-Pass | Regression   |
+/// | Skip        | any      | Matches      |
+fn classify_baseline(baseline: TestStatus, observed: TestStatus) -> BaselineVerdict {
+    match baseline {
+        TestStatus::Pass => match observed {
+            TestStatus::Pass => BaselineVerdict::Matches,
+            // "Anything not Pass" fails a hard Pass promise. Skip is also
+            // treated as a regression here because a test that used to run
+            // and pass must not silently stop running.
+            _ => BaselineVerdict::Regression,
+        },
+        TestStatus::KnownFail => match observed {
+            TestStatus::Fail => BaselineVerdict::StatusChange,
+            _ => BaselineVerdict::Matches,
+        },
+        // A raw Fail baseline tolerates failure: Fail stays Fail (no
+        // regression); anything else is an improvement.
+        TestStatus::Fail => BaselineVerdict::Matches,
+        // Defensive: sanitize_baseline demotes legacy `Regression` to `Fail`
+        // on load, but if one ever reaches here treat it like a Pass promise.
+        TestStatus::Regression => match observed {
+            TestStatus::Pass => BaselineVerdict::Matches,
+            _ => BaselineVerdict::Regression,
+        },
+        TestStatus::Skip => BaselineVerdict::Matches,
+    }
+}
+
 fn sanitize_lone_surrogate_escapes(s: &str) -> std::borrow::Cow<'_, str> {
     use std::borrow::Cow;
     if !s.contains("\\u") {
@@ -2455,6 +2544,87 @@ mod tests {
         assert_eq!(map["d.html"], TestStatus::KnownFail);
         // Idempotent: nothing left to demote.
         assert_eq!(sanitize_baseline(&mut map), 0);
+    }
+
+    #[test]
+    // KYVELIX-WKA10: the full baseline→observed classification matrix.
+    fn classify_baseline_matrix() {
+        use BaselineVerdict::*;
+        // A hard Pass baseline: only Pass keeps it clean; ANY non-Pass is a
+        // regression (including Skip — a formerly-passing test must not stop).
+        assert_eq!(classify_baseline(TestStatus::Pass, TestStatus::Pass), Matches);
+        assert_eq!(classify_baseline(TestStatus::Pass, TestStatus::Fail), Regression);
+        assert_eq!(classify_baseline(TestStatus::Pass, TestStatus::Skip), Regression);
+        assert_eq!(classify_baseline(TestStatus::Pass, TestStatus::KnownFail), Regression);
+
+        // A raw Fail baseline: a failure is expected, not a regression; a pass
+        // is an improvement; a skip is inert.
+        assert_eq!(classify_baseline(TestStatus::Fail, TestStatus::Fail), Matches);
+        assert_eq!(classify_baseline(TestStatus::Fail, TestStatus::Pass), Matches);
+        assert_eq!(classify_baseline(TestStatus::Fail, TestStatus::Skip), Matches);
+        assert_eq!(classify_baseline(TestStatus::Fail, TestStatus::KnownFail), Matches);
+
+        // A KnownFail baseline: KnownFail→Fail is a STATUS CHANGE, never a
+        // regression (this was the WKA5 mis-booking); a pass is an
+        // improvement.
+        assert_eq!(
+            classify_baseline(TestStatus::KnownFail, TestStatus::Fail),
+            StatusChange
+        );
+        assert_eq!(classify_baseline(TestStatus::KnownFail, TestStatus::Pass), Matches);
+        assert_eq!(classify_baseline(TestStatus::KnownFail, TestStatus::Skip), Matches);
+        assert_eq!(
+            classify_baseline(TestStatus::KnownFail, TestStatus::KnownFail),
+            Matches
+        );
+
+        // Defensive: a stray Regression baseline behaves like a Pass promise.
+        assert_eq!(classify_baseline(TestStatus::Regression, TestStatus::Pass), Matches);
+        assert_eq!(
+            classify_baseline(TestStatus::Regression, TestStatus::Fail),
+            Regression
+        );
+
+        // A Skip baseline never regresses.
+        assert_eq!(classify_baseline(TestStatus::Skip, TestStatus::Fail), Matches);
+    }
+
+    #[test]
+    // KYVELIX-WKA10: end-to-end integration of the classification with the
+    // baseline map + raw status, mirroring exactly what run_all does.
+    fn classify_baseline_status_change_is_not_regression() {
+        let mut baseline = HashMap::new();
+        baseline.insert("pass.html".to_string(), TestStatus::Pass);
+        baseline.insert("fail.html".to_string(), TestStatus::Fail);
+        baseline.insert("kf.html".to_string(), TestStatus::KnownFail);
+
+        let apply = |path: &str, observed: TestStatus, baseline: &HashMap<String, TestStatus>| {
+            match baseline.get(path) {
+                Some(&b) => match classify_baseline(b, observed) {
+                    BaselineVerdict::Regression => TestStatus::Regression,
+                    _ => observed,
+                },
+                None => observed,
+            }
+        };
+
+        // Pass baseline -> Fail is the only regression here.
+        assert_eq!(
+            apply("pass.html", TestStatus::Fail, &baseline),
+            TestStatus::Regression
+        );
+        // Fail baseline -> Fail is a plain Fail, not a regression.
+        assert_eq!(apply("fail.html", TestStatus::Fail, &baseline), TestStatus::Fail);
+        // KnownFail baseline -> Fail is a status change, reported as Fail
+        // (counted as failed) but never as Regression.
+        assert_eq!(apply("kf.html", TestStatus::Fail, &baseline), TestStatus::Fail);
+        // KnownFail baseline -> Pass is recorded as an improvement.
+        assert_eq!(apply("kf.html", TestStatus::Pass, &baseline), TestStatus::Pass);
+        // Untracked test is never a regression.
+        assert_eq!(
+            apply("new.html", TestStatus::Fail, &baseline),
+            TestStatus::Fail
+        );
     }
 
     #[test]
