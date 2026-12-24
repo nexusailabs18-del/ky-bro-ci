@@ -5138,6 +5138,9 @@ __kyInt.__kyWptHtmlEscapeAttr = __kyWptHtmlEscapeAttr;
     // (plain array, static NodeList, iterable) is copied into a fresh list.
     function __kySetKids(node, v) {
         __kyDomBump();
+        // KYVELIX-WKA28: a wholesale child-list swap is a structural change —
+        // invalidate the incremental named index (module-scope helper).
+        try { if (typeof __kyInt.__kyNamedBumpKind === 'function') __kyInt.__kyNamedBumpKind(); } catch (_) {}
         if (v && typeof v === 'object') {
             const owner = v[__kyNLOwner];
             if (owner) { __kyDefineKids(node, __kyKidsOf(owner)); return; }
@@ -5391,8 +5394,50 @@ __kyInt.__kyWptHtmlEscapeAttr = __kyWptHtmlEscapeAttr;
             get previousSibling() { return null; }
         };
     }
-    if (typeof globalThis.visualViewport === 'undefined') {
-        globalThis.visualViewport = { pageLeft: 0, pageTop: 0, width: 1280, height: 720, scale: 1 };
+    // KYVELIX-WKA23: `visualViewport` is a real `VisualViewport` EventTarget
+    // in Chrome 131, not a bare literal. React 19's react-dom ViewportMetrics
+    // and Next's top-window listener both subscribe with addEventListener
+    // during hydration; the literal had no add/remove/dispatchEvent, so the
+    // throw reached the framework error boundary, the document was replaced
+    // and extraction silently returned 0-70 chars (WKA11/WKA18 P0 #1).
+    if (typeof globalThis.VisualViewport === 'undefined') {
+        const __kyVvToken = {};
+        const __kyVV = class VisualViewport extends globalThis.EventTarget {
+            constructor(tok) {
+                super();
+                // WebIDL: VisualViewport is not constructible by page script.
+                if (tok !== __kyVvToken) throw new globalThis.TypeError('Illegal constructor');
+                this.width = 1280;
+                this.height = 720;
+                this.offsetLeft = 0;
+                this.offsetTop = 0;
+                this.pageLeft = 0;
+                this.pageTop = 0;
+                this.scale = 1;
+            }
+        };
+        Object.defineProperty(__kyVV, 'name', { value: 'VisualViewport', configurable: true });
+        Object.defineProperty(__kyVV.prototype, Symbol.toStringTag, { value: 'VisualViewport', configurable: true });
+        // The two event handler IDL attributes (dom spec / cssom-view).
+        for (const __kyVvH of ['onscroll', 'onresize']) {
+            Object.defineProperty(__kyVV.prototype, __kyVvH, {
+                configurable: true, enumerable: true,
+                get: function () { const h = this[__hsym] && this[__hsym][__kyVvH]; return h || null; },
+                set: function (v) { __setHandler(this, __kyVvH, typeof v === 'function' ? v : null); },
+            });
+        }
+        try {
+            Object.defineProperty(globalThis, 'VisualViewport', {
+                value: __kyVV, writable: true, configurable: true, enumerable: false,
+            });
+        } catch (_) { globalThis.VisualViewport = __kyVV; }
+        try { globalThis.visualViewport = new __kyVV(__kyVvToken); } catch (_) {
+            globalThis.visualViewport = { pageLeft: 0, pageTop: 0, offsetLeft: 0, offsetTop: 0, width: 1280, height: 720, scale: 1 };
+        }
+    } else if (typeof globalThis.visualViewport === 'undefined') {
+        try { globalThis.visualViewport = new globalThis.VisualViewport(); } catch (_) {
+            globalThis.visualViewport = { pageLeft: 0, pageTop: 0, offsetLeft: 0, offsetTop: 0, width: 1280, height: 720, scale: 1 };
+        }
     }
     const makeStorage = function(isSession) {
         const data = {};
@@ -5600,6 +5645,59 @@ __kyInt.__kyWptHtmlEscapeAttr = __kyWptHtmlEscapeAttr;
                 return [];
             }
         };
+    }
+    if (typeof globalThis.ResizeObserver === 'undefined') {
+        // KYVELIX-WKA23: Chrome 131 `ResizeObserver`. The presence stub the
+        // fingerprint pass installs had a constructor but NO prototype
+        // methods, so React 19's dev overlay / Next's router threw on
+        // `.observe` inside the hydration commit. This is a real observer:
+        // constructor callback validation plus per-observer target bookkeeping
+        // (`observe` is idempotent per target and keeps the options,
+        // `unobserve` removes one, `disconnect` clears all). Callbacks are not
+        // synthesised: this engine has no layout-driven size-change signal
+        // wired to the surface yet, and fabricating a ResizeObserverEntry would
+        // be a wrong-semantics bug — a silent observer is correct until a real
+        // box change exists. `takeRecords` (not in Chrome's surface) is
+        // deliberately absent.
+        const __kyRO = class ResizeObserver {
+            constructor(cb) {
+                if (typeof cb !== 'function') {
+                    throw new globalThis.TypeError("Failed to construct 'ResizeObserver': parameter 1 is not of type 'ResizeObserverCallback'.");
+                }
+                this._cb = cb;
+                this._targets = [];
+            }
+            observe(target, options) {
+                if (!target || typeof target !== 'object' || target.nodeType !== 1) {
+                    throw new globalThis.TypeError("Failed to execute 'observe' on 'ResizeObserver': parameter 1 is not of type 'Element'.");
+                }
+                const opts = (options !== null && typeof options === 'object') ? options : {};
+                const list = this._targets;
+                for (let i = 0; i < list.length; i++) {
+                    if (list[i].target === target) { list[i].options = opts; return; }
+                }
+                list.push({ target: target, options: opts });
+            }
+            unobserve(target) {
+                if (!target || typeof target !== 'object' || target.nodeType !== 1) {
+                    throw new globalThis.TypeError("Failed to execute 'unobserve' on 'ResizeObserver': parameter 1 is not of type 'Element'.");
+                }
+                const list = this._targets;
+                for (let i = 0; i < list.length; i++) {
+                    if (list[i].target === target) { list.splice(i, 1); return; }
+                }
+            }
+            disconnect() {
+                this._targets.length = 0;
+            }
+        };
+        Object.defineProperty(__kyRO, 'name', { value: 'ResizeObserver', configurable: true });
+        Object.defineProperty(__kyRO.prototype, Symbol.toStringTag, { value: 'ResizeObserver', configurable: true });
+        try {
+            Object.defineProperty(globalThis, 'ResizeObserver', {
+                value: __kyRO, writable: true, configurable: true, enumerable: false,
+            });
+        } catch (_) { globalThis.ResizeObserver = __kyRO; }
     }
     if (typeof globalThis.MutationObserver === 'undefined') {
         // dom spec MutationObserver: registered observers (a global list —
@@ -5988,11 +6086,17 @@ __kyInt.__kyWptHtmlEscapeAttr = __kyWptHtmlEscapeAttr;
     // class comes from the node document's realm, not the executing realm; WPT
     // create-element-realm-after-adoption). For the main realm, use __kyInt's
     // __kyTag2Class; for other realms, use the realm's own registry.
-    function __kyReRootElementClass(el) {
+    function __kyReRootElementClass(el, doc) {
         if (!el || el.nodeType !== 1) return;
         if (el.namespaceURI !== 'http://www.w3.org/1999/xhtml') return;
+        // KYVELIX-WKA28: resolve the realm from the explicit node document when
+        // the caller has one (createElement does) — cheaper than the
+        // ownerDocument getter — and stay on the legacy path otherwise.
         let win = null;
-        try { win = __kyRealmWin(el); } catch (_) { return; }
+        try {
+            if (doc !== undefined && doc !== null) win = doc.defaultView || null;
+            if (!win) win = __kyRealmWin(el);
+        } catch (_) { return; }
         if (!win) return;
         let t2c = null;
         if (win === globalThis) {
@@ -6003,11 +6107,19 @@ __kyInt.__kyWptHtmlEscapeAttr = __kyWptHtmlEscapeAttr;
         if (!t2c) return;
         try {
             const cls = t2c[el.localName];
-            if (cls && cls.prototype) { Object.setPrototypeOf(el, cls.prototype); return; }
+            if (cls && cls.prototype) {
+                // The KEl constructor already installed the executing realm's
+                // per-tag prototype; only a cross-realm element (or a
+                // non-constructor path) still needs the transition.
+                if (Object.getPrototypeOf(el) === cls.prototype) return;
+                Object.setPrototypeOf(el, cls.prototype);
+                return;
+            }
             // Non-built-in: HTMLUnknownElement from the node-doc realm, UNLESS
             // a valid custom element name (which keeps HTMLElement / its custom
             // class — the upgrade path already resolved the right realm).
-            if (!/^[a-z][a-z0-9._-]*-[a-z0-9._-]*$/.test(el.localName) && win.HTMLUnknownElement) {
+            if (!/^[a-z][a-z0-9._-]*-[a-z0-9._-]*$/.test(el.localName) && win.HTMLUnknownElement
+                && Object.getPrototypeOf(el) !== win.HTMLUnknownElement.prototype) {
                 Object.setPrototypeOf(el, win.HTMLUnknownElement.prototype);
             }
         } catch (_) {}
@@ -20930,7 +21042,14 @@ function __kyCssIsRendered(el) {
                 if (this.localName === 'slot') __kyInt.__kyHasSlot = true;
                 this.namespaceURI = HTML_NS;
                 this.prefix = null;
-                this.childNodes = [];
+                // KYVELIX-WKA28: assign the hidden child list DIRECTLY. The old
+                // `this.childNodes = []` routed through the Node.prototype
+                // setter -> __kySetKids, which bumped the DOM + CSS epochs and
+                // then paid Object.defineProperty (measured 2.5 us) — per
+                // element, on every parse. The list is brand new and the node
+                // is not in any tree yet, so no epoch invalidation is needed.
+                if (typeof __kyDefineKids === 'function') __kyDefineKids(this, []);
+                else this.childNodes = [];
                 this.parentNode = null;
                 this._ownerDoc = globalThis.document || null;
                 this._attrs = Object.create(null);
@@ -29658,6 +29777,95 @@ function __kyCssIsRendered(el) {
         // __namedWinSeen for the window[0]/window[1] child-browsing-context
         // view (html spec "named access on the Window object").
         const __namedWinIndexSeen = new Map();
+        // ---- KYVELIX-WKA28: incremental named-access index ----
+        // __syncWindowNamed rebuilds the WHOLE name -> element map (a full
+        // tree walk plus a descriptor pass over every name) and the old
+        // __namedAttrChanged ran it on EVERY id/name write. Measured cost of
+        // one `el.id = …` on a 3k-node document: 22.5 ms (it re-walked the
+        // tree and re-read every globalThis name). Page scripts that set ids
+        // while the document is being built therefore ran 30x+ slower than
+        // the same code on a settled document — the mid-parse amplification.
+        //
+        // The index below is the SAME map __winNamedCandidates returns; it is
+        // installed by a full sync and then PATCHED IN PLACE for attribute
+        // changes, so a rename is O(names on that element) instead of
+        // O(document). __kindVer is bumped by every structural mutation, so
+        // the patch path is only taken while the index is provably current;
+        // otherwise the caller falls back to the original full sync.
+        let __namedIdx = null;              // name -> element | [elements]
+        let __namedIdxVer = -1;             // __kindVer the index was built at
+        let __kindVer = 0;                  // structural-mutation counter
+        let __namedKeysMap = new WeakMap(); // element -> [names] it is indexed under
+        function __kyNamedBumpKind() { __kindVer++; }
+        // Cross-scope: __kySetKids / the parser live in other closures and
+        // reach it through the internal registry.
+        try { __kyInt.__kyNamedBumpKind = __kyNamedBumpKind; } catch (_) {}
+        // The named-access keys an element contributes, mirroring
+        // __winNamedCandidates exactly (HTML-namespace elements only; `name`
+        // only for the name-bearing tags).
+        function __kyNamedKeysOf(el) {
+            const out = [];
+            if (!el || el.nodeType !== 1 || el.namespaceURI !== HTML_NS) return out;
+            const at = el._attrs;
+            const noNs = !el._hasNsAttrs;
+            const id = noNs ? (at ? at['id'] : undefined) : el.getAttribute('id');
+            if (id) out.push(id);
+            const ln = el.localName;
+            if (ln === 'a' || ln === 'area' || ln === 'embed' || ln === 'form'
+                || ln === 'frameset' || ln === 'img' || ln === 'object') {
+                const nm = noNs ? (at ? at['name'] : undefined) : el.getAttribute('name');
+                if (nm) out.push(nm);
+            }
+            return out;
+        }
+        function __kyNamedIdxDrop(name, el) {
+            const cur = __namedIdx[name];
+            if (cur === undefined) return;
+            if (cur === el) { try { delete __namedIdx[name]; } catch (_) {} return; }
+            if (Array.isArray(cur)) {
+                const i = cur.indexOf(el);
+                if (i >= 0) {
+                    cur.splice(i, 1);
+                    if (cur.length === 1) __namedIdx[name] = cur[0];
+                }
+            }
+        }
+        function __kyNamedIdxAdd(name, el) {
+            const cur = __namedIdx[name];
+            if (cur === undefined) __namedIdx[name] = el;
+            else if (cur === el) return;
+            else if (Array.isArray(cur)) { if (cur.indexOf(el) < 0) cur.push(el); }
+            else __namedIdx[name] = [cur, el];
+        }
+        // Apply (or retire) ONE named property on globalThis — the per-name
+        // body of __syncWindowNamed, reused by the O(1) patch path.
+        function __kyNamedApplyName(name) {
+            if (!name || name === '__proto__' || __namedIdx === null) return;
+            const els = __namedIdx[name];
+            if (els === undefined) {
+                const value = __namedWinSeen.get(name);
+                if (value === undefined) return;
+                __namedWinSeen.delete(name);
+                const desc = Object.getOwnPropertyDescriptor(globalThis, name);
+                if (desc && typeof desc.get === 'function' && globalThis[name] === value) {
+                    try { delete globalThis[name]; } catch (_) {}
+                }
+                return;
+            }
+            let value = els;
+            if (Array.isArray(els)) {
+                value = __makeCollection(() => {
+                    const cur = __namedIdx ? __namedIdx[name] : undefined;
+                    return cur === undefined ? [] : (Array.isArray(cur) ? cur.slice() : [cur]);
+                });
+            }
+            const ours = __namedWinSeen.has(name);
+            if (!ours && Object.prototype.hasOwnProperty.call(globalThis, name)) return;
+            const prev = globalThis[name];
+            if (ours && __namedWinSeen.get(name) === value && prev === value) return;
+            __kyDefineNamedProp(name, value);
+            __namedWinSeen.set(name, value);
+        }
         function __winNamedCandidates(framesOut) {
             const found = Object.create(null); // name -> element | [elements]
             const d = globalThis.document;
@@ -29738,6 +29946,26 @@ function __kyCssIsRendered(el) {
             if (__kyInt.__kyPerfParse === true) __kyInt.__kyNamedSyncCount = (__kyInt.__kyNamedSyncCount || 0) + 1;
             const frames = [];
             const found = __winNamedCandidates(frames);
+            // KYVELIX-WKA28: this candidate map IS the incremental index the
+            // O(1) attribute-change path patches; rebuilding it re-derives the
+            // per-element key sets the patch path needs.
+            __namedIdx = found;
+            __namedIdxVer = __kindVer;
+            __namedKeysMap = new WeakMap();
+            try {
+                for (const __n0 of Object.keys(found)) {
+                    const __e0 = found[__n0];
+                    if (Array.isArray(__e0)) {
+                        for (let __i0 = 0; __i0 < __e0.length; __i0++) {
+                            const __a0 = __namedKeysMap.get(__e0[__i0]);
+                            if (__a0) { if (__a0.indexOf(__n0) < 0) __a0.push(__n0); } else __namedKeysMap.set(__e0[__i0], [__n0]);
+                        }
+                    } else {
+                        const __a1 = __namedKeysMap.get(__e0);
+                        if (__a1) { if (__a1.indexOf(__n0) < 0) __a1.push(__n0); } else __namedKeysMap.set(__e0, [__n0]);
+                    }
+                }
+            } catch (_) {}
             // Remove stale names we previously synced — but only while the
             // global still holds OUR accessor. A binding the page took over
             // (its own `var`/assignment) is never deleted by the sync.
@@ -29822,6 +30050,13 @@ function __kyCssIsRendered(el) {
                 }
                 __namedWinIndexSeen.clear();
                 __namedWinActive = false;
+                // KYVELIX-WKA28: a navigation replaces the document, so the
+                // incremental named index and its per-element key sets die
+                // with it.
+                __namedIdx = null;
+                __namedIdxVer = -1;
+                __namedKeysMap = new WeakMap();
+                __kindVer++;
             } catch (_) {}
         }
         let __domVersion = 0;
@@ -29875,13 +30110,60 @@ function __kyCssIsRendered(el) {
                 if (el._attrs && (el._attrs['id'] || el._attrs['name'])) __namedWinActive = true;
                 return;
             }
-            let r = el; while (r.parentNode) r = r.parentNode;
+            // Window named access covers the DOCUMENT tree only: an element
+            // inside a shadow root has its own (shadow-root) id map, and the
+            // shim links a shadow root's parentNode to its host, so the plain
+            // walk would otherwise reach the document (WPT
+            // dom/nodes/moveBefore/moveBefore-shadow-boundary-id-change).
+            let r = el;
+            while (r.parentNode) {
+                if (r.nodeType === 11 && r.host) return;
+                r = r.parentNode;
+            }
             if (!r || r.nodeType !== 9) return;
-            if (el.getAttribute('id') || el.getAttribute('name')) __namedWinActive = true;
+            const keys = __kyNamedKeysOf(el);
+            const prev = __namedKeysMap.get(el);
+            // KYVELIX-WKA28: O(1) patch path — the index is current (no
+            // structural mutation since the last full sync), so only the
+            // names this element gained/lost need touching.
+            if (__namedWinActive && __namedIdx !== null && __namedIdxVer === __kindVer) {
+                if (!keys.length && !prev) return;
+                // A name that already resolves to ANOTHER element means the
+                // window binding is a collection in DOCUMENT order, which the
+                // patch cannot maintain — take the exact full-rebuild path
+                // (duplicate ids/names are rare; unique names stay O(1)).
+                for (let i = 0; i < keys.length; i++) {
+                    const cur = __namedIdx[keys[i]];
+                    if (cur !== undefined && cur !== el) { __namedWinActive = true; __kyNamedSyncNow(); return; }
+                }
+                let touched = null;
+                if (prev) {
+                    for (let i = 0; i < prev.length; i++) {
+                        const n = prev[i];
+                        if (keys.indexOf(n) < 0) { __kyNamedIdxDrop(n, el); if (touched) touched.push(n); else touched = [n]; }
+                    }
+                }
+                if (keys.length) {
+                    __namedWinActive = true;
+                    for (let i = 0; i < keys.length; i++) {
+                        const n = keys[i];
+                        if (prev && prev.indexOf(n) >= 0) continue;
+                        __kyNamedIdxAdd(n, el);
+                        if (touched) touched.push(n); else touched = [n];
+                    }
+                }
+                if (keys.length) __namedKeysMap.set(el, keys); else __namedKeysMap.delete(el);
+                if (touched) for (let i = 0; i < touched.length; i++) __kyNamedApplyName(touched[i]);
+                return;
+            }
+            if (keys.length) __namedWinActive = true;
             if (__namedWinActive) __kyNamedSyncNow();
         }
         function __namedTreeChanged(a, b, p) {
             __domVersion++;
+            // KYVELIX-WKA28: any structural change invalidates the incremental
+            // named index (see __namedAttrChanged) until the next full sync.
+            __kindVer++;
             if (!__namedWinActive) return;
             // KYVELIX-W478A: inside a mutation batch the named sync is already
             // deferred to batch end (KYVELIX-DOM37) — do not walk the inserted
@@ -33258,6 +33540,7 @@ function __kyCssIsRendered(el) {
             __kyFocusFixupArm();
         }
         __kyInt.__kyvelix_move_before = __kyMoveBefore;
+        const __kyCtMemo = new WeakMap();
         function __kyCreateElement(doc, tag, options) {
             const name = String(tag);
             // dom spec createElement: the local name must be a valid element
@@ -33278,9 +33561,38 @@ function __kyCssIsRendered(el) {
             // the element a null namespace (WPT Document-createElement-
             // namespace "empty.xml"). text/html / application/xhtml+xml (and
             // the default empty type = the main realm) stay HTML documents.
-             const __ct0 = (doc && typeof doc.contentType === 'string') ? doc.contentType
-                 : ((doc && doc._contentType) ? String(doc._contentType) : '');
-             const isHtmlDoc = !(doc && doc._docType === 'xml')
+             // KYVELIX-WKA28: the document content type decides the HTML/XML
+             // branch of EVERY createElement, and reading it through the
+             // document's named-access Proxy (getter + string compares) was
+             // paid per element. Memoize per document in a WeakMap, keyed on
+             // the document's `_docType` so the XML-parse window (which stamps
+             // _docType='xml' and restores it) cannot serve a stale answer.
+             const __dt0 = (doc && doc._docType) ? doc._docType : '';
+             let __ct0 = '';
+             if (doc) {
+                 if (__dt0 === 'xml') {
+                     __ct0 = (typeof doc.contentType === 'string') ? doc.contentType
+                         : ((doc._contentType) ? String(doc._contentType) : '');
+                 } else {
+                     // Validated against BOTH inputs the contentType getter
+                     // reads (_contentType, then the URL-derived MIME), so a
+                     // re-navigated or re-typed document invalidates it.
+                     const __ctRaw = (typeof doc._contentType === 'string') ? doc._contentType : '';
+                     const __urlRaw = (typeof doc._url === 'string') ? doc._url : '';
+                     let __memo = __kyCtMemo.get(doc);
+                     if (__memo === undefined || __memo.ct !== __ctRaw || __memo.url !== __urlRaw) {
+                         __memo = {
+                             ct: __ctRaw,
+                             url: __urlRaw,
+                             v: (typeof doc.contentType === 'string') ? doc.contentType
+                                 : (__ctRaw ? String(__ctRaw) : ''),
+                         };
+                         __kyCtMemo.set(doc, __memo);
+                     }
+                     __ct0 = __memo.v;
+                 }
+             }
+             const isHtmlDoc = __dt0 !== 'xml'
                  && (__ct0 === '' || __ct0 === 'text/html' || __ct0 === 'application/xhtml+xml');
              // KYVELIX-AGENTA: dom spec "create an element" ASCII-lowercases the
              // name in HTML documents ONLY, and a Document is an HTML document
@@ -33328,11 +33640,20 @@ function __kyCssIsRendered(el) {
             // Custom element definition (dom spec "create an element"):
             // mark + upgrade so the definition's constructor runs with the
             // element as `this`. HTML documents only.
+            // KYVELIX-WKA28: the registry lookup resolved its realm through
+            // el.ownerDocument on every element. Pass the node document we
+            // already hold, and skip the whole upgrade path when the registry
+            // holds no definitions (the overwhelming majority of documents).
             if (isHtmlDoc && typeof __kyInt.__kyvelix_ce_lookup === 'function') {
-                const def = __kyInt.__kyvelix_ce_lookup(el, __asciiLower(name));
-                if (def) {
-                    el._customDef = def;
-                    __kyInt.__kyvelix_ce_upgrade(el);
+                const __dv = (doc && doc.defaultView) || globalThis;
+                const __reg = el._kyCER || (__dv && __dv.customElements) || null;
+                const __regMap = __reg && __reg.__kyRegistry;
+                if (__regMap && __regMap.size > 0) {
+                    const def = __kyInt.__kyvelix_ce_lookup(el, __asciiLower(name));
+                    if (def) {
+                        el._customDef = def;
+                        __kyInt.__kyvelix_ce_upgrade(el);
+                    }
                 }
             }
             // Phase 2 real realms: re-root the built-in interface class to the
@@ -33340,7 +33661,7 @@ function __kyCssIsRendered(el) {
             // parent realm, or vice versa). Runs AFTER the custom upgrade so a
             // custom element keeps its (already realm-correct) custom class.
             // No-op when off / same realm (byte-identical).
-            __kyReRootElementClass(el);
+            __kyReRootElementClass(el, doc);
             return el;
         }
         function __kyMakeDoctype(name, publicId, systemId) {
@@ -35320,6 +35641,9 @@ function __kyCssIsRendered(el) {
                     node.parentNode = __kyTopParent;
                 }
                 if (node && node.nodeType === 1) node._kyParserInserted = true;
+                // KYVELIX-WKA28: the parser pushes straight onto childNodes, so
+                // the incremental named index must be invalidated here too.
+                try { if (typeof __kyInt.__kyNamedBumpKind === 'function') __kyInt.__kyNamedBumpKind(); } catch (_) {}
                 __kyBumpChildVer(parent);
                 // KYVELIX-W90A: stamp the add-order sequence for a
                 // <style>/<link rel=stylesheet> (the preferred/alternative
@@ -58845,7 +59169,11 @@ __kyInt.__kyvelix_dcl = function() {
         mkStub("SVGViewElement", "SVGElement", false);
         mkStub("Scheduler", null, false);
         mkStub("Scheduling", null, false);
-        mkStub("Screen", null, false);
+        // KYVELIX-WKA23: `Screen` is an EventTarget in Chrome 131 (the
+        // `screen` singleton has add/remove/dispatchEvent). The old bare stub
+        // left `window.screen.addEventListener` undefined; analytics and
+        // orientation libraries probe it during startup.
+        mkStub("Screen", "EventTarget", false);
         mkStub("ScreenDetailed", null, false);
         mkStub("ScreenDetails", null, false);
         mkStub("ScreenOrientation", null, false);
