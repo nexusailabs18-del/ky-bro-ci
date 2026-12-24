@@ -237,6 +237,11 @@ struct RunSample {
     load_ms: f64,
     tte_ms: f64,
     found: bool,
+    /// KYVELIX-W711A: throttle/challenge/captcha/consent page (excluded from
+    /// readiness, reported separately in the JSON).
+    blocked: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    block_reason: Option<String>,
     checks: u32,
     structured: Option<Structured>,
     rss_kb: u64,
@@ -252,6 +257,10 @@ struct TabDetail {
     index: usize,
     site: String,
     found: bool,
+    /// KYVELIX-W711A: block/interstitial tab (reported separately).
+    blocked: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    block_reason: Option<String>,
     tte_ms: f64,
     checks: u32,
     structured: Option<Structured>,
@@ -270,6 +279,8 @@ struct BatchSample {
     per_tab_tte_min_ms: f64,
     per_tab_tte_max_ms: f64,
     found: usize,
+    /// KYVELIX-W711A: tabs whose page was a block/interstitial.
+    blocked: usize,
     errors: usize,
     jobs_per_sec: f64,
     rss_kb: u64,
@@ -312,6 +323,8 @@ async fn one_run(
         let cpu_ms = (read_tree_cpu_ms(pid) - cpu_start).max(0.0);
         let mem = read_tree_mem(pid);
         let found = data.as_ref().map(|s| s.ready()).unwrap_or(false);
+        let block_reason = data.as_ref().and_then(|s| s.block_reason());
+        let blocked = block_reason.is_some();
         Ok::<RunSample, anyhow::Error>(RunSample {
             target: target.key().to_string(),
             site: site.name.to_string(),
@@ -324,6 +337,8 @@ async fn one_run(
             load_ms,
             tte_ms,
             found,
+            blocked,
+            block_reason,
             checks,
             structured: data,
             rss_kb: mem.rss_kb,
@@ -360,9 +375,14 @@ async fn one_batch(
         let mut tt = Vec::new();
         let mut detail = Vec::with_capacity(out.len());
         let mut found = 0usize;
+        let mut blocked = 0usize;
         let mut errors = 0usize;
         for tab in out {
             let ok = tab.data.as_ref().map(|s| s.ready()).unwrap_or(false);
+            let reason = tab.data.as_ref().and_then(|s| s.block_reason());
+            if reason.is_some() {
+                blocked += 1;
+            }
             if ok {
                 found += 1;
             }
@@ -374,6 +394,8 @@ async fn one_batch(
                 index: tab.index,
                 site: tab.site,
                 found: ok,
+                blocked: reason.is_some(),
+                block_reason: reason,
                 tte_ms: tab.tte_ms,
                 checks: tab.checks,
                 structured: tab.data,
@@ -390,6 +412,7 @@ async fn one_batch(
             per_tab_tte_min_ms: tt.iter().cloned().fold(f64::INFINITY, f64::min),
             per_tab_tte_max_ms: tt.iter().cloned().fold(f64::NEG_INFINITY, f64::max),
             found,
+            blocked,
             errors,
             jobs_per_sec: jobs_per_sec_batch(tabs, acct.wall_ms),
             rss_kb: acct.rss_kb,
@@ -487,13 +510,14 @@ async fn run(cfg: Config) -> Result<()> {
                     match one_run(&cfg, &engine, *target, site, i, p).await {
                         Ok(s) => {
                             println!(
-                                "[acceptance] {:>7} {:<20} run {}/{} | TTE {:>8.1} ms | found {} | links {} | sha {} | len {} | RSS {:.1} MB PSS {:.1} MB | CPU {:.1} ms ({:.1}%) | {:.2} jobs/s",
+                                "[acceptance] {:>7} {:<20} run {}/{} | TTE {:>8.1} ms | found {} | blk {} | links {} | sha {} | len {} | RSS {:.1} MB PSS {:.1} MB | CPU {:.1} ms ({:.1}%) | {:.2} jobs/s",
                                 s.target,
                                 s.site,
                                 i,
                                 cfg.runs,
                                 s.tte_ms,
                                 s.found,
+                                s.block_reason.as_deref().unwrap_or("-"),
                                 s.structured.as_ref().map(|x| x.links).unwrap_or(-1),
                                 s.structured.as_ref().map(|x| x.text_sha.as_str()).unwrap_or("-"),
                                 s.structured.as_ref().map(|x| x.text_len).unwrap_or(-1),
@@ -528,7 +552,7 @@ async fn run(cfg: Config) -> Result<()> {
                 match one_batch(&cfg, &engine, *target, tabs, p, &cfg.batch_sites).await {
                     Ok(b) => {
                         println!(
-                            "[acceptance] {:>7} tabs {:>2} | wall {:>8.1} ms | tab TTE med {:.1} p95 {:.1} | found {}/{} err {} | RSS {:.1} MB PSS {:.1} MB | CPU {:.1} ms ({:.1}%) | {:.2} jobs/s",
+                            "[acceptance] {:>7} tabs {:>2} | wall {:>8.1} ms | tab TTE med {:.1} p95 {:.1} | found {}/{} blocked {} err {} | RSS {:.1} MB PSS {:.1} MB | CPU {:.1} ms ({:.1}%) | {:.2} jobs/s",
                             b.target,
                             b.tabs,
                             b.wall_ms,
@@ -536,6 +560,7 @@ async fn run(cfg: Config) -> Result<()> {
                             b.per_tab_tte_p95_ms,
                             b.found,
                             b.tabs,
+                            b.blocked,
                             b.errors,
                             b.rss_kb as f64 / 1024.0,
                             b.pss_kb as f64 / 1024.0,
@@ -621,14 +646,21 @@ async fn run(cfg: Config) -> Result<()> {
             .with_context(|| format!("writing JSON to {path}"))?;
         println!("[acceptance] json: {path}");
     }
-    let all_found = runs.iter().all(|r| r.found)
-        && parity_runs.iter().all(|r| r.found)
-        && batches.iter().all(|b| b.found == b.tabs);
+    // KYVELIX-W711A: a block/interstitial run is excluded, not failed — the
+    // site refused to serve content, which is not an engine defect. It is
+    // still never counted as an extraction (see `Structured::ready`).
+    let all_found = runs.iter().all(|r| r.found || r.blocked)
+        && parity_runs.iter().all(|r| r.found || r.blocked)
+        && batches.iter().all(|b| b.found + b.blocked == b.tabs);
+    let blocked_total = runs.iter().filter(|r| r.blocked).count()
+        + parity_runs.iter().filter(|r| r.blocked).count()
+        + batches.iter().map(|b| b.blocked).sum::<usize>();
     println!(
-        "[acceptance] {} single runs, {} parity runs, {} batches | verdict {}",
+        "[acceptance] {} single runs, {} parity runs, {} batches | blocked (excluded, not extracted) {} | verdict {}",
         runs.len(),
         parity_runs.len(),
         batches.len(),
+        blocked_total,
         if all_found { "PASS" } else { "FAIL" }
     );
     Ok(())
