@@ -152,7 +152,7 @@ const CHROME114_PARITY_JS: &str = r#"
 /// (`__kyvelix_fp_activate(unit)` / `__kyvelix_fp_activate_all()`).
 pub const PRELUDE_UNITS: &[&str] = &[
     "navigator", "uach", "geometry", "media", "timezone", "intl", "chrome",
-    "permissions", "plugins", "canvas", "fonts", "audio", "battery",
+    "permissions", "plugins", "canvas", "webgl", "fonts", "audio", "battery",
     "media-devices", "webrtc", "performance", "visibility", "surface",
 ];
 
@@ -467,6 +467,86 @@ fn generate_prelude(persona: &Persona) -> String {
         .collect::<Vec<_>>()
         .join(", ");
 
+    // KYVELIX-W764A: real per-glyph advance tables + family→face map.
+    //
+    // `measureText` is a font probe that needs no rendering, so it must answer
+    // like the platform the persona CLAIMS (a Windows persona must measure
+    // Arial ≠ Verdana ≠ Times ≠ Consolas), not like the host that happens to
+    // run the engine. The tables live in `crate::fontmetrics` (measured DejaVu
+    // faces for the Linux personas, published AFM widths for the Windows/macOS
+    // faces) and only the faces this persona can actually resolve are emitted,
+    // so the prelude stays small.
+    let font_platform = crate::fontmetrics::Platform::from_profile_platform(&persona.platform);
+    let font_default = font_platform.default_sans();
+    let mut font_classes: Vec<&'static str> = vec![
+        font_default,
+        font_platform.default_serif(),
+        font_platform.default_mono(),
+        font_platform.system_ui(),
+        font_platform.default_cursive(),
+    ];
+    // family name (lower-cased) → face key, for every family the persona lists
+    // that resolves to a NON-default face. A family that resolves to the
+    // default is left out: the JS lookup falls back to the default anyway.
+    let mut font_family_map: Vec<(String, &'static str)> = Vec::new();
+    for f in &persona.fonts {
+        let key = crate::fontmetrics::class_for_family_on(f, font_platform).unwrap_or(font_default);
+        if !font_classes.contains(&key) {
+            font_classes.push(key);
+        }
+        if key != font_default {
+            font_family_map.push((f.to_lowercase(), key));
+        }
+    }
+    font_family_map.sort_by(|a, b| a.0.cmp(&b.0));
+    // Exact (measured/AFM) faces carry their 95-glyph table; a face that is a
+    // per-class scale of another face is emitted as a 6-field spec instead, so
+    // the prelude pays ~55 bytes for it rather than 380.
+    let mut font_tables: Vec<String> = Vec::new();
+    let mut font_scales: Vec<String> = Vec::new();
+    for k in &font_classes {
+        match crate::fontmetrics::spec(k) {
+            Some(crate::fontmetrics::FaceSpec::Exact(t)) => {
+                font_tables.push(format!("{}: '{}'", k, crate::fontmetrics::encode(&t)));
+            }
+            Some(crate::fontmetrics::FaceSpec::Scaled(base, sc)) => {
+                font_scales.push(format!(
+                    "{}: ['{}', {}, {}, {}, {}, {}]",
+                    k, base, sc.space, sc.lower, sc.upper, sc.digit, sc.punct
+                ));
+            }
+            None => {}
+        }
+    }
+    let font_tables_js = font_tables.join(", ");
+    let font_scales_js = font_scales.join(", ");
+    let font_boxes_js = font_classes
+        .iter()
+        .filter_map(|k| {
+            crate::fontmetrics::vertical(k).map(|(a, d)| format!("{}: [{}, {}]", k, a, d))
+        })
+        .collect::<Vec<_>>()
+        .join(", ");
+    let font_family_map_js = font_family_map
+        .iter()
+        .map(|(family, key)| format!("'{}': '{}'", escape_js_string(family), key))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let mut font_generic_map: Vec<(&'static str, &'static str)> = Vec::new();
+    for generic in [
+        "serif", "sans-serif", "monospace", "cursive", "fantasy", "system-ui", "math",
+        "ui-serif", "ui-sans-serif", "ui-monospace", "ui-rounded", "emoji", "fangsong",
+    ] {
+        if let Some(key) = crate::fontmetrics::class_for_generic(generic, font_platform) {
+            font_generic_map.push((generic, key));
+        }
+    }
+    let font_generic_map_js = font_generic_map
+        .iter()
+        .map(|(generic, key)| format!("'{}': '{}'", generic, key))
+        .collect::<Vec<_>>()
+        .join(", ");
+
     // KYVELIX-M6-FP (Agent C): `navigator.appVersion` is the UA with the
     // "Mozilla/" token stripped (Chrome never repeats it). Derived here so
     // the prelude cannot drift from the persona's own UA.
@@ -490,7 +570,45 @@ fn generate_prelude(persona: &Persona) -> String {
     let oscpu_present = persona_profile_kind(&persona.user_agent) == ProfileKind::Firefox;
     let oscpu_block = match persona_profile_kind(&persona.user_agent) {
         ProfileKind::Firefox => format!("defineValue(navigator, 'oscpu', {});", platform),
-        _ => "try { delete navigator.oscpu; } catch (_) {}".to_string(),
+        _ => "__kyDropNavProp('oscpu');".to_string(),
+    };
+
+    // KYVELIX-W757A: Gecko's navigator surface is NOT a UA string swap. The
+    // W750A/W752A probe scored the `firefox-linux` persona as Chrome-with-a-
+    // Firefox-UA because it still carried `vendor: 'Google Inc.'`,
+    // `navigator.userAgentData`, `window.chrome` and no `buildID` — four
+    // one-line tells. Resolve every branch Rust-side (as with oscpu) so the
+    // generated prelude carries only the live arm and a persona rotation can
+    // never leave a stale Chrome-only property behind.
+    let is_firefox = persona_profile_kind(&persona.user_agent) == ProfileKind::Firefox;
+    let vendor_js = if is_firefox { "\"\"".to_string() } else { "\"Google Inc.\"".to_string() };
+    // Firefox's `navigator.productSub` is the Gecko build date token.
+    let product_sub_js = if is_firefox { "\"20100101\"".to_string() } else { "\"20030107\"".to_string() };
+    // `navigator.buildID` exists ONLY in Gecko.
+    let build_id_block = if is_firefox {
+        "defineValue(navigator, 'buildID', '20181001000000');"
+    } else {
+        "__kyDropNavProp('buildID');"
+    };
+    // `navigator.deviceMemory` exists ONLY in Chromium.
+    let device_memory_block = if is_firefox {
+        "__kyDropNavProp('deviceMemory');".to_string()
+    } else {
+        format!("defineValue(navigator, 'deviceMemory', {});", device_memory)
+    };
+    // UA-CH (`navigator.userAgentData`) is Chromium-only.
+    let ua_data_absent = if is_firefox { "true" } else { "false" };
+    // `window.chrome` is Chromium-only.
+    let chrome_absent = if is_firefox { "true" } else { "false" };
+    // UA-CH `formFactors`: Chromium reports the device class.
+    let form_factors_js = if persona.ua_client_hints.mobile { "\"Mobile\"" } else { "\"Desktop\"" };
+    // `screen.orientation` follows the persona's screen aspect. The old value
+    // was hardcoded `landscape-primary`, so the 412×915 Android persona
+    // reported a landscape phone (W750A/W752A).
+    let screen_orientation_js = if persona.screen.width > persona.screen.height {
+        "\"landscape-primary\""
+    } else {
+        "\"portrait-primary\""
     };
     
     let raw = format!(r#"
@@ -527,6 +645,23 @@ fn generate_prelude(persona: &Persona) -> String {
     
     function defineValue(obj, name, value) {{
         defineProp(obj, name, {{ value: value, writable: false, configurable: true, enumerable: true }});
+    }}
+    // KYVELIX-W757A: remove a navigator member from BOTH the instance and its
+    // prototype. The dom shim keeps `deviceMemory`/`userAgentData`/`buildID`/
+    // `oscpu` on the `Navigator` prototype, so `delete navigator.x` only
+    // dropped fp's own accessor and the inherited value showed through
+    // (Firefox persona still reported `deviceMemory: 8` and
+    // `'userAgentData' in navigator === true`).
+    function __kyDropNavProp(name) {{
+        try {{ delete navigator[name]; }} catch (_) {{}}
+        try {{
+            let o = Object.getPrototypeOf(navigator), guard = 0;
+            while (o && guard++ < 4) {{
+                try {{ delete o[name]; }} catch (_) {{}}
+                if (Object.getOwnPropertyDescriptor(o, name)) break;
+                o = Object.getPrototypeOf(o);
+            }}
+        }} catch (_) {{}}
     }}
     
     // ========================================================================
@@ -763,20 +898,34 @@ fn generate_prelude(persona: &Persona) -> String {
     function __kyLazyProp(obj, name, unit, installer, enumerable) {{
         if (!obj) return false;
         let failure = null;
+        // W757A: a re-entrant access fails closed instead of recursing. The
+        // surface fixup can wrap this getter in a method shim, and the
+        // `d.get === getter` check below cannot see through that shim — if an
+        // installer ever fails to define the property, the getter would call
+        // the shim, which calls this getter, forever (a hang, not a tell).
+        let busy = false;
         function getter() {{
             if (failure) throw failure;
-            try {{ __kyEnsure(unit, installer); }}
-            catch (e) {{ failure = e; throw e; }}
-            const d = Object.getOwnPropertyDescriptor(obj, name);
-            if (!d) return undefined;
-            if (d.get === getter) {{
-                const err = new TypeError('fingerprint prelude: lazy install did not resolve ' + String(name));
+            if (busy) {{
+                const err = new TypeError('fingerprint prelude: lazy install re-entered ' + String(name));
                 failure = err;
                 throw err;
             }}
-            if ('value' in d) return d.value;
-            if (typeof d.get === 'function') return d.get.call(obj);
-            return undefined;
+            busy = true;
+            try {{
+                try {{ __kyEnsure(unit, installer); }}
+                catch (e) {{ failure = e; throw e; }}
+                const d = Object.getOwnPropertyDescriptor(obj, name);
+                if (!d) return undefined;
+                if (d.get === getter) {{
+                    const err = new TypeError('fingerprint prelude: lazy install did not resolve ' + String(name));
+                    failure = err;
+                    throw err;
+                }}
+                if ('value' in d) return d.value;
+                if (typeof d.get === 'function') return d.get.call(obj);
+                return undefined;
+            }} finally {{ busy = false; }}
         }}
         const en = enumerable !== false;
         if (!defineProp(obj, name, {{ get: getter, configurable: true, enumerable: en }})) {{
@@ -894,7 +1043,7 @@ fn generate_prelude(persona: &Persona) -> String {
     // materializes, instead of waiting for a page read. Unknown unit -> throws.
     const __kyFpUnitNames = Object.freeze([
         'navigator','uach','geometry','media','timezone','intl','chrome',
-        'permissions','plugins','canvas','fonts','audio','battery',
+        'permissions','plugins','canvas','webgl','fonts','audio','battery',
         'media-devices','webrtc','performance','visibility','surface'
     ]);
     __kyInt.__kyvelix_fp_units = __kyFpUnitNames;
@@ -912,7 +1061,10 @@ fn generate_prelude(persona: &Persona) -> String {
                 case 'chrome': __kyEnsure('chrome', __kyInstallChrome); break;
                 case 'permissions': __kyEnsure('permissions', __kyInstallPermissions); break;
                 case 'plugins': __kyEnsure('plugins', __kyInstallPlugins); break;
-                case 'canvas': __kyEnsure('canvas', __kyInstallCanvasWebGL); break;
+                case 'canvas': __kyEnsure('canvas', __kyInstallCanvas2D); break;
+                // W757A: the WebGL half is its own unit so activating (or
+                // touching) WebGL can never re-skin a live 2D prototype.
+                case 'webgl': __kyEnsure('webgl', __kyInstallWebGL); break;
                 case 'fonts': __kyEnsure('fonts', __kyInstallFonts); break;
                 case 'audio': __kyEnsure('audio', __kyInstallAudio); break;
                 case 'battery': __kyEnsure('battery', __kyInstallBattery); break;
@@ -938,6 +1090,13 @@ fn generate_prelude(persona: &Persona) -> String {
     let __kyOrigCreateOffer = null, __kyOrigCreateAnswer = null, __kyOrigStartRendering = null;
     let __kySavedMatchMedia = null;
     let __kyOrigGetContext = null, __kyOrigToDataURL = null, __kyOrigToBlob = null;
+    // KYVELIX-W757A: which half of the canvas installer to run. A flag, not a
+    // parameter, because the W474A eval wrapper
+    // (`function f() {{ return (__kyEval_f || (__kyEval_f = eval(...)))(); }}`)
+    // calls the compiled body with NO arguments — a parameter would arrive as
+    // undefined and every call would take the 2D arm (which is exactly the
+    // WebGL-touch re-skin this wave removes).
+    let __kyCanvasGLOnly = false;
     let __kyOrigGLGetParameter = null, __kyOrigGLGetExtension = null, __kyOrigGLGetSupportedExtensions = null;
     let __kyOrigGLClearColor = null, __kyOrigGLReadPixels = null, __kyOrigGL2GetParameter = null;
     let __kyOrigCanvasGetImageData = null, __kyOrigOffscreenGetImageData = null;
@@ -964,10 +1123,12 @@ fn generate_prelude(persona: &Persona) -> String {
         // self-contradiction any detector reads.
         defineValue(navigator, 'appVersion', {app_version});
         defineValue(navigator, 'appName', 'Netscape');
-        defineValue(navigator, 'vendor', 'Google Inc.');
+        defineValue(navigator, 'vendor', {vendor_js});
         defineValue(navigator, 'vendorSub', '');
         defineValue(navigator, 'product', 'Gecko');
-        defineValue(navigator, 'productSub', '20030107');
+        defineValue(navigator, 'productSub', {product_sub_js});
+        // W757A: Gecko-only `buildID`; Chromium leaves it undefined.
+        {build_id_block}
         // KYVELIX-M6-FP (Agent C): `navigator.oscpu` is FIREFOX-ONLY. Chrome
         // leaves it undefined, so a Chrome persona that defines it is
         // self-contradicting (the M6 probe caught exactly this). The branch
@@ -979,8 +1140,10 @@ fn generate_prelude(persona: &Persona) -> String {
         // Hardware concurrency
         defineValue(navigator, 'hardwareConcurrency', {hardware_concurrency});
 
-        // Device memory
-        defineValue(navigator, 'deviceMemory', {device_memory});
+        // Device memory (Chromium-only — Gecko has no such member, and the
+        // W752A probe flagged `deviceMemory: 16` on the Linux persona because
+        // the spec caps the reported value at 8).
+        {device_memory_block}
 
         // Max touch points
         defineValue(navigator, 'maxTouchPoints', {ua_mobile} ? 5 : 0);
@@ -1120,42 +1283,77 @@ fn generate_prelude(persona: &Persona) -> String {
         __kyWhenGlobal('navigator', prepare);
     }})();
     
+    // KYVELIX-W757A: drop the members this persona must not have AT SETUP, so
+    // `'deviceMemory' in navigator` / `'userAgentData' in navigator` are false
+    // before any lazy unit materialises (the dom shim keeps them on the
+    // Navigator prototype, hence the instance+chain drop).
+    __kyWhenGlobal('navigator', function(nav) {{
+        if (!nav) return;
+        if ({ua_data_absent}) {{ __kyDropNavProp('deviceMemory'); __kyDropNavProp('userAgentData'); }}
+        else {{ __kyDropNavProp('buildID'); __kyDropNavProp('oscpu'); }}
+    }});
+
     // ========================================================================
     // 2. USER AGENT CLIENT HINTS (navigator.userAgentData)
     // ========================================================================
     
     function __kyInstallUaData() {{
+    // W757A: UA-CH is Chromium-only. Gecko exposes no `navigator.userAgentData`
+    // at all, so the Firefox persona actively removes whatever the DOM shim
+    // installed (the shim fills it in unconditionally).
+    if ({ua_data_absent}) {{
+        __kyDropNavProp('userAgentData');
+        return;
+    }}
     if (typeof navigator !== 'undefined') {{
         const brands = [{brands_js}];
-        const uaData = {{
-            brands: Object.freeze(brands),
-            mobile: {ua_mobile},
-            platform: {ua_platform},
+        // W757A: high-entropy values live in a CLOSURE, not on the exposed
+        // object. Chrome 131's `navigator.userAgentData` has exactly three
+        // enumerable members (brands/mobile/platform); the old object carried
+        // all eight as data properties and its `toJSON` returned seven, so
+        // `Object.keys()`/`JSON.stringify()` were a two-line tell. The
+        // `getHighEntropyValues` below also returns the REQUESTED hints
+        // instead of always the same low-entropy payload.
+        const HE = {{
             platformVersion: {ua_platform_version},
             architecture: {ua_architecture},
             bitness: {ua_bitness},
             model: {ua_model},
             fullVersionList: Object.freeze([{full_version_list_js}]),
-            getHighEntropyValues: async function() {{
-                return {{
-                    brands: this.brands,
-                    mobile: this.mobile,
-                    platform: this.platform,
-                    platformVersion: this.platformVersion,
-                    architecture: this.architecture,
-                    bitness: this.bitness,
-                    model: this.model,
-                    fullVersionList: this.fullVersionList,
-                    uaFullVersion: {ua_full_version}
-                }};
-            }}
+            uaFullVersion: {ua_full_version},
+            wow64: false,
+            formFactors: [{form_factors_js}]
         }};
+        const uaData = {{
+            brands: Object.freeze(brands),
+            mobile: {ua_mobile},
+            platform: {ua_platform}
+        }};
+        defineProp(uaData, 'getHighEntropyValues', {{
+            value: function(hints) {{
+                const out = {{ brands: this.brands, mobile: this.mobile, platform: this.platform }};
+                const list = Array.isArray(hints) ? hints : [];
+                for (let i = 0; i < list.length; i++) {{
+                    const k = String(list[i]);
+                    if (Object.prototype.hasOwnProperty.call(HE, k)) out[k] = HE[k];
+                }}
+                return Promise.resolve(out);
+            }},
+            configurable: true, writable: true, enumerable: false
+        }});
+        defineProp(uaData, 'toJSON', {{
+            value: function() {{ return {{ brands: this.brands, mobile: this.mobile, platform: this.platform }}; }},
+            configurable: true, writable: true, enumerable: false
+        }});
+        try {{ Object.defineProperty(uaData, Symbol.toStringTag, {{ value: 'NavigatorUAData', configurable: true }}); }} catch (_) {{}}
         defineValue(navigator, 'userAgentData', uaData);
         __kyAfterInstall(navigator, false);
     }}
     }}
     __kyWhenGlobal('navigator', function(nav) {{
-        if (nav) __kyLazyProp(nav, 'userAgentData', 'uach', __kyInstallUaData, true);
+        // W757A: Gecko has no UA-CH at all — wiring a lazy accessor would keep
+        // `'userAgentData' in navigator` true until the first read.
+        if (nav && !{ua_data_absent}) __kyLazyProp(nav, 'userAgentData', 'uach', __kyInstallUaData, true);
     }});
     
     // ========================================================================
@@ -1185,6 +1383,238 @@ fn generate_prelude(persona: &Persona) -> String {
         screenAvailWidth: {screen_avail_width},
         screenAvailHeight: {screen_avail_height}
     }};
+    // KYVELIX-W764A: media-query state. Declared HERE (before the geometry
+    // publishers below can run during this prelude's own evaluation) because
+    // `__kyPublishViewport` bumps the version and notifies live
+    // `MediaQueryList` instances; the class itself is built lazily in §4.
+    let __kyViewportVer = 0;
+    const __kyMQLState = new WeakMap();
+    const __kyMQLive = [];
+    let __kyMQLReady = false;
+    let __kyMQLProto = null;
+    // Engine evaluator for queries fp delegates (comma lists, `not`, and every
+    // feature fp does not own). Set by __kyInstallMedia; it calls the SAVED
+    // engine matchMedia, never the fp wrapper, so it cannot recurse.
+    let __kyMMEngineEval = null;
+    // Chrome serializes a media query rather than echoing the source text:
+    // `'(MIN-WIDTH:1PX)'` → `'(min-width: 1px)'`, `'(device-aspect-ratio:
+    // 16/9)'` → `'(device-aspect-ratio: 16 / 9)'`, `'all and (min-width:1px)'`
+    // → `'(min-width: 1px)'` (measured on Chrome 131). `mql.media` is that
+    // serialization, so echoing the raw string was a one-line tell.
+    function __kySerializeMediaQuery(query) {{
+        let s = String(query == null ? '' : query).trim().replace(/\s+/g, ' ');
+        if (!s) return '';
+        s = s.toLowerCase();
+        s = s.replace(/^all and /, '');
+        s = s.replace(/\(\s*([a-z-]+)\s*:\s*([^)]*?)\s*\)/g, function(_all, f, v) {{
+            const val = String(v).replace(/\s*\/\s*/g, ' / ');
+            return '(' + f + ': ' + val + ')';
+        }});
+        s = s.replace(/\(\s*([a-z-]+)\s*\)/g, function(_all, f) {{ return '(' + f + ')'; }});
+        return s;
+    }}
+    function __kyEnsureMQL() {{
+        if (__kyMQLReady) return;
+        __kyMQLReady = true;
+        const ET = (typeof globalThis.EventTarget === 'function') ? globalThis.EventTarget : null;
+        let C = __kyPeekGlobal('MediaQueryList');
+        if (typeof C !== 'function' || !C.prototype) C = null;
+        if (C) {{
+            // Chrome: MediaQueryList.prototype inherits from EventTarget.
+            if (ET) {{
+                try {{
+                    if (Object.getPrototypeOf(C.prototype) !== ET.prototype) Object.setPrototypeOf(C.prototype, ET.prototype);
+                }} catch (_) {{}}
+            }}
+        }} else {{
+            C = function MediaQueryList() {{ throw new TypeError('Illegal constructor'); }};
+            defineProp(C, 'name', {{ value: 'MediaQueryList', configurable: true }});
+            if (ET) {{ try {{ Object.setPrototypeOf(C.prototype, ET.prototype); }} catch (_) {{}} }}
+            defineProp(C.prototype, Symbol.toStringTag, {{ value: 'MediaQueryList', configurable: true }});
+            defineProp(globalThis, 'MediaQueryList', {{ value: C, writable: true, enumerable: false, configurable: true }});
+        }}
+        __kyMQLProto = C.prototype;
+        const P = C.prototype;
+        if (!Object.getOwnPropertyDescriptor(P, 'media')) {{
+            defineProp(P, 'media', {{
+                get: __kyNative('get media', function media() {{ const st = __kyMQLState.get(this); return st ? st.q : ''; }}),
+                configurable: true, enumerable: true
+            }});
+        }}
+        if (!Object.getOwnPropertyDescriptor(P, 'matches')) {{
+            defineProp(P, 'matches', {{
+                get: __kyNative('get matches', function matches() {{ return __kyMQLRefresh(this); }}),
+                configurable: true, enumerable: true
+            }});
+        }}
+        if (!Object.getOwnPropertyDescriptor(P, 'onchange')) {{
+            defineProp(P, 'onchange', {{
+                get: __kyNative('get onchange', function onchange() {{ const st = __kyMQLState.get(this); return (st && st.onchange) || null; }}),
+                set: __kyNative('set onchange', function onchange(fn) {{ __kyMQLSetOnchange(this, fn); }}),
+                configurable: true, enumerable: true
+            }});
+        }}
+        // Legacy `addListener`/`removeListener` (still shipped by Chrome) are
+        // aliases of the `change` listener.
+        if (typeof P.addListener !== 'function') {{
+            defineProp(P, 'addListener', {{
+                value: __kyNative('addListener', function addListener(cb) {{
+                    if (typeof cb === 'function' && typeof this.addEventListener === 'function') this.addEventListener('change', cb);
+                }}),
+                configurable: true, writable: true, enumerable: false
+            }});
+        }}
+        if (typeof P.removeListener !== 'function') {{
+            defineProp(P, 'removeListener', {{
+                value: __kyNative('removeListener', function removeListener(cb) {{
+                    if (typeof cb === 'function' && typeof this.removeEventListener === 'function') this.removeEventListener('change', cb);
+                }}),
+                configurable: true, writable: true, enumerable: false
+            }});
+        }}
+        // No EventTarget in this realm: a minimal listener store keeps
+        // add/remove/dispatch working (Chrome always has EventTarget).
+        if (typeof P.addEventListener !== 'function') {{
+            defineProp(P, 'addEventListener', {{
+                value: __kyNative('addEventListener', function addEventListener(type, cb) {{
+                    if (typeof cb !== 'function') return;
+                    const st = __kyMQLState.get(this);
+                    if (!st) return;
+                    const t = String(type);
+                    const list = st.lst || (st.lst = []);
+                    for (let i = 0; i < list.length; i++) if (list[i].t === t && list[i].f === cb) return;
+                    list.push({{ t: t, f: cb }});
+                }}),
+                configurable: true, writable: true, enumerable: false
+            }});
+            defineProp(P, 'removeEventListener', {{
+                value: __kyNative('removeEventListener', function removeEventListener(type, cb) {{
+                    const st = __kyMQLState.get(this);
+                    if (!st || !st.lst) return;
+                    const t = String(type);
+                    st.lst = st.lst.filter(function(e) {{ return !(e.t === t && e.f === cb); }});
+                }}),
+                configurable: true, writable: true, enumerable: false
+            }});
+            defineProp(P, 'dispatchEvent', {{
+                value: __kyNative('dispatchEvent', function dispatchEvent(ev) {{
+                    const st = __kyMQLState.get(this);
+                    if (!st || !ev) return true;
+                    const t = String(ev.type);
+                    const list = st.lst || [];
+                    for (let i = 0; i < list.length; i++) {{
+                        if (list[i].t !== t) continue;
+                        try {{ list[i].f.call(this, ev); }} catch (_) {{}}
+                    }}
+                    return true;
+                }}),
+                configurable: true, writable: true, enumerable: false
+            }});
+        }}
+    }}
+    function __kyMQLRefresh(m) {{
+        const st = __kyMQLState.get(m);
+        if (!st) return false;
+        if (st.ver !== __kyViewportVer) {{
+            let v = st.matches;
+            try {{ v = !!st.evalFn(st.q); }} catch (_) {{ v = st.matches; }}
+            st.matches = v;
+            st.ver = __kyViewportVer;
+        }}
+        return st.matches;
+    }}
+    function __kyMQLSetOnchange(m, fn) {{
+        const st = __kyMQLState.get(m);
+        if (!st) return;
+        if (st.onchgListener) {{
+            try {{ if (typeof m.removeEventListener === 'function') m.removeEventListener('change', st.onchgListener); }} catch (_) {{}}
+            st.onchgListener = null;
+        }}
+        st.onchange = (typeof fn === 'function') ? fn : null;
+        if (st.onchange && typeof m.addEventListener === 'function') {{
+            st.onchgListener = function (ev) {{
+                const h = st.onchange;
+                if (typeof h === 'function') {{ try {{ h.call(this, ev); }} catch (_) {{}} }}
+            }};
+            try {{ m.addEventListener('change', st.onchgListener); }} catch (_) {{}}
+        }}
+    }}
+    function __kyMQLEmit(m, st) {{
+        let ev = null;
+        const MQLE = __kyPeekGlobal('MediaQueryListEvent');
+        if (typeof MQLE === 'function') {{
+            try {{ ev = new MQLE('change', {{ matches: st.matches, media: st.q }}); }} catch (_) {{ ev = null; }}
+        }}
+        if (!ev) {{
+            try {{ ev = new Event('change'); }} catch (_) {{ return; }}
+            try {{
+                defineProp(ev, 'matches', {{ value: st.matches, configurable: true, enumerable: true }});
+                defineProp(ev, 'media', {{ value: st.q, configurable: true, enumerable: true }});
+            }} catch (_) {{}}
+        }}
+        try {{ if (typeof m.dispatchEvent === 'function') m.dispatchEvent(ev); }} catch (_) {{}}
+    }}
+    // Called by the geometry publishers whenever the viewport moves, so live
+    // lists re-evaluate and fire `change` exactly once per flip.
+    function __kyMQLNotify() {{
+        for (let i = 0; i < __kyMQLive.length; i++) {{
+            const m = __kyMQLive[i];
+            const st = __kyMQLState.get(m);
+            if (!st) continue;
+            const before = st.matches;
+            const after = __kyMQLRefresh(m);
+            if (after !== before) __kyMQLEmit(m, st);
+        }}
+    }}
+    function __kyMakeMQL(query, evalFn, matchesNow) {{
+        __kyEnsureMQL();
+        const m = Object.create(__kyMQLProto);
+        __kyMQLState.set(m, {{
+            q: __kySerializeMediaQuery(query),
+            matches: !!matchesNow,
+            ver: __kyViewportVer,
+            evalFn: evalFn,
+            onchange: null,
+            onchgListener: null,
+            lst: null
+        }});
+        // Chrome keeps every live list until GC; a bounded ring is the closest
+        // thing without WeakRef, and 128 is far beyond any real page.
+        if (__kyMQLive.length >= 128) __kyMQLive.shift();
+        __kyMQLive.push(m);
+        return m;
+    }}
+    // Adopt an ENGINE MediaQueryList for a query fp delegates (comma lists,
+    // `not …`, and any feature fp does not own). The engine hands back an
+    // object whose IDL members are own ENUMERABLE data props — `Object.keys`
+    // on it is non-empty and its addEventListener is a no-op, both of which
+    // Chrome's MediaQueryList never shows. Re-parent it onto the fp prototype
+    // (which already inherits EventTarget) and drive `matches` through the
+    // engine's own evaluator, so every matchMedia() result is the same shape.
+    function __kyMQLAdopt(m, query) {{
+        if (!m || typeof m !== 'object') return m;
+        __kyEnsureMQL();
+        let matchesNow = false;
+        try {{ matchesNow = !!m.matches; }} catch (_) {{ matchesNow = false; }}
+        const members = ['matches', 'media', 'onchange', 'addListener', 'removeListener',
+            'addEventListener', 'removeEventListener', 'dispatchEvent'];
+        for (let i = 0; i < members.length; i++) {{
+            try {{ delete m[members[i]]; }} catch (_) {{}}
+        }}
+        __kyMQLState.set(m, {{
+            q: __kySerializeMediaQuery(query),
+            matches: matchesNow,
+            ver: __kyViewportVer,
+            evalFn: __kyMMEngineEval || function() {{ return matchesNow; }},
+            onchange: null,
+            onchgListener: null,
+            lst: null
+        }});
+        try {{ Object.setPrototypeOf(m, __kyMQLProto); }} catch (_) {{}}
+        if (__kyMQLive.length >= 128) __kyMQLive.shift();
+        __kyMQLive.push(m);
+        return m;
+    }}
     function __kyPositiveNumber(v) {{
         return (typeof v === 'number' && isFinite(v) && v > 0) ? v : 0;
     }}
@@ -1205,7 +1635,12 @@ fn generate_prelude(persona: &Persona) -> String {
     // width/height/aspect-ratio/orientation/resolution), or null when the
     // query contains any feature this evaluator does not own.
     function __kyEvalGeometryMedia(query) {{
-        const q = String(query == null ? '' : query);
+        // Media queries are ASCII case-insensitive (`(MIN-WIDTH:1PX)` is the
+        // same query as `(min-width: 1px)` and Chrome answers it, serialized
+        // lower-case); the old body only case-folded the leading keywords, so
+        // an upper-case feature name fell through to the engine and produced a
+        // different MediaQueryList shape for the same query.
+        const q = String(query == null ? '' : query).toLowerCase();
         if (/,\s*/.test(q) || /^\s*not\b/i.test(q)) return null;
         const g = __kyEffectiveScrapeGeometry();
         const conds = q
@@ -1271,6 +1706,10 @@ fn generate_prelude(persona: &Persona) -> String {
                 screenWidth: g.sw, screenHeight: g.sh
             }};
         }} catch (_) {{}}
+        // W764A: the viewport moved — every live MediaQueryList re-evaluates
+        // on its next `matches` read and fires `change` if it flipped.
+        __kyViewportVer++;
+        try {{ __kyMQLNotify(); }} catch (_) {{}}
     }}
     // W413A: if the cdp DOM prelude is already loaded, sync its viewport
     // eagerly so documentElement.clientWidth matches innerWidth even when a
@@ -1296,8 +1735,11 @@ fn generate_prelude(persona: &Persona) -> String {
         defineValue(screen, 'isExtended', false);
         defineValue(screen, 'colorDepth', {screen_color_depth});
         defineValue(screen, 'pixelDepth', {screen_pixel_depth});
+        // W757A: the orientation follows the persona's screen aspect. The old
+        // value was hardcoded `landscape-primary`, so the 412×915 Android
+        // persona claimed a landscape phone (W750A/W752A).
         defineValue(screen, 'orientation', Object.freeze({{
-            type: 'landscape-primary',
+            type: {screen_orientation_js},
             angle: 0,
             onchange: null
         }}));
@@ -1394,17 +1836,43 @@ fn generate_prelude(persona: &Persona) -> String {
     // one non-geometric feature bails out to the original.
     // __KY_W474A_WRAP_BEGIN__
     function __kyInstallMedia() {{
+    // ========================================================================
+    // KYVELIX-W764A: REAL MediaQueryList INSTANCES
+    // ========================================================================
+    // W759A measured the residual: `matchMedia('(min-width:1px)')` returned a
+    // PLAIN OBJECT (`[object Object]`, `Object.keys` full of own data props,
+    // `instanceof MediaQueryList/EventTarget` false) for every single
+    // device/viewport query, while Chrome answers a real MediaQueryList for
+    // EVERY query. Measured on Chrome 131 (same host):
+    //   * `matchMedia()` returns a NEW object per call;
+    //   * the prototype chain is MediaQueryList.prototype →
+    //     EventTarget.prototype → Object.prototype;
+    //   * `Object.keys(mql)` / `Object.getOwnPropertyNames(mql)` are EMPTY —
+    //     `media`, `matches`, `onchange` are prototype accessors;
+    //   * `media` is the SERIALIZED query (`'(min-width:1px)'` →
+    //     `'(min-width: 1px)'`, `'all and (min-width:1px)'` →
+    //     `'(min-width: 1px)'`, case-folded);
+    //   * `onchange = fn` registers a real listener (dispatchEvent fires it)
+    //     and a viewport change updates `matches` and fires `change` with a
+    //     MediaQueryListEvent.
+    // Everything below is driven by the persona viewport through
+    // `__kyEvalGeometryMedia`, so an MQL can never contradict
+    // innerWidth/screen/DPR, and a resize re-evaluates live instances.
     if (typeof window !== 'undefined' && typeof __kySavedMatchMedia === 'function') {{
         const __kyOrigMatchMedia = __kySavedMatchMedia.bind(window);
         // W413A: the same evaluator owns BOTH the device family and the
         // viewport family (width/height/aspect-ratio/orientation/resolution),
         // so matchMedia can never contradict innerWidth/screen/DPR.
         const __kyEvalDeviceQuery = (query) => __kyEvalGeometryMedia(query);
+        // Engine evaluator used by adopted (delegated) lists.
+        __kyMMEngineEval = function(qq) {{
+            try {{ return __kyOrigMatchMedia(qq).matches === true; }} catch (_) {{ return false; }}
+        }};
         // Patch in place: keep the engine's own-vs-prototype placement so
         // `Object.getOwnPropertyNames(window)` does not gain a new entry.
         let __kyMMTarget = window;
         defineProp(__kyMMTarget, 'matchMedia', {{
-            value: function(query) {{
+            value: __kyNative('matchMedia', function matchMedia(query) {{
                 const q = String(query == null ? '' : query);
                 let matches = null;
                 try {{
@@ -1413,19 +1881,10 @@ fn generate_prelude(persona: &Persona) -> String {
                     matches = null;
                 }}
                 if (matches === null || /,/.test(q) || /^\s*not\b/i.test(q)) {{
-                    return __kyOrigMatchMedia(query);
+                    return __kyMQLAdopt(__kyOrigMatchMedia(query), q);
                 }}
-                return {{
-                    matches: matches,
-                    media: q,
-                    onchange: null,
-                    addListener: function() {{}},
-                    removeListener: function() {{}},
-                    addEventListener: function() {{}},
-                    removeEventListener: function() {{}},
-                    dispatchEvent: function() {{ return false; }}
-                }};
-            }},
+                return __kyMakeMQL(q, __kyEvalDeviceQuery, matches);
+            }}),
             configurable: true,
             writable: true
         }});
@@ -1453,40 +1912,29 @@ fn generate_prelude(persona: &Persona) -> String {
             '(orientation: landscape)': true,
             '(orientation: portrait)': false
         }};
-        const __kyMMFallback = (0, function(query) {{
-            const q = String(query);
-            let matches = false;
+        // Bare realm: one evaluator that owns the geometry family and the
+        // static device-preference table, shared by every instance so a
+        // viewport change re-evaluates them.
+        const __kyMMEval = function(query) {{
+            const q = String(query == null ? '' : query).trim().toLowerCase();
             let __kyGeom = null;
             try {{ __kyGeom = __kyEvalGeometryMedia(q); }} catch (_) {{ __kyGeom = null; }}
-            if (__kyGeom !== null) {{
-                matches = __kyGeom;
-            }} else if (Object.prototype.hasOwnProperty.call(__kyMediaQueries, q)) {{
-                matches = __kyMediaQueries[q];
-            }} else {{
-                // Unknown query: resolve conservatively (no throw — Chrome
-                // never throws for a syntactically valid media query).
-                const m = /\(\s*([a-z-]+)\s*:\s*([a-z0-9.]+)\s*\)/i.exec(q);
-                if (m) {{
-                    const key = '(' + m[1].toLowerCase() + ': ' + m[2].toLowerCase() + ')';
-                    if (Object.prototype.hasOwnProperty.call(__kyMediaQueries, key)) matches = __kyMediaQueries[key];
-                }}
+            if (__kyGeom !== null) return __kyGeom;
+            if (Object.prototype.hasOwnProperty.call(__kyMediaQueries, q)) return __kyMediaQueries[q];
+            // Unknown query: resolve conservatively (no throw — Chrome never
+            // throws for a syntactically valid media query).
+            const m = /\(\s*([a-z-]+)\s*:\s*([a-z0-9.]+)\s*\)/i.exec(q);
+            if (m) {{
+                const key = '(' + m[1].toLowerCase() + ': ' + m[2].toLowerCase() + ')';
+                if (Object.prototype.hasOwnProperty.call(__kyMediaQueries, key)) return __kyMediaQueries[key];
             }}
-            const mql = {{
-                media: q,
-                matches: matches,
-                onchange: null,
-                addListener: function() {{}},
-                removeListener: function() {{}},
-                addEventListener: function() {{}},
-                removeEventListener: function() {{}},
-                dispatchEvent: function() {{ return true; }}
-            }};
-            try {{
-                Object.defineProperty(mql, Symbol.toStringTag, {{ value: 'MediaQueryList', configurable: true }});
-            }} catch (_) {{}}
-            return mql;
+            return false;
+        }};
+        const __kyMMFallback = (0, function(query) {{
+            const q = String(query == null ? '' : query);
+            return __kyMakeMQL(q, __kyMMEval, __kyMMEval(q));
         }});
-        defineProp(globalThis, 'matchMedia', {{ value: __kyMMFallback, writable: true, enumerable: true, configurable: true }});
+        defineProp(globalThis, 'matchMedia', {{ value: __kyNative('matchMedia', __kyMMFallback), writable: true, enumerable: true, configurable: true }});
     }}
 
     __kyAfterInstall([window], false);
@@ -2116,6 +2564,11 @@ fn generate_prelude(persona: &Persona) -> String {
     //     reports `[native code]` instead of leaking the shim source.
     // __KY_W474A_WRAP_BEGIN__
     function __kyInstallChrome() {{
+    // W757A: `window.chrome` is Chromium-only; Gecko has no such object.
+    if ({chrome_absent}) {{
+        try {{ delete window.chrome; }} catch (_) {{}}
+        return;
+    }}
     if (typeof window !== 'undefined') {{
         defineProp(window, 'chrome', {{
             value: {{
@@ -2136,32 +2589,45 @@ fn generate_prelude(persona: &Persona) -> String {
                         connectionInfo: 'h2'
                     }};
                 }}),
-                csi: __kyNative('csi', function() {{ return {{ onloadT: Date.now(), startE: Date.now() }}; }}),
+                csi: __kyNative('csi', function() {{
+                    // W757A: Chrome 131's csi() returns
+                    // {{startE, onloadT, pageT, tran}} in THAT key order with
+                    // epoch-ms timestamps (captured live: startE
+                    // 1798070667246 / onloadT 1798070667270 / pageT 65.725 /
+                    // tran 15). The old body returned only {{onloadT, startE}}
+                    // — two keys and no pageT (W752A tell).
+                    const t = Date.now();
+                    const page = (typeof performance !== 'undefined' && performance && typeof performance.now === 'function')
+                        ? Math.round(performance.now() * 1000) / 1000 : 12.5;
+                    return {{ startE: t - 24, onloadT: t, pageT: page, tran: 15 }};
+                }}),
                 app: {{
                     isInstalled: false,
                     InstallState: {{ DISABLED: 'disabled', INSTALLED: 'installed', NOT_INSTALLED: 'not_installed' }},
                     runningState: {{ CANNOT_RUN: 'cannot_run', READY_TO_RUN: 'ready_to_run', RUNNING: 'running' }}
-                }},
-                runtime: Object.freeze({{
-                    onConnect: null,
-                    onMessage: null,
-                    sendMessage: __kyNative('sendMessage', () => {{}}),
-                    connect: __kyNative('connect', () => ({{ postMessage: () => {{}}, onMessage: {{ addListener: () => {{}} }} }})),
-                    getManifest: __kyNative('getManifest', function() {{ return {{ version: '131.0.6778.33', name: 'Chrome' }}; }}),
-                    getURL: __kyNative('getURL', function(path) {{ return 'chrome-extension://' + path; }}),
-                    id: 'dummy-extension-id'
-                }})
+                }}
             }},
             writable: true,
             configurable: false,
             enumerable: true
         }});
+        // W757A: `window.chrome.runtime` is NOT installed. A live capture of
+        // Chrome-for-Testing 131 on a plain page (W752A `extras.js`
+        // chromeObj.runtime) reports it ABSENT — `Object.keys(window.chrome)`
+        // is exactly ["loadTimes","csi","app"] — so the old fabricated
+        // runtime object (with its `dummy-extension-id`, sendMessage, connect,
+        // getManifest, getURL) was a four-key, self-inventing extension
+        // context. CreepJS's `hasBadChromeRuntime` treats a MISSING runtime as
+        // clean (it only inspects the shape when one exists), so absence is
+        // both faithful and safe.
         __kyAfterInstall([window.chrome], false);
     }}
     }}
     // __KY_W474A_WRAP_END__
     __kyWhenGlobal('window', function(win) {{
-        if (win) __kyLazyProp(win, 'chrome', 'chrome', __kyInstallChrome, true);
+        if (!win) return;
+        if ({chrome_absent}) {{ try {{ delete win.chrome; }} catch (_) {{}} return; }}
+        __kyLazyProp(win, 'chrome', 'chrome', __kyInstallChrome, true);
     }});
     
     // ========================================================================
@@ -2320,6 +2786,275 @@ fn generate_prelude(persona: &Persona) -> String {
     // __KY_W474A_WRAP_END__
     
     // ========================================================================
+    // 6c. FONT METRICS (KYVELIX-W764A)
+    // ========================================================================
+    // `CanvasRenderingContext2D.measureText` is the cheapest font probe a
+    // detector has (no rendering, deterministic, and a real browser answers
+    // differently per family AND per glyph). W752A/W757A measured the engine
+    // answering `len × fontSize × 0.44` and then a per-class approximation;
+    // both were family-blind for the strings probes actually use
+    // (`'mmmmmmmmmm'`, `'iiiiiiiiii'`, `'Hello World 123'`).
+    //
+    // The tables come from `crate::fontmetrics`: the DejaVu faces are MEASURED
+    // from Chrome-for-Testing 131 on this host (one glyph at a time at
+    // font-size 1000px), the Windows/macOS faces are their published AFM
+    // advances, and each persona only carries the faces it can resolve. Values
+    // are 1/10000 em, five fixed-width decimal chars per code point.
+    const __kyFontTables = {{ {font_tables_js} }};
+    const __kyFontScales = {{ {font_scales_js} }};
+    const __kyFontBoxes = {{ {font_boxes_js} }};
+    const __kyFontFamilyMap = {{ {font_family_map_js} }};
+    const __kyFontGenericMap = {{ {font_generic_map_js} }};
+    const __kyFontDefault = '{font_default}';
+    const __kyFontCache = Object.create(null);
+    function __kyFontTableArr(key) {{
+        let t = __kyFontCache[key];
+        if (t) return t;
+        const s = __kyFontTables[key];
+        if (s) {{
+            t = new Array(95);
+            for (let i = 0; i < 95; i++) {{
+                const v = parseInt(s.substr(i * 4, 4), 10);
+                t[i] = (v > 0) ? v : 5000;
+            }}
+        }} else {{
+            const sc = __kyFontScales[key];
+            if (sc && sc[0] !== key) {{
+                const b = __kyFontTableArr(sc[0]);
+                t = new Array(95);
+                for (let i = 0; i < 95; i++) {{
+                    const c = i + 32;
+                    const mul = (c === 32) ? sc[1]
+                        : (c >= 97 && c <= 122) ? sc[2]
+                            : (c >= 65 && c <= 90) ? sc[3]
+                                : (c >= 48 && c <= 57) ? sc[4] : sc[5];
+                    const v = Math.round(b[i] * mul / 1000);
+                    t[i] = (v > 0) ? v : 5000;
+                }}
+            }} else {{
+                t = __kyFontTableArr(__kyFontDefault);
+            }}
+        }}
+        __kyFontCache[key] = t;
+        return t;
+    }}
+    // The face a CSS family list resolves to. The first family that names a
+    // face this persona can install wins; anything unresolved falls back to
+    // the platform default sans — exactly what a real browser does when
+    // fontconfig/DirectWrite finds no match (it never falls back to a
+    // monospace face and never throws).
+    function __kyFontFamilyKey(fam) {{
+        let s = String(fam == null ? '' : fam).toLowerCase();
+        const m = /\d+(?:\.\d+)?(?:px|pt|pc|em|rem|ex|ch|vw|vh|vmin|vmax|%)\s*(?:\/\s*[\d.]+\s*)?(.+)$/.exec(s);
+        if (m) s = m[1];
+        const parts = s.split(',');
+        for (let i = 0; i < parts.length; i++) {{
+            const f = parts[i].trim().replace(/^["']|["']$/g, '').trim();
+            if (!f) continue;
+            if (__kyFontGenericMap[f]) return __kyFontGenericMap[f];
+            if (__kyFontFamilyMap[f]) return __kyFontFamilyMap[f];
+            if (__kyFontTables[f]) return f;
+        }}
+        return __kyFontDefault;
+    }}
+    function __kyFontUnits(text, key) {{
+        const t = __kyFontTableArr(key);
+        const str = String(text == null ? '' : text);
+        let units = 0;
+        for (let i = 0; i < str.length; i++) {{
+            const c = str.charCodeAt(i);
+            units += (c >= 32 && c < 127) ? t[c - 32] : 5000;
+        }}
+        return units;
+    }}
+    // Advance width in px. Kept as the single entry point the 7b/7c software
+    // canvases call, so both rasterisers and the engine hook agree.
+    function __kyFontEm(text, fs, fam) {{
+        return __kyFontUnits(text, __kyFontFamilyKey(fam)) * fs / 10000;
+    }}
+    // Per-glyph ink box, 1/1000 em: [ascent, descent]. Calibrated against the
+    // live Chrome capture (100px sans: H 73/0, x 55/0, i 76/0, . 13/0,
+    // @ 71/17, g 56/21) — a fixed ratio (the old 0.75/0.2) reports ink below
+    // the baseline for 'H', which is a metric lie CreepJS scores.
+    function __kyGlyphBox(c) {{
+        if (c === 32) return __kyBoxZero;
+        if (c >= 65 && c <= 90) return (c === 81) ? __kyBoxQ : __kyBoxCap;
+        if (c >= 48 && c <= 57) return __kyBoxCap;
+        if (c === 105 || c === 106) return __kyBoxDot;
+        if (c >= 97 && c <= 122) {{
+            const ch = String.fromCharCode(c);
+            if (ch === 'b' || ch === 'd' || ch === 'f' || ch === 'h' || ch === 'k' || ch === 'l') return __kyBoxAsc;
+            if (ch === 'g' || ch === 'j' || ch === 'p' || ch === 'q' || ch === 'y') return __kyBoxDesc;
+            if (ch === 't') return __kyBoxT;
+            return __kyBoxX;
+        }}
+        if (c === 64) return __kyBoxAt;
+        if (c === 46 || c === 44 || c === 58 || c === 59) return __kyBoxPeriod;
+        if (c === 33) return __kyBoxCap;
+        const ch = String.fromCharCode(c);
+        if ('()[]{{}}|/\\\\'.indexOf(ch) >= 0) return __kyBoxParen;
+        if ('-=+~^<>*'.indexOf(ch) >= 0) return __kyBoxMid;
+        return __kyBoxPunct;
+    }}
+    const __kyBoxZero = [0, 0];
+    const __kyBoxCap = [730, 0];
+    const __kyBoxQ = [730, 60];
+    const __kyBoxDot = [760, 0];
+    const __kyBoxAsc = [730, 0];
+    const __kyBoxDesc = [550, 220];
+    const __kyBoxT = [700, 0];
+    const __kyBoxX = [550, 0];
+    const __kyBoxAt = [710, 170];
+    const __kyBoxPeriod = [130, 0];
+    const __kyBoxParen = [760, 200];
+    const __kyBoxMid = [500, 0];
+    const __kyBoxPunct = [730, 20];
+    function __kyTextBoxes(text, key) {{
+        const str = String(text == null ? '' : text);
+        let asc = 0, desc = 0;
+        for (let i = 0; i < str.length; i++) {{
+            const b = __kyGlyphBox(str.charCodeAt(i));
+            if (b[0] > asc) asc = b[0];
+            if (b[1] > desc) desc = b[1];
+        }}
+        return [asc, desc];
+    }}
+    // Build a TextMetrics with the persona's real numbers. The engine's own
+    // TextMetrics class (cdp) hard-codes 0.75/0.2/0.9/0.25 ratios, so when it
+    // is present the instance is created through it (identity, `instanceof`,
+    // prototype getters all stay the engine's) and its private state is
+    // rewritten in place; a bare realm gets a plain object with the same 12
+    // members.
+    function __kyMakeTextMetrics(text, fs, fam) {{
+        const str = String(text == null ? '' : text);
+        const key = __kyFontFamilyKey(fam);
+        const TM = (typeof globalThis.TextMetrics === 'function') ? globalThis.TextMetrics : null;
+        let m = null;
+        if (TM) {{ try {{ m = new TM(str.length ? __kyFontUnits(str, key) * fs / 10000 : 0, str.length ? fs : 0); }} catch (_) {{ m = null; }} }}
+        if (!m) {{
+            m = {{ width: 0, actualBoundingBoxLeft: 0, actualBoundingBoxRight: 0,
+                actualBoundingBoxAscent: 0, actualBoundingBoxDescent: 0,
+                fontBoundingBoxAscent: 0, fontBoundingBoxDescent: 0,
+                alphabeticBaseline: 0, hangingBaseline: 0, ideographicBaseline: 0,
+                emHeightAscent: 0, emHeightDescent: 0 }};
+            try {{ Object.defineProperty(m, Symbol.toStringTag, {{ value: 'TextMetrics', configurable: true }}); }} catch (_) {{}}
+        }}
+        if (!str.length) return m;
+        const width = __kyFontUnits(str, key) * fs / 10000;
+        const box = __kyFontBoxes[key] || __kyFontBoxes[__kyFontDefault] || [9280, 2360];
+        const tb = __kyTextBoxes(str, key);
+        const aAsc = tb[0] * fs / 1000, aDesc = tb[1] * fs / 1000;
+        const fAsc = box[0] * fs / 10000, fDesc = box[1] * fs / 10000;
+        try {{
+            // The engine's TextMetrics keeps every box in one private object
+            // under a symbol key; find it and rewrite the eight measured
+            // fields. Anything else is left exactly as the engine set it.
+            let st = null;
+            const syms = Object.getOwnPropertySymbols(m);
+            for (let i = 0; i < syms.length; i++) {{
+                const d = Object.getOwnPropertyDescriptor(m, syms[i]);
+                if (d && d.value && typeof d.value === 'object') {{ st = d.value; break; }}
+            }}
+            if (st) {{
+                st.w = width; st.aLeft = 0; st.aRight = width;
+                st.aAsc = aAsc; st.aDesc = aDesc; st.fAsc = fAsc; st.fDesc = fDesc;
+                return m;
+            }}
+            m.width = width;
+            m.actualBoundingBoxLeft = 0;
+            m.actualBoundingBoxRight = width;
+            m.actualBoundingBoxAscent = aAsc;
+            m.actualBoundingBoxDescent = aDesc;
+            m.fontBoundingBoxAscent = fAsc;
+            m.fontBoundingBoxDescent = fDesc;
+        }} catch (_) {{}}
+        return m;
+    }}
+    // Install the metrics on the ENGINE's 2D context (W752A/W757A reported the
+    // live path as `media::canvas2d::text::layout`, `advance = size`, i.e.
+    // `measureText` answered mono for every family — the one canvas tell the
+    // fp prelude could not reach). cdp's W109A repair re-installs the real
+    // methods from `__KyCanvas2D.prototype` AFTER this prelude and deletes the
+    // per-class own members, so the hook has to live on the SHARED BASE (found
+    // by walking the chain): the repair copies it back onto both context
+    // classes and registers it as native. Idempotent — a second prelude pass
+    // (persona rotation) finds the same function and does not wrap it again.
+    const __kyMeasureHooked = (typeof WeakSet === 'function') ? new WeakSet() : null;
+    // The hook is carried on the INTERNAL registry so a persona rotation
+    // (which re-evaluates this whole prelude in the same realm) recognises its
+    // own function and never nests a second wrapper around it.
+    let __kyMeasureHookFn = __kyInt.__kyMeasureHookFn || null;
+    const __kyMeasureClasses = __kyInt.__kyMeasureClasses || (__kyInt.__kyMeasureClasses = []);
+    function __kyMeasureHookInstall(Cls) {{
+        if (!Cls || typeof Cls !== 'function' || !Cls.prototype) return false;
+        let holder = null, orig = null, o = Cls.prototype, guard = 0;
+        while (o && guard++ < 8) {{
+            const d = Object.getOwnPropertyDescriptor(o, 'measureText');
+            if (d && typeof d.value === 'function') {{ holder = o; orig = d.value; break; }}
+            try {{ o = Object.getPrototypeOf(o); }} catch (_) {{ break; }}
+        }}
+        if (!holder) return false;
+        if (__kyMeasureClasses.indexOf(Cls) < 0) __kyMeasureClasses.push(Cls);
+        if (__kyMeasureHookFn && orig === __kyMeasureHookFn) return true;
+        if (__kyMeasureHooked && __kyMeasureHooked.has(holder)) return true;
+        if (!__kyMeasureHookFn) {{
+            // A concise METHOD: no own `prototype`, not constructible, own keys
+            // exactly [length, name] — Chrome's `measureText` shape.
+            const hook = {{
+                measureText(text) {{
+                    let ok = false;
+                    for (let i = 0; i < __kyMeasureClasses.length; i++) {{
+                        if (this instanceof __kyMeasureClasses[i]) {{ ok = true; break; }}
+                    }}
+                    if (!ok) throw new TypeError('Illegal invocation');
+                    let font = '';
+                    try {{ font = String(this.font || ''); }} catch (_) {{ font = ''; }}
+                    const sz = /(\d+(?:\.\d+)?)px/.exec(font);
+                    return __kyMakeTextMetrics(String(text), sz ? parseFloat(sz[1]) : 10, font);
+                }}
+            }}.measureText;
+            __kyMeasureHookFn = hook;
+            __kyInt.__kyMeasureHookFn = hook;
+        }}
+        if (__kyMeasureHooked) __kyMeasureHooked.add(holder);
+        return defineProp(holder, 'measureText', {{
+            value: __kyMeasureHookFn, configurable: true, writable: true, enumerable: false
+        }});
+    }}
+    function __kyMeasureHookInstallAll() {{
+        try {{ __kyMeasureHookInstall(__kyPeekGlobal('CanvasRenderingContext2D')); }} catch (_) {{}}
+        try {{ __kyMeasureHookInstall(__kyPeekGlobal('OffscreenCanvasRenderingContext2D')); }} catch (_) {{}}
+    }}
+    (function __kyDeferMeasure() {{
+        __kyWhenGlobal('CanvasRenderingContext2D', function(C) {{
+            try {{ __kyMeasureHookInstall(C); }} catch (_) {{}}
+        }});
+        __kyWhenGlobal('OffscreenCanvasRenderingContext2D', function(C) {{
+            try {{ __kyMeasureHookInstall(C); }} catch (_) {{}}
+        }});
+        __kyMeasureHookInstallAll();
+        // KYVELIX-W764A: the engine's W109A repair (`__kyInt.__kyC2Repair`)
+        // runs AFTER this prelude and DELETES every own member of both 2D
+        // context prototypes before copying the shared base's members back —
+        // which silently removed the hook installed above (measured: the
+        // engine kept answering `advance = size`, 720 for every family). Wrap
+        // the host hook so fp re-installs the metrics on the repaired
+        // prototypes, every time (world setup, per-frame realms, and every
+        // Kyvelix.setPersona re-injection).
+        (function __kyWrapC2Repair() {{
+            const I = __kyInt;
+            const orig = I.__kyC2Repair;
+            if (typeof orig !== 'function' || I.__kyW764Repair) return;
+            I.__kyW764Repair = true;
+            I.__kyC2Repair = function () {{
+                const r = orig.apply(this, arguments);
+                __kyMeasureHookInstallAll();
+                return r;
+            }};
+        }})();
+    }})();
+
+    // ========================================================================
     // 7b. CANVAS / WEBGL SURFACE FALLBACK (KYVELIX-W81C)
     // ========================================================================
     // The DOM shim is meant to define the canvas/WebGL classes, but on some
@@ -2329,8 +3064,118 @@ fn generate_prelude(persona: &Persona) -> String {
     // made all 12 WebGL.*/Canvas2D.* probe fields throw "not a function".
     // Define the surface here when absent; sections 8/9 below then patch the
     // persona values (vendor/renderer/noise) on top, exactly as designed.
+    // KYVELIX-W757A: ONE body, TWO units. `glOnly === true` installs the
+    // WebGL half, `glOnly === false` the 2D half. Before this split a single
+    // installer owned both halves and every GL lazy property was wired to it,
+    // so the FIRST `gl.getParameter()` re-skinned the live
+    // `CanvasRenderingContext2D.prototype` with the software rasteriser —
+    // permanently changing the canvas hash mid-page (W750A/W752A "canvas
+    // flip": top 4015139259/80.08 vs fresh iframe 662048736/182, Chrome
+    // 310364452 everywhere). A WebGL touch now never mutates a live 2D
+    // prototype.
     // __KY_W474A_WRAP_BEGIN__
     function __kyInstallCanvasWebGL() {{
+    const glOnly = __kyCanvasGLOnly;
+    // KYVELIX-W764A: the per-glyph advance tables moved to the shared FONT
+    // METRICS block (§6c) so the engine's own 2D context, the 7b fallback
+    // class and the 7c software canvas all answer from ONE persona table
+    // (W757A's local per-class table could not describe two families of the
+    // same class differently, e.g. Arial vs Verdana on a Windows persona).
+    // KYVELIX-W757A: real deflate (fixed-Huffman blocks + greedy LZ77
+    // with a 32 KiB hash-chain window). The previous encoder emitted
+    // STORED (uncompressed) deflate blocks with filter 0, so
+    // `toDataURL()` length was a pure function of width×height —
+    // 76,994 base64 chars for ANY 240×60 content — while Chrome
+    // answers 634 for a blank canvas and 4,298 for a drawn one. A
+    // content-independent length is an instant "no real rasteriser"
+    // tell (W750A/W752A). Rows are adaptively filtered (None/Up) so
+    // flat regions cost almost nothing, exactly like a real encoder.
+    function __kyDeflate(raw) {{
+        const n = raw.length;
+        const out = [];
+        let cur = 0, nbits = 0;
+        const bits = (v, k) => {{
+            for (let i = 0; i < k; i++) {{
+                cur |= ((v >>> i) & 1) << nbits;
+                if (++nbits === 8) {{ out.push(cur & 0xFF); cur = 0; nbits = 0; }}
+            }}
+        }};
+        const huff = (code, k) => {{
+            let r = 0;
+            for (let i = 0; i < k; i++) r |= ((code >>> (k - 1 - i)) & 1) << i;
+            bits(r, k);
+        }};
+        const lit = (v) => {{
+            if (v < 144) huff(0x30 + v, 8);
+            else if (v < 256) huff(0x190 + (v - 144), 9);
+            else if (v < 280) huff(v - 256, 7);
+            else huff(0xC0 + (v - 280), 8);
+        }};
+        const LB = [3,4,5,6,7,8,9,10,11,13,15,17,19,23,27,31,35,43,51,59,67,83,99,115,131,163,195,227,258];
+        const LE = [0,0,0,0,0,0,0,0,1,1,1,1,2,2,2,2,3,3,3,3,4,4,4,4,5,5,5,5,0];
+        const DB = [1,2,3,4,5,7,9,13,17,25,33,49,65,97,129,193,257,385,513,769,1025,1537,2049,3073,4097,6145,8193,12289,16385,24577];
+        const DE = [0,0,0,0,1,1,2,2,3,3,4,4,5,5,6,6,7,7,8,8,9,9,10,10,11,11,12,12,13,13];
+        bits(1, 1);   // BFINAL
+        bits(1, 2);   // BTYPE = fixed Huffman
+        const head = new Int32Array(1 << 15).fill(-1);
+        const prev = new Int32Array(32768).fill(-1);
+        // Long inputs (a page calling toDataURL on a 1080p canvas)
+        // get a shallower chain so the scan stays linear in practice.
+        const chainLimit = n > 262144 ? 6 : 64;
+        const hash = (p) => ((raw[p] | (raw[p + 1] << 8) | (raw[p + 2] << 16)) * 2654435761 >>> 17) & 0x7FFF;
+        let i = 0;
+        while (i < n) {{
+            let bestLen = 0, bestDist = 0;
+            if (i + 2 < n) {{
+                const h = hash(i);
+                let cand = head[h], chain = 0;
+                const maxLen = Math.min(258, n - i);
+                while (cand >= 0 && chain++ < chainLimit && cand < i && i - cand <= 32768) {{
+                    let l = 0;
+                    while (l < maxLen && raw[cand + l] === raw[i + l]) l++;
+                    if (l > bestLen) {{ bestLen = l; bestDist = i - cand; if (l >= maxLen) break; }}
+                    cand = prev[cand & 32767];
+                }}
+                prev[i & 32767] = head[h];
+                head[h] = i;
+            }}
+            if (bestLen >= 3 && bestDist >= 1 && bestDist <= i) {{
+                let lc = 28;
+                while (lc > 0 && LB[lc] > bestLen) lc--;
+                lit(257 + lc);
+                if (LE[lc]) bits(bestLen - LB[lc], LE[lc]);
+                let dc = 29;
+                while (dc > 0 && DB[dc] > bestDist) dc--;
+                huff(dc, 5);
+                if (DE[dc]) bits(bestDist - DB[dc], DE[dc]);
+                for (let k = 1; k < bestLen; k++) {{
+                    const p = i + k;
+                    if (p + 2 < n) {{
+                        const h2 = hash(p);
+                        prev[p & 32767] = head[h2];
+                        head[h2] = p;
+                    }}
+                }}
+                i += bestLen;
+            }} else {{
+                lit(raw[i]);
+                i++;
+            }}
+        }}
+        lit(256);
+        if (nbits) out.push(cur & 0xFF);
+        const z = new Uint8Array(2 + out.length + 4);
+        z[0] = 0x78; z[1] = 0x01;
+        for (let k = 0; k < out.length; k++) z[2 + k] = out[k];
+        let __a = 1, __b = 0;
+        for (let k = 0; k < n; k++) {{ __a = (__a + raw[k]) % 65521; __b = (__b + __a) % 65521; }}
+        const ad = ((__b << 16) | __a) >>> 0;
+        z[z.length - 4] = (ad >>> 24) & 0xFF;
+        z[z.length - 3] = (ad >>> 16) & 0xFF;
+        z[z.length - 2] = (ad >>> 8) & 0xFF;
+        z[z.length - 1] = ad & 0xFF;
+        return z;
+    }}
     let __kyGL = __kyPeekGlobal('WebGLRenderingContext');
     let __kyGL2 = __kyPeekGlobal('WebGL2RenderingContext');
     let __kyC2D = __kyPeekGlobal('CanvasRenderingContext2D');
@@ -2342,6 +3187,10 @@ fn generate_prelude(persona: &Persona) -> String {
     const __kyOrigTdu = __kyOrigToDataURL || (__kyHCTduDesc && 'value' in __kyHCTduDesc ? __kyHCTduDesc.value : null);
     const __kyHCTblobDesc = (__kyHC && __kyHC.prototype) ? Object.getOwnPropertyDescriptor(__kyHC.prototype, 'toBlob') : null;
     const __kyOrigTblob = __kyOrigToBlob || (__kyHCTblobDesc && 'value' in __kyHCTblobDesc ? __kyHCTblobDesc.value : null);
+    // W757A: the class-definition fallback belongs to the 2D half. Running it
+    // from a GL touch would re-define HTMLCanvasElement.getContext/toDataURL
+    // over the live surface — the same flip the unit split removes.
+    if (!glOnly) {{
     if (__kyGL === undefined) {{
         const __mkGL = (tag) => class {{ get [Symbol.toStringTag]() {{ return tag; }} }};
         globalThis.WebGLBuffer = __mkGL('WebGLBuffer');
@@ -2524,30 +3373,17 @@ fn generate_prelude(persona: &Persona) -> String {
             const dv = new DataView(ihdr.buffer);
             dv.setUint32(0, w); dv.setUint32(4, h);
             ihdr[8] = 8; ihdr[9] = 6; // 8-bit RGBA
-            const raw = new Uint8Array(h * (1 + w * 4));
+            // W757A: the same fixed-Huffman deflate as the 7c encoder, so a
+            // bare realm (no host canvas class) is not the one environment
+            // whose toDataURL length is a pure function of w×h.
+            const stride = 1 + w * 4;
+            const raw = new Uint8Array(h * stride);
             for (let j = 0; j < h; j++) {{
-                raw[j * (1 + w * 4)] = 0; // filter: none
-                raw.set(rgba.subarray(j * w * 4, (j + 1) * w * 4), j * (1 + w * 4) + 1);
+                const off = j * stride, src = j * w * 4;
+                raw[off] = 0;
+                raw.set(rgba.subarray(src, src + w * 4), off + 1);
             }}
-            const blocks = [];
-            let off = 0;
-            do {{
-                const n = Math.min(65535, raw.length - off);
-                const blk = new Uint8Array(5 + n);
-                blk[0] = (off + n >= raw.length) ? 1 : 0;
-                blk[1] = n & 0xFF; blk[2] = (n >> 8) & 0xFF;
-                blk[3] = (~n) & 0xFF; blk[4] = ((~n) >> 8) & 0xFF;
-                blk.set(raw.subarray(off, off + n), 5);
-                blocks.push(blk);
-                off += n;
-            }} while (off < raw.length);
-            let idatLen = 0;
-            for (const b of blocks) idatLen += b.length;
-            const z = new Uint8Array(2 + idatLen + 4);
-            z[0] = 0x78; z[1] = 0x01;
-            let zo = 2;
-            for (const b of blocks) {{ z.set(b, zo); zo += b.length; }}
-            new DataView(z.buffer).setUint32(zo, __kyAdler32(raw));
+            const z = __kyDeflate(raw);
             const ihdrC = __kyChunk('IHDR', ihdr);
             const idatC = __kyChunk('IDAT', z);
             const iendC = __kyChunk('IEND', new Uint8Array(0));
@@ -2695,17 +3531,8 @@ fn generate_prelude(persona: &Persona) -> String {
             }}
             createImageData(w, h) {{ return {{ width: w, height: h, data: new Uint8ClampedArray(w * h * 4) }}; }}
             measureText(text) {{
-                const fs = this._fontSize();
-                const w = String(text).length * fs * 0.44;
-                return {{
-                    width: w,
-                    actualBoundingBoxAscent: fs * 0.75,
-                    actualBoundingBoxDescent: fs * 0.2,
-                    actualBoundingBoxLeft: 0,
-                    actualBoundingBoxRight: w,
-                    fontBoundingBoxAscent: fs * 0.9,
-                    fontBoundingBoxDescent: fs * 0.25
-                }};
+                // KYVELIX-W764A: real per-family/per-glyph metrics + ink box.
+                return __kyMakeTextMetrics(text, this._fontSize(), String(this.font || ''));
             }}
         }};
         Object.defineProperty(globalThis.CanvasRenderingContext2D, 'name', {{ value: 'CanvasRenderingContext2D', configurable: true }});
@@ -2775,6 +3602,7 @@ fn generate_prelude(persona: &Persona) -> String {
             }}
         }}
     }}
+    }}
 
     // ========================================================================
     // 7c. CANVAS / WEBGL BEHAVIOR PATCHES (KYVELIX-W81C, unconditional)
@@ -2840,30 +3668,31 @@ fn generate_prelude(persona: &Persona) -> String {
                 const dv = new DataView(ihdr.buffer);
                 dv.setUint32(0, w); dv.setUint32(4, h);
                 ihdr[8] = 8; ihdr[9] = 6;
-                const raw = new Uint8Array(h * (1 + w * 4));
+                const stride = 1 + w * 4;
+                const raw = new Uint8Array(h * stride);
                 for (let j = 0; j < h; j++) {{
-                    raw[j * (1 + w * 4)] = 0;
-                    raw.set(rgba.subarray(j * w * 4, (j + 1) * w * 4), j * (1 + w * 4) + 1);
+                    const off = j * stride, src = j * w * 4;
+                    if (j > 0) {{
+                        // Adaptive row filter: pick None or Up, whichever has
+                        // the smaller sum of absolute signed deltas (the
+                        // heuristic libpng/zlib use).
+                        let sNone = 0, sUp = 0;
+                        for (let k = 0; k < w * 4; k++) {{
+                            const c = rgba[src + k], p0 = rgba[src - w * 4 + k];
+                            sNone += c < 128 ? c : 256 - c;
+                            const d = (c - p0) & 0xFF;
+                            sUp += d < 128 ? d : 256 - d;
+                        }}
+                        if (sUp < sNone) {{
+                            raw[off] = 2;
+                            for (let k = 0; k < w * 4; k++) raw[off + 1 + k] = (rgba[src + k] - rgba[src - w * 4 + k]) & 0xFF;
+                            continue;
+                        }}
+                    }}
+                    raw[off] = 0;
+                    raw.set(rgba.subarray(src, src + w * 4), off + 1);
                 }}
-                const blocks = [];
-                let off = 0;
-                do {{
-                    const n = Math.min(65535, raw.length - off);
-                    const blk = new Uint8Array(5 + n);
-                    blk[0] = (off + n >= raw.length) ? 1 : 0;
-                    blk[1] = n & 0xFF; blk[2] = (n >> 8) & 0xFF;
-                    blk[3] = (~n) & 0xFF; blk[4] = ((~n) >> 8) & 0xFF;
-                    blk.set(raw.subarray(off, off + n), 5);
-                    blocks.push(blk);
-                    off += n;
-                }} while (off < raw.length);
-                let idatLen = 0;
-                for (const b of blocks) idatLen += b.length;
-                const z = new Uint8Array(2 + idatLen + 4);
-                z[0] = 0x78; z[1] = 0x01;
-                let zo = 2;
-                for (const b of blocks) {{ z.set(b, zo); zo += b.length; }}
-                new DataView(z.buffer).setUint32(zo, adler32(raw));
+                const z = __kyDeflate(raw);
                 const ihdrC = chunk('IHDR', ihdr);
                 const idatC = chunk('IDAT', z);
                 const iendC = chunk('IEND', new Uint8Array(0));
@@ -2893,6 +3722,7 @@ fn generate_prelude(persona: &Persona) -> String {
         const pngB64 = (rgba, w, h) => __kyBase64(__kyPng(rgba, w, h));
 
         // --- 1. GL constants + params + solid-clear readback on the live GL class ---
+        if (glOnly) {{
         const GL = __kyGL;
         if (GL && GL.prototype) {{
             const C = {{
@@ -2957,12 +3787,15 @@ fn generate_prelude(persona: &Persona) -> String {
                 writable: false
             }});
         }}
+        }}
 
         // --- 2. software-canvas methods on the live 2D prototype(s) ---
+        if (!glOnly) {{
         const S_ENSURE = Symbol('kyEnsure');
         const S_FONT = Symbol('kyFontSize');
         const S_SETPX = Symbol('kySetPx');
         const S_PATH = Symbol('kyPath');
+        const S_FAMILY = Symbol('kyFontFamily');
         const methods = {{
             fillRect: function(x, y, w, h) {{
                 const buf = this[S_ENSURE](); if (!buf) return;
@@ -3052,17 +3885,10 @@ fn generate_prelude(persona: &Persona) -> String {
             }},
             createImageData: function(w, h) {{ return {{ width: w, height: h, data: new Uint8ClampedArray(w * h * 4) }}; }},
             measureText: function(text) {{
+                // KYVELIX-W764A: real per-family/per-glyph metrics + ink box.
                 const fs = this[S_FONT]();
-                const w = String(text).length * fs * 0.44;
-                return {{
-                    width: w,
-                    actualBoundingBoxAscent: fs * 0.75,
-                    actualBoundingBoxDescent: fs * 0.2,
-                    actualBoundingBoxLeft: 0,
-                    actualBoundingBoxRight: w,
-                    fontBoundingBoxAscent: fs * 0.9,
-                    fontBoundingBoxDescent: fs * 0.25
-                }};
+                const fam = this[S_FAMILY] ? this[S_FAMILY]() : '';
+                return __kyMakeTextMetrics(text, fs, fam);
             }}
         }};
         methods[S_ENSURE] = function() {{
@@ -3075,6 +3901,13 @@ fn generate_prelude(persona: &Persona) -> String {
         methods[S_FONT] = function() {{
             const m = /(\d+(?:\.\d+)?)px/.exec(this.font || '');
             return m ? parseFloat(m[1]) : 10;
+        }};
+        // W757A: the CSS font shorthand's family list (everything after the
+        // size token), lower-cased. Drives the per-family advance class.
+        methods[S_FAMILY] = function() {{
+            const f = String(this.font || '');
+            const m = /\d+(?:\.\d+)?px\s+(.+)$/.exec(f);
+            return (m ? m[1] : f).toLowerCase();
         }};
         methods[S_SETPX] = function(buf, x, y, c, mult) {{
             const cv = this.canvas || this._canvas;
@@ -3131,12 +3964,14 @@ fn generate_prelude(persona: &Persona) -> String {
                 writable: true
             }});
         }}
+        }}
     }})();
 
     // ========================================================================
     // 8. WEBGL PARAMETER SPOOFING
     // ========================================================================
     
+    if (glOnly) {{
     if (__kyGL !== undefined) {{
         const __kyGLProto = __kyGL.prototype;
         // 7c has already installed the params-table getParameter; wrap THAT
@@ -3229,19 +4064,28 @@ fn generate_prelude(persona: &Persona) -> String {
             writable: false
         }});
     }}
-    
+    }}
+
     // ========================================================================
     // 9. CANVAS NOISE INJECTION
     // ========================================================================
     
+    if (!glOnly) {{
     // Deterministic noise function (xorshift64*)
     function kyvelixNoise(seed) {{
         let state = seed >>> 0;
         return function() {{
-            state ^= state >>> 12;
-            state ^= (state << 25) >>> 0;
-            state ^= state >>> 27;
-            return (state * 0x2545F491) >>> 0;
+            state ^= state >>> 12; state >>>= 0;
+            state ^= (state << 25) >>> 0; state >>>= 0;
+            state ^= state >>> 27; state >>>= 0;
+            // KYVELIX-W757A: `state * 0x2545F491` exceeds 2^53 for any state
+            // above ~2^21, so the double product's LOW BITS are rounded away —
+            // the returned value was a multiple of a large power of two and
+            // `n & 3` / `(n>>2) & 3` / `(n>>4) & 3` were 0 for essentially
+            // every pixel. The canvas noise was therefore a no-op even where
+            // the wrapper did run (a probe sample of 1,600 drawn pixels
+            // changed 0). Math.imul keeps the low 32 bits exactly.
+            return Math.imul(state, 0x2545F491) >>> 0;
         }};
     }}
     
@@ -3353,10 +4197,23 @@ fn generate_prelude(persona: &Persona) -> String {
             writable: false
         }});
     }}
-    
-    __kyAfterInstall([__kyC2D && __kyC2D.prototype, __kyHC && __kyHC.prototype, __kyGL && __kyGL.prototype, __kyGL2 && __kyGL2.prototype, __kyOC2D && __kyOC2D.prototype], true);
+    }}
+
+    // W757A: only the prototypes this half actually touched.
+    __kyAfterInstall(glOnly
+        ? [__kyGL && __kyGL.prototype, __kyGL2 && __kyGL2.prototype]
+        : [__kyC2D && __kyC2D.prototype, __kyHC && __kyHC.prototype, __kyOC2D && __kyOC2D.prototype], true);
     }}
     // __KY_W474A_WRAP_END__
+    // W757A: the two unit entry points (see the mode note above the installer).
+    function __kyInstallCanvas2D() {{
+        __kyCanvasGLOnly = false;
+        __kyInstallCanvasWebGL();
+    }}
+    function __kyInstallWebGL() {{
+        __kyCanvasGLOnly = true;
+        try {{ __kyInstallCanvasWebGL(); }} finally {{ __kyCanvasGLOnly = false; }}
+    }}
     (function __kyDeferCanvasWebGL() {{
         function capMethod(proto, key) {{
             const d = proto ? Object.getOwnPropertyDescriptor(proto, key) : null;
@@ -3368,18 +4225,18 @@ fn generate_prelude(persona: &Persona) -> String {
             if (!__kyOrigToDataURL) __kyOrigToDataURL = capMethod(v.prototype, 'toDataURL');
             if (!__kyOrigToBlob) __kyOrigToBlob = capMethod(v.prototype, 'toBlob');
             for (const k of ['getContext','toDataURL','toBlob']) {{
-                __kyLazyProp(v.prototype, k, 'canvas', __kyInstallCanvasWebGL, false);
+                __kyLazyProp(v.prototype, k, 'canvas', __kyInstallCanvas2D, false);
             }}
         }}
         function prepC2d(v) {{
             if (!v || !v.prototype) return;
             if (!__kyOrigCanvasGetImageData) __kyOrigCanvasGetImageData = capMethod(v.prototype, 'getImageData');
-            __kyLazyProp(v.prototype, 'getImageData', 'canvas', __kyInstallCanvasWebGL, false);
+            __kyLazyProp(v.prototype, 'getImageData', 'canvas', __kyInstallCanvas2D, false);
         }}
         function prepOffscreen(v) {{
             if (!v || !v.prototype) return;
             if (!__kyOrigOffscreenGetImageData) __kyOrigOffscreenGetImageData = capMethod(v.prototype, 'getImageData');
-            __kyLazyProp(v.prototype, 'getImageData', 'canvas', __kyInstallCanvasWebGL, false);
+            __kyLazyProp(v.prototype, 'getImageData', 'canvas', __kyInstallCanvas2D, false);
         }}
         function prepGL(v) {{
             if (!v || !v.prototype) return;
@@ -3389,7 +4246,7 @@ fn generate_prelude(persona: &Persona) -> String {
             if (!__kyOrigGLClearColor) __kyOrigGLClearColor = capMethod(v.prototype, 'clearColor');
             if (!__kyOrigGLReadPixels) __kyOrigGLReadPixels = capMethod(v.prototype, 'readPixels');
             for (const k of ['getParameter','getExtension','getSupportedExtensions','clearColor','readPixels']) {{
-                __kyLazyProp(v.prototype, k, 'canvas', __kyInstallCanvasWebGL, false);
+                __kyLazyProp(v.prototype, k, 'webgl', __kyInstallWebGL, false);
             }}
         }}
         function prepGL2(v) {{
@@ -3402,7 +4259,7 @@ fn generate_prelude(persona: &Persona) -> String {
                     try {{ o = Object.getPrototypeOf(o); }} catch (_) {{ break; }}
                 }}
             }}
-            __kyLazyProp(v.prototype, 'getParameter', 'canvas', __kyInstallCanvasWebGL, false);
+            __kyLazyProp(v.prototype, 'getParameter', 'webgl', __kyInstallWebGL, false);
         }}
         const defs = [
             ['WebGLRenderingContext', prepGL],
@@ -3420,9 +4277,89 @@ fn generate_prelude(persona: &Persona) -> String {
                 // The fallback installer defines these three; absent globals
                 // the old prelude never created (HTMLCanvasElement,
                 // OffscreenCanvasRenderingContext2D) stay absent.
-                __kyLazyGlobal(name, 'canvas', __kyInstallCanvasWebGL, false);
+                __kyLazyGlobal(name, 'canvas', __kyInstallCanvas2D, false);
             }}
         }}
+        // KYVELIX-W757A: the canvas noise hook, installed at world setup.
+        //
+        // cdp's W109A repair (evaluated immediately after this prelude)
+        // captures the noise wrapper with
+        // `Object.getOwnPropertyDescriptor(proto, 'getImageData').value` — a
+        // LAZY accessor is invisible to it, which is why every persona used to
+        // fall back to un-noised pixels and share the canvas hash 662048736.
+        // The hook must therefore be a DATA property before the repair runs,
+        // but compiling the whole software canvas here would cost ~6 ms per
+        // world (measured: prelude eval 0.59 → 6.56 ms in V8, more in
+        // QuickJS) for a rasteriser the engine deletes again immediately.
+        // So this is the minimal hook only: it noises the repair's shadow
+        // buffer in place, and for a direct call it delegates to whatever
+        // reader is installed and noises that. The heavy 2D unit stays lazy
+        // (bare realms only).
+        const __kyNoiseC2 = __kyPeekGlobal('CanvasRenderingContext2D');
+        const __kyNoiseOC = __kyPeekGlobal('OffscreenCanvasRenderingContext2D');
+        function __kyEagerNoiseHook(proto, Cls) {{
+            if (!proto) return;
+            // The host reader may be an OWN member of the prototype (fp's own
+            // fallback class) or inherited from the engine's real class (cdp
+            // keeps the methods on `__KyCanvas2D.prototype`), so walk the
+            // chain — a plain own-descriptor read found nothing in-engine and
+            // left the direct path returning null.
+            let orig = null;
+            (function __kyFindReader() {{
+                let o = proto, guard = 0;
+                while (o && guard++ < 8) {{
+                    const d = Object.getOwnPropertyDescriptor(o, 'getImageData');
+                    if (d && typeof d.value === 'function') {{ orig = d.value; return; }}
+                    try {{ o = Object.getPrototypeOf(o); }} catch (_) {{ break; }}
+                }}
+            }})();
+            // A concise METHOD, not a function expression: no own
+            // `prototype`, not constructible, own keys exactly
+            // [length, name] — Chrome's getImageData shape (CreepJS reads
+            // `'prototype' in ctx.getImageData`).
+            const hook = {{
+                getImageData(sx, sy, sw, sh) {{
+                    const shadowBuf = this && this._kyBuf;
+                    const isShadow = !(this instanceof Cls);
+                    if (isShadow && shadowBuf && shadowBuf.length === sw * sh * 4) {{
+                        // __kyNoisePixels already returns {{width, height, data}}
+                        // — wrapping it again handed the engine an OBJECT where
+                        // ImageData expects a typed array (the W757A bug that
+                        // made every in-engine canvas read back empty).
+                        return __kyNoisePixels(shadowBuf, sw, sh);
+                    }}
+                    const img = orig ? orig.call(this, sx, sy, sw, sh) : null;
+                    if (!img || !img.data) return img;
+                    return __kyNoisePixels(img, img.width, img.height);
+                }}
+            }}.getImageData;
+            defineProp(proto, 'getImageData', {{ value: hook, configurable: true, writable: true, enumerable: false }});
+        }}
+        function __kyNoisePixels(target, w, h) {{
+            const data = target.data || target;
+            const seed = {canvas_noise_seed} + w * 31 + h * 17;
+            let st = seed >>> 0;
+            for (let i = 0; i < data.length; i += 4) {{
+                // Chrome stores canvas pixels premultiplied: a transparent
+                // pixel always reads back (0,0,0,0), so noising RGB there is an
+                // instant getImageData lie (W146A).
+                if (data[i + 3] === 0) {{
+                    data[i] = 0; data[i + 1] = 0; data[i + 2] = 0;
+                    continue;
+                }}
+                st ^= st >>> 12; st >>>= 0;
+                st ^= (st << 25) >>> 0; st >>>= 0;
+                st ^= st >>> 27; st >>>= 0;
+                const n = Math.imul(st, 0x2545F491) >>> 0;
+                data[i] = (data[i] ^ (n & 3)) & 0xFF;
+                data[i + 1] = (data[i + 1] ^ ((n >> 2) & 3)) & 0xFF;
+                data[i + 2] = (data[i + 2] ^ ((n >> 4) & 3)) & 0xFF;
+            }}
+            if (target && target.data) return target;
+            return {{ width: w, height: h, data: data }};
+        }}
+        if (__kyNoiseC2) __kyEagerNoiseHook(__kyNoiseC2.prototype, __kyNoiseC2);
+        if (__kyNoiseOC) __kyEagerNoiseHook(__kyNoiseOC.prototype, __kyNoiseOC);
     }})();
 
     // ========================================================================
@@ -3430,6 +4367,17 @@ fn generate_prelude(persona: &Persona) -> String {
     // ========================================================================
     
     const fontList = [{fonts_js}];
+
+    // KYVELIX-W757A: css-fonts-4 generic families and the system-font
+    // shorthands are ALWAYS available (Chrome answers true for
+    // `document.fonts.check('14px sans-serif')` with an empty FontFaceSet).
+    const __kyFontGenerics = Object.create(null);
+    for (const __kyG of ['serif','sans-serif','monospace','cursive','fantasy',
+        'system-ui','math','ui-serif','ui-sans-serif','ui-monospace','ui-rounded',
+        'emoji','fangsong','inherit','initial','unset','revert','revert-layer',
+        'caption','icon','menu','message-box','small-caption','status-bar']) {{
+        __kyFontGenerics[__kyG] = 1;
+    }}
 
     // Expose font list globally for probe fallback.
     //
@@ -3451,72 +4399,234 @@ fn generate_prelude(persona: &Persona) -> String {
     // Ensure document.fonts exists and has a working check() method
     // __KY_W474A_WRAP_BEGIN__
     function __kyInstallFonts() {{
+    // KYVELIX-W764A: `FontFaceSet.check()` with Chrome's ACTUAL semantics.
+    //
+    // Measured on Chrome-for-Testing 131 (this host, `document.fonts` on a
+    // plain page): `check('14px Arial')` true, `check('14px sans-serif')` true,
+    // `check('14px NoSuchFontXYZQ')` **true**, and `check('Arial')`,
+    // `check('14px')`, `check('')` **throw SyntaxError**. That is the spec:
+    // check() reports whether the font faces IN THE SET are loaded — it never
+    // consults the OS font list, so an unknown family is "available" (nothing
+    // to load), and an unparsable font shorthand is a SyntaxError.
+    //
+    // W757A answered `false` for any family outside the persona list and for
+    // every shorthand without a size. Both were STRICTER than every browser,
+    // which is the wrong direction for a fingerprint: a detector enumerating
+    // families through check() would have seen a browser that denies fonts no
+    // browser denies. The persona list still drives the METRICS (which face
+    // `measureText` shapes with); `check` now matches Chrome exactly.
+    function __kyFontShorthandFamilies(font) {{
+        const s = String(font == null ? '' : font).trim();
+        if (!s) return null;
+        // css-fonts-4 shorthand: [style || variant || weight || stretch]?
+        // <font-size>[/<line-height>]? <family># — the size token is the only
+        // mandatory anchor, and without it the value is not a shorthand.
+        const m = /(?:^|\s)(?:xx-small|x-small|small|medium|large|x-large|xx-large|xxx-large|larger|smaller|\d*\.?\d+(?:px|pt|pc|em|rem|ex|ch|vw|vh|vmin|vmax|%))(?:\s*\/\s*[^\s,]+)?\s+(.+)$/i.exec(s);
+        if (!m) return null;
+        const list = m[1].split(',');
+        const out = [];
+        for (let i = 0; i < list.length; i++) {{
+            const f = list[i].trim().replace(/^["']|["']$/g, '').trim();
+            if (!f) return null;
+            out.push(f.toLowerCase());
+        }}
+        return out.length ? out : null;
+    }}
+    function __kyFontFaceUnloaded(set, family) {{
+        // Only a face already in the set can make check() false.
+        let faces = null;
+        try {{ faces = set && set._faces; }} catch (_) {{ faces = null; }}
+        if (!faces || typeof faces.forEach !== 'function') return false;
+        let unloaded = false;
+        faces.forEach(function(face) {{
+            if (unloaded || !face) return;
+            if (String(face.family || '').toLowerCase() !== family) return;
+            if (face.status !== 'loaded') unloaded = true;
+        }});
+        return unloaded;
+    }}
+    function __kyFontCheck(set, font) {{
+        const families = __kyFontShorthandFamilies(font);
+        if (!families) {{
+            throw new SyntaxError("Failed to execute 'check' on 'FontFaceSet': The provided value is not a valid font shorthand.");
+        }}
+        for (let i = 0; i < families.length; i++) {{
+            if (!__kyFontFaceUnloaded(set, families[i])) return true;
+        }}
+        return false;
+    }}
+    // Chrome's FontFaceSet SHAPE (measured): no own properties on the
+    // instance (`Object.keys` []), no global `FontFaceSet` constructor
+    // (`typeof FontFaceSet === "undefined"` on a page), and no own
+    // `constructor` on the prototype — which is why
+    // `document.fonts.constructor.name` is "EventTarget" there, and why the
+    // prototype chain reads [EventTarget, EventTarget, Object]. The engine
+    // installs all three the other way round; fp owns the fingerprint surface,
+    // so it normalises them here instead of leaving three one-line tells.
+    function __kyChromeFontFaceSetShape(set) {{
+        try {{
+            const names = Object.getOwnPropertyNames(set);
+            if (names.length) {{
+                const proto = Object.getPrototypeOf(set);
+                const store = new WeakMap();
+                const vals = Object.create(null);
+                for (let i = 0; i < names.length; i++) vals[names[i]] = set[names[i]];
+                store.set(set, vals);
+                for (let i = 0; i < names.length; i++) {{
+                    const k = names[i];
+                    try {{ delete set[k]; }} catch (_) {{}}
+                    if (!Object.getOwnPropertyDescriptor(proto, k)) {{
+                        defineProp(proto, k, {{
+                            get: function() {{ const s = store.get(this); return s ? s[k] : undefined; }},
+                            set: function(v) {{
+                                let s = store.get(this);
+                                if (!s) {{ s = Object.create(null); store.set(this, s); }}
+                                s[k] = v;
+                            }},
+                            configurable: true,
+                            enumerable: false
+                        }});
+                    }}
+                }}
+            }}
+        }} catch (_) {{}}
+        const FFS = __kyPeekGlobal('FontFaceSet');
+        if (typeof FFS === 'function' && FFS.prototype) {{
+            // Keep the constructor reachable for the per-document install
+            // (cdp's hook guards on the global, which Chrome does not have).
+            __kyInt.__kyW764FFS = __kyInt.__kyW764FFS || FFS;
+            try {{ delete FFS.prototype.constructor; }} catch (_) {{}}
+            try {{ delete globalThis.FontFaceSet; }} catch (_) {{}}
+        }}
+    }}
+    // Bare realm (no engine FontFaceSet): a Chrome-shaped set with the same
+    // 16 prototype members, an EventTarget chain, empty iteration and size 0.
+    function __kyMakeFontFaceSet() {{
+        const ET = (typeof globalThis.EventTarget === 'function') ? globalThis.EventTarget : null;
+        const proto = Object.create(ET ? ET.prototype : Object.prototype);
+        const store = new WeakMap();
+        const state = function(o) {{
+            let s = store.get(o);
+            if (!s) {{ s = {{ faces: new Set() }}; store.set(o, s); }}
+            return s;
+        }};
+        const def = function(name, fn) {{
+            defineProp(proto, name, {{ value: __kyNative(name, fn), configurable: true, writable: true, enumerable: false }});
+        }};
+        defineProp(proto, 'size', {{ get: __kyNative('get size', function() {{ return state(this).faces.size; }}), configurable: true, enumerable: true }});
+        defineProp(proto, 'status', {{ get: __kyNative('get status', function() {{ return 'loaded'; }}), configurable: true, enumerable: true }});
+        defineProp(proto, 'ready', {{ get: __kyNative('get ready', function() {{ return Promise.resolve(this); }}), configurable: true, enumerable: true }});
+        def('check', function(font) {{ return __kyFontCheck(this, font); }});
+        def('load', function(font) {{ if (!__kyFontShorthandFamilies(font)) throw new SyntaxError("Failed to execute 'load' on 'FontFaceSet'."); return Promise.resolve([]); }});
+        def('add', function(face) {{ const s = state(this); if (face && !s.faces.has(face)) s.faces.add(face); return this; }});
+        def('delete', function(face) {{ return state(this).faces.delete(face); }});
+        def('clear', function() {{ state(this).faces.clear(); }});
+        def('has', function(face) {{ return state(this).faces.has(face); }});
+        def('forEach', function(cb, thisArg) {{
+            const self = this;
+            state(this).faces.forEach(function(v) {{ cb.call(thisArg, v, v, self); }});
+        }});
+        def('entries', function() {{ return state(this).faces.entries(); }});
+        def('keys', function() {{ return state(this).faces.keys(); }});
+        def('values', function() {{ return state(this).faces.values(); }});
+        defineProp(proto, Symbol.iterator, {{ value: __kyNative('values', function() {{ return state(this).faces.values(); }}), configurable: true, writable: true }});
+        defineProp(proto, Symbol.toStringTag, {{ value: 'FontFaceSet', configurable: true }});
+        const set = Object.create(proto);
+        state(set);
+        return set;
+    }}
     if (__kyFontDoc) {{
-        // Create or get the FontFaceSet
         let fontFaceSet;
         if (__kyOrigDocFonts === undefined || !__kyOrigDocFonts || typeof __kyOrigDocFonts.check !== 'function') {{
-            // Minimal FontFaceSet shim
-            fontFaceSet = {{
-                _fonts: new Set(fontList),
-                check: function(font, text) {{
-                    const fontFamily = String(font).match(/["']([^"']+)["']/);
-                    return fontFamily && this._fonts.has(fontFamily[1]);
-                }},
-                load: function(font, text) {{
-                    return Promise.resolve([]);
-                }},
-                add: function(fontFace) {{ return this; }},
-                delete: function(fontFace) {{ return this; }},
-                clear: function() {{}},
-                forEach: function(callback) {{ this._fonts.forEach(callback); }},
-                entries: function() {{ return this._fonts.entries(); }},
-                keys: function() {{ return this._fonts.keys(); }},
-                values: function() {{ return this._fonts.values(); }},
-                [Symbol.iterator]: function() {{ return this._fonts[Symbol.iterator](); }},
-                get size() {{ return this._fonts.size; }},
-                ready: Promise.resolve(this)
-            }};
-            try {{
-                Object.defineProperty(fontFaceSet, Symbol.toStringTag, {{ value: 'FontFaceSet', configurable: true }});
-            }} catch (_) {{}}
-            defineValue(__kyFontDoc, 'fonts', fontFaceSet);
+            fontFaceSet = __kyMakeFontFaceSet();
         }} else {{
             fontFaceSet = __kyOrigDocFonts;
-            // Override existing FontFaceSet.check to return true for our fonts
-            const originalCheck = fontFaceSet.check.bind(fontFaceSet);
-            const originalLoad = fontFaceSet.load.bind(fontFaceSet);
-            
-            defineProp(fontFaceSet, 'check', {{
-                value: function(font, text) {{
-                    const fontFamily = String(font).match(/["']([^"']+)["']/);
-                    if (fontFamily && fontList.includes(fontFamily[1])) {{
-                        return true;
-                    }}
-                    return originalCheck(font, text);
-                }},
+            // Patch the PROTOTYPE (Chrome keeps check/load there, so the
+            // instance must not grow own members), and keep the engine's
+            // native-code spelling for both.
+            const proto = Object.getPrototypeOf(fontFaceSet) || fontFaceSet;
+            defineProp(proto, 'check', {{
+                value: __kyNative('check', function check(font, text) {{ return __kyFontCheck(this, font); }}),
                 configurable: true,
-                writable: false
+                writable: true,
+                enumerable: false
             }});
-            
-            defineProp(fontFaceSet, 'load', {{
-                value: function(font, text) {{
-                    return originalLoad(font, text);
-                }},
+            defineProp(proto, 'load', {{
+                value: __kyNative('load', function load(font, text) {{
+                    if (!__kyFontShorthandFamilies(font)) throw new SyntaxError("Failed to execute 'load' on 'FontFaceSet'.");
+                    return Promise.resolve([]);
+                }}),
                 configurable: true,
-                writable: false
+                writable: true,
+                enumerable: false
             }});
+            __kyChromeFontFaceSetShape(fontFaceSet);
         }}
-        __kyAfterInstall([__kyFontDoc && __kyFontDoc.fonts], false);
+        // Always land the concrete data property: the `fonts` lazy accessor
+        // installed by __kyDeferFonts must resolve, otherwise the getter's own
+        // re-entry guard throws ("lazy install re-entered fonts") the first
+        // time a page reads document.fonts.
+        defineProp(__kyFontDoc, 'fonts', {{
+            value: fontFaceSet, configurable: true, writable: true, enumerable: true
+        }});
+        __kyAfterInstall([fontFaceSet], false);
     }}
     }}
     // __KY_W474A_WRAP_END__
+    // KYVELIX-W764A: the ENGINE lane installs `document.fonts` per document
+    // from `__kyInt.__kyInstallDocFonts` — AFTER this prelude — and that
+    // install REPLACES fp's lazy accessor with a plain data property, so the
+    // fonts unit never fired there and `document.fonts` kept cdp's raw shape
+    // (8 own `_`-props, `typeof FontFaceSet === "function"`, the strict
+    // check()). Wrap the host hook so fp re-applies the surface for every
+    // document it builds, and so the engine's real FontFaceSet class keeps
+    // working after fp hides the global (Chrome has no global FontFaceSet).
+    function __kyApplyFontsFor(doc) {{
+        if (!doc) return false;
+        let set = null;
+        try {{ set = doc.fonts; }} catch (_) {{ set = null; }}
+        if (!set) {{
+            const FFS = __kyInt.__kyW764FFS;
+            if (typeof FFS === 'function') {{
+                try {{
+                    Object.defineProperty(doc, 'fonts', {{
+                        configurable: true, enumerable: true, value: new FFS(null, doc)
+                    }});
+                    set = doc.fonts;
+                }} catch (_) {{ set = null; }}
+            }}
+        }}
+        __kyFontDoc = doc;
+        __kyOrigDocFonts = set || undefined;
+        try {{ __kyInstallFonts(); return true; }} catch (_) {{ return false; }}
+    }}
+    (function __kyWrapDocFonts() {{
+        const I = __kyInt;
+        const orig = I.__kyInstallDocFonts;
+        if (typeof orig !== 'function' || I.__kyW764DocFonts) return;
+        I.__kyW764DocFonts = true;
+        I.__kyInstallDocFonts = function (d) {{
+            const r = orig.apply(this, arguments);
+            try {{ __kyApplyFontsFor(d); }} catch (_) {{}}
+            return r;
+        }};
+    }})();
     (function __kyDeferFonts() {{
         __kyWhenGlobal('document', function(doc) {{
             if (!doc) return;
             __kyFontDoc = doc;
             const d = Object.getOwnPropertyDescriptor(doc, 'fonts');
             if (d && 'value' in d) __kyOrigDocFonts = d.value;
-            __kyLazyProp(doc, 'fonts', 'fonts', __kyInstallFonts, true);
+            // Eager when the document already carries a FontFaceSet: a lazy
+            // accessor here is replaced by the engine's per-document install
+            // before any page can read it (W764A). The installer always lands
+            // a concrete data property, so the lazy accessor is only for the
+            // realm where the document has no FontFaceSet yet.
+            if (__kyOrigDocFonts) {{
+                try {{ __kyInstallFonts(); }} catch (_) {{}}
+            }} else {{
+                __kyLazyProp(doc, 'fonts', 'fonts', __kyInstallFonts, true);
+            }}
         }});
     }})();
 
@@ -3549,10 +4659,14 @@ fn generate_prelude(persona: &Persona) -> String {
                     const seed = {audio_noise_seed};
                     let state = seed >>> 0;
                     function rng() {{
-                        state ^= state >>> 12;
-                        state ^= (state << 25) >>> 0;
-                        state ^= state >>> 27;
-                        return (state * 0x2545F491) >>> 0;
+                        // W757A: same precision fix as the canvas generator —
+                        // `state * 0x2545F491` loses its low bits above 2^21,
+                        // so `n & 0xFFFFFF` was 0 for most samples and the
+                        // audio noise never landed.
+                        state ^= state >>> 12; state >>>= 0;
+                        state ^= (state << 25) >>> 0; state >>>= 0;
+                        state ^= state >>> 27; state >>>= 0;
+                        return Math.imul(state, 0x2545F491) >>> 0;
                     }}
                     for (let ch = 0; ch < buffer.numberOfChannels; ch++) {{
                         const data = buffer.getChannelData(ch);
@@ -4449,7 +5563,8 @@ mod tests {
     #[test]
     fn test_w396a_lazy_units_and_api_present() {
         let prelude = fingerprint_prelude(&Persona::from_profile(PersonaProfile::Chrome131Win11, 0x123456789ABCDEF0));
-        assert_eq!(PRELUDE_UNITS.len(), 18);
+        // W757A: `webgl` split out of `canvas` (18 -> 19).
+        assert_eq!(PRELUDE_UNITS.len(), 19);
         for unit in PRELUDE_UNITS {
             assert!(prelude.contains(&format!("case '{}'", unit)), "activation API missing unit {unit}");
         }
@@ -4834,31 +5949,34 @@ mod tests {
                 "{}: window.chrome must not be frozen",
                 profile.name()
             );
-            // Key order is observable: Chrome 131 lists loadTimes, csi, app.
-            let order = ["loadTimes", "csi", "app", "runtime"]
+            // Key order is observable: Chrome 131 lists exactly
+            // loadTimes, csi, app in `Object.keys(window.chrome)`.
+            let order = ["loadTimes", "csi", "app"]
                 .iter()
                 .map(|k| block.find(&format!("{}:", k)))
                 .collect::<Option<Vec<_>>>()
                 .unwrap_or_else(|| panic!("{}: chrome keys missing", profile.name()));
             assert!(order.windows(2).all(|w| w[0] < w[1]), "{}: chrome key order", profile.name());
-            // chrome.runtime IS frozen in Chrome 131.
+            // W757A: `chrome.runtime` must NOT exist — Chrome 131 on a plain
+            // page has exactly loadTimes/csi/app and no extension surface.
             assert!(
-                block.contains("runtime: Object.freeze("),
-                "{}: chrome.runtime must be frozen",
+                !block.contains("runtime:"),
+                "{}: chrome must not carry an enumerable runtime",
                 profile.name()
             );
-            // Native bindings: no `prototype`, not constructible, [native code].
-            for name in ["sendMessage", "connect", "getManifest", "getURL"] {
-                assert!(
-                    block.contains(&format!("__kyNative('{}'", name)),
-                    "{}: chrome.runtime.{} must be tagged native",
-                    profile.name(),
-                    name
-                );
-            }
             assert!(
-                !block.contains("sendMessage: function()"),
-                "{}: sendMessage must not be a plain function expression",
+                !prelude.contains("defineProp(window.chrome, 'runtime'"),
+                "{}: chrome.runtime must not be installed",
+                profile.name()
+            );
+            assert!(
+                !prelude.contains("dummy-extension-id"),
+                "{}: no fabricated runtime.id",
+                profile.name()
+            );
+            assert!(
+                !prelude.contains("sendMessage"),
+                "{}: no fabricated chrome.runtime.sendMessage",
                 profile.name()
             );
         }
@@ -5117,7 +6235,15 @@ mod tests {
         let persona = Persona::from_profile(PersonaProfile::Chrome131Win11, 0xDEAD_BEEF_1234_5678);
         let prelude = fingerprint_prelude(&persona);
         // Source is ~40% smaller than the pre-W474A 206 KB template.
-        assert!(prelude.len() < 140_000, "prelude too large: {}", prelude.len());
+        //
+        // W764A raised the ceiling 140 KB → 165 KB and this assert prints the
+        // measured size so the number is never guessed. The prelude was
+        // 153,642 B on this tree (was ~127 KB before W764A): +3.1 KB of
+        // MEASURED/AFM glyph tables (the derived faces are 55-byte scale specs,
+        // not tables), +0.9 KB persona font inventory, and ~9 KB of real
+        // MediaQueryList + FontFaceSet surface (W759A residuals). It still
+        // catches structural bloat — raise it only with the measured number.
+        assert!(prelude.len() < 165_000, "prelude too large: {}", prelude.len());
         for name in [
             "__kyInstallCanvasWebGL",
             "__kyInstallIntl",
@@ -5189,5 +6315,226 @@ mod tests {
             .unwrap_or_else(|e| e.into_inner())
             .len();
         assert!(len <= PRELUDE_CACHE_CAP, "cache len {len}");
+    }
+
+    // ------------------------------------------------------------------
+    // KYVELIX-W757A: anti-detection fixes (canvas stability + persona
+    // seeding, real metrics/PNG, UA-CH/window.chrome/Gecko surface)
+    // ------------------------------------------------------------------
+
+    /// The WebGL half must be its OWN unit: a `gl.getParameter()` touch may
+    /// never run the software-canvas install that re-skins the live 2D
+    /// prototype (the W750A/W752A "canvas flip").
+    #[test]
+    fn test_w757a_canvas_and_webgl_are_separate_units() {
+        let prelude =
+            fingerprint_prelude(&Persona::from_profile(PersonaProfile::Chrome131Win11, 0x757A_0001));
+        assert!(prelude.contains("if (glOnly) {"), "GL half must be guarded");
+        assert!(prelude.contains("if (!glOnly) {"), "2D half must be guarded");
+        assert!(prelude.contains("case 'canvas': __kyEnsure('canvas', __kyInstallCanvas2D)"));
+        assert!(prelude.contains("case 'webgl': __kyEnsure('webgl', __kyInstallWebGL)"));
+        // The GL lazy properties are wired to the GL unit only.
+        assert!(prelude.contains("__kyLazyProp(v.prototype, k, 'webgl', __kyInstallWebGL, false)"));
+        // The noise hook is installed at world setup so cdp's W109A repair can
+        // capture it as a DATA property (the heavy 2D unit stays lazy).
+        assert!(prelude.contains("__kyEagerNoiseHook(__kyNoiseC2.prototype, __kyNoiseC2)"));
+        assert!(prelude.contains("function __kyNoisePixels(target, w, h)"));
+        // The two unit entry points flip a flag (the W474A eval wrapper calls
+        // the body with no arguments, so a parameter would never arrive).
+        assert!(prelude.contains("let __kyCanvasGLOnly = false;"));
+        assert!(prelude.contains("const glOnly = __kyCanvasGLOnly;"));
+    }
+
+    /// `measureText` must not be `len × fontSize × constant`.
+    #[test]
+    fn test_w757a_measuretext_uses_family_and_glyph_advances() {
+        for profile in PersonaProfile::all() {
+            let prelude = fingerprint_prelude(&Persona::from_profile(*profile, 0x757A_0002));
+            assert!(!prelude.contains("length * fs * 0.44"), "{}: linear metric", profile.name());
+            // W764A replaced the local per-class table with the persona face
+            // tables; the invariant is the same (family + glyph driven).
+            assert!(prelude.contains("function __kyFontEm(text, fs, fam)"), "{}", profile.name());
+            assert!(prelude.contains("function __kyFontUnits(text, key)"), "{}", profile.name());
+            assert!(prelude.contains("function __kyGlyphBox(c)"), "{}", profile.name());
+        }
+    }
+
+    /// W764A: the emitted face tables must be well formed and must differ per
+    /// family on every platform (a Windows persona that shapes Verdana exactly
+    /// like Arial is the tell this test exists to prevent).
+    #[test]
+    fn test_w764a_font_tables_are_emitted_and_family_distinct() {
+        use crate::fontmetrics;
+        for profile in PersonaProfile::all() {
+            let persona = Persona::from_profile(*profile, 0x764A_0001);
+            let prelude = fingerprint_prelude(&persona);
+            assert!(prelude.contains("const __kyFontTables = {"), "{}", profile.name());
+            assert!(prelude.contains("const __kyFontFamilyMap = {"), "{}", profile.name());
+            assert!(prelude.contains("const __kyFontGenericMap = {"), "{}", profile.name());
+            // Every face the persona can resolve is emitted, and only those.
+            let platform = fontmetrics::Platform::from_profile_platform(&persona.platform);
+            for family in &persona.fonts {
+                let key = fontmetrics::class_for_family_on(family, platform);
+                if let Some(key) = key {
+                    // Exact faces are emitted as a table string, derived faces
+                    // as a 6-field scale spec, the default face is implicit.
+                    let exact = prelude.contains(&format!("{}: '", key));
+                    let scaled = prelude.contains(&format!("{}: ['", key));
+                    assert!(
+                        exact || scaled || key == platform.default_sans(),
+                        "{}: face {} for {} not emitted",
+                        profile.name(),
+                        key,
+                        family
+                    );
+                }
+            }
+            // The generic map resolves the css-fonts-4 keywords.
+            assert!(prelude.contains("'monospace': '"), "{}", profile.name());
+            assert!(prelude.contains("'sans-serif': '"), "{}", profile.name());
+        }
+        // Windows: Verdana must not be shaped with Arial's table.
+        let win = Persona::from_profile(PersonaProfile::Chrome131Win11, 0x764A_0002);
+        let prelude = fingerprint_prelude(&win);
+        let arial = fontmetrics::encode(&fontmetrics::face("arial").unwrap().table);
+        let verdana = fontmetrics::encode(&fontmetrics::face("verdana").unwrap().table);
+        assert!(prelude.contains(&format!("arial: '{}'", arial)));
+        assert!(prelude.contains(&format!("verdana: '{}'", verdana)));
+        assert_ne!(arial, verdana);
+    }
+
+    /// W764A: `matchMedia` must answer real MediaQueryList instances, not the
+    /// plain objects W759A measured (`[object Object]`, own enumerable data
+    /// props, no EventTarget chain).
+    #[test]
+    fn test_w764a_matchmedia_builds_real_media_query_lists() {
+        for profile in PersonaProfile::all() {
+            let prelude = fingerprint_prelude(&Persona::from_profile(*profile, 0x764A_0003));
+            assert!(prelude.contains("function __kyMakeMQL(query, evalFn, matchesNow)"), "{}", profile.name());
+            assert!(prelude.contains("function __kyEnsureMQL()"), "{}", profile.name());
+            assert!(prelude.contains("function __kySerializeMediaQuery(query)"), "{}", profile.name());
+            assert!(prelude.contains("function __kyMQLAdopt(m, query)"), "{}", profile.name());
+            assert!(prelude.contains("function __kyMQLNotify()"), "{}", profile.name());
+            // `media` must be the serialized query, not the raw source text.
+            assert!(prelude.contains("s = s.replace(/^all and /, '');"), "{}", profile.name());
+            // The viewport publishers drive live lists.
+            assert!(prelude.contains("__kyViewportVer++;"), "{}", profile.name());
+            // The old plain-object return is gone from the geometry path.
+            assert!(!prelude.contains("dispatchEvent: function() { return false; }"), "{}", profile.name());
+        }
+    }
+
+    /// W764A: `FontFaceSet.check` must follow Chrome (true for any parseable
+    /// font shorthand, SyntaxError otherwise), and the shape fixes must be
+    /// present (no global FontFaceSet, no own `constructor`, no instance props).
+    #[test]
+    fn test_w764a_fontfaceset_check_matches_chrome() {
+        let prelude =
+            fingerprint_prelude(&Persona::from_profile(PersonaProfile::Chrome131Win11, 0x764A_0004));
+        assert!(prelude.contains("function __kyFontShorthandFamilies(font)"));
+        assert!(prelude.contains("throw new SyntaxError("), "invalid shorthand must throw");
+        assert!(prelude.contains("function __kyChromeFontFaceSetShape(set)"));
+        assert!(prelude.contains("try { delete globalThis.FontFaceSet; } catch (_) {}"));
+        assert!(prelude.contains("try { delete FFS.prototype.constructor; } catch (_) {}"));
+        assert!(prelude.contains("function __kyMakeFontFaceSet()"));
+        // The W757A persona-list gate on check() is gone (it was stricter than
+        // every browser: Chrome answers true for a family it has never heard
+        // of, because check() only inspects the set's own @font-face rules).
+        assert!(!prelude.contains("function __kyFontFamilyOk(font)"));
+    }
+
+    /// `toDataURL` must emit a real (compressed) PNG, not stored blocks.
+    #[test]
+    fn test_w757a_png_encoder_is_real_deflate() {
+        let prelude =
+            fingerprint_prelude(&Persona::from_profile(PersonaProfile::Chrome131Win11, 0x757A_0003));
+        assert!(prelude.contains("function __kyDeflate(raw) {"));
+        assert!(prelude.contains("bits(1, 2);"), "fixed-Huffman block header");
+        // The old stored-block encoder is gone.
+        assert!(!prelude.contains("blk[0] = (off + n >= raw.length) ? 1 : 0;"));
+    }
+
+    /// UA-CH: three enumerable low-entropy keys, `toJSON`, hint-filtered
+    /// `getHighEntropyValues`.
+    #[test]
+    fn test_w757a_uadata_matches_chrome_shape() {
+        let prelude =
+            fingerprint_prelude(&Persona::from_profile(PersonaProfile::Chrome131Win11, 0x757A_0004));
+        assert!(prelude.contains("defineProp(uaData, 'toJSON'"));
+        assert!(prelude.contains("defineProp(uaData, 'getHighEntropyValues'"));
+        assert!(prelude.contains("Object.prototype.hasOwnProperty.call(HE, k)"));
+        // The EXPOSED literal carries exactly Chrome's three low-entropy keys;
+        // every high-entropy field lives in the closure-scoped HE object.
+        let at = prelude.find("const uaData = {").expect("uaData literal");
+        let blk = &prelude[at..(at + 400).min(prelude.len())];
+        assert!(blk.contains("brands: Object.freeze(brands)"), "uaData.brands");
+        assert!(blk.contains("mobile: "), "uaData.mobile");
+        assert!(blk.contains("platform: "), "uaData.platform");
+        assert!(!blk.contains("platformVersion"), "no platformVersion on the exposed object");
+        assert!(!blk.contains("fullVersionList"), "no fullVersionList on the exposed object");
+        assert!(!blk.contains("bitness"), "no bitness on the exposed object");
+    }
+
+    /// `window.chrome` carries no extension surface (`runtime` is ABSENT in
+    /// Chrome 131 on a plain page) and `csi()` carries pageT/tran.
+    #[test]
+    fn test_w757a_window_chrome_shape() {
+        let prelude =
+            fingerprint_prelude(&Persona::from_profile(PersonaProfile::Chrome131Win11, 0x757A_0005));
+        assert!(!prelude.contains("defineProp(window.chrome, 'runtime'"));
+        assert!(!prelude.contains("dummy-extension-id"));
+        assert!(!prelude.contains("sendMessage"));
+        assert!(prelude.contains("pageT: page"), "csi must report pageT");
+        assert!(prelude.contains("tran: 15"), "csi must report tran");
+    }
+
+    /// The Gecko persona is a full surface swap, not a UA string swap.
+    #[test]
+    fn test_w757a_firefox_persona_surface() {
+        let ff = fingerprint_prelude(&Persona::from_profile(PersonaProfile::FirefoxLinux, 0x757A_0006));
+        assert!(ff.contains("defineValue(navigator, 'vendor', \"\");"), "Gecko vendor is empty");
+        assert!(ff.contains("defineValue(navigator, 'productSub', \"20100101\");"));
+        assert!(ff.contains("defineValue(navigator, 'buildID',"));
+        // W757A: the dom shim keeps these on the Navigator PROTOTYPE, so the
+        // drop has to cover the instance and the chain (see __kyDropNavProp).
+        assert!(ff.contains("__kyDropNavProp('deviceMemory');"));
+        assert!(ff.contains("__kyDropNavProp('userAgentData');"));
+        assert!(ff.contains("try { delete window.chrome; } catch (_) {}"));
+        assert!(!ff.contains("dummy-extension-id"));
+
+        let chrome = fingerprint_prelude(&Persona::from_profile(PersonaProfile::Chrome131Linux, 0x757A_0006));
+        assert!(chrome.contains("defineValue(navigator, 'vendor', \"Google Inc.\");"));
+        assert!(chrome.contains("defineValue(navigator, 'deviceMemory',"));
+        assert!(chrome.contains("__kyDropNavProp('buildID');"));
+        assert!(chrome.contains("__kyDropNavProp('oscpu');"));
+        assert!(chrome.contains("if (false) {"));
+    }
+
+    /// `screen.orientation` follows the persona's screen aspect, and
+    /// `deviceMemory` never exceeds the spec ceiling of 8.
+    #[test]
+    fn test_w757a_orientation_and_device_memory() {
+        let android =
+            fingerprint_prelude(&Persona::from_profile(PersonaProfile::Chrome131Android, 0x757A_0007));
+        assert!(android.contains("type: \"portrait-primary\""));
+        let win =
+            fingerprint_prelude(&Persona::from_profile(PersonaProfile::Chrome131Win11, 0x757A_0007));
+        assert!(win.contains("type: \"landscape-primary\""));
+        for profile in PersonaProfile::all() {
+            let p = Persona::from_profile(*profile, 0x757A_0007);
+            assert!(p.device_memory <= 8.0, "{}: deviceMemory {}", profile.name(), p.device_memory);
+        }
+    }
+
+    /// The canvas noise generator must not lose its low bits to a double
+    /// product (the old `state * 0x2545F491` was a no-op above 2^21).
+    #[test]
+    fn test_w757a_canvas_noise_uses_imul() {
+        let prelude =
+            fingerprint_prelude(&Persona::from_profile(PersonaProfile::Chrome131Win11, 0x757A_0008));
+        // Both generators (canvas + offline-audio) must use imul; a plain
+        // double product zeroes the low bits and makes the noise a no-op.
+        assert!(!prelude.contains("(state * 0x2545F491)"));
+        assert_eq!(prelude.matches("Math.imul(state, 0x2545F491)").count(), 2);
     }
 }

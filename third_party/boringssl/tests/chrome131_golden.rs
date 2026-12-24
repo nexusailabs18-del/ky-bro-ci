@@ -42,8 +42,10 @@ fn chrome131_fixture_structure() {
     assert_eq!(hello.cert_compression_algorithms(), vec![0, 2]);
     assert_eq!(hello.ec_point_formats(), vec![0]);
     assert!(hello.server_names().is_empty());
-    // ALPS with the pre-RFC codepoint, and an ECH GREASE extension.
-    assert!(hello.extension(17613).is_some());
+    // ALPS on the codepoint Chrome 131 actually sends (17513), and an ECH
+    // GREASE extension. (W769A: was 17613 — BoringSSL's inverted "new".)
+    assert!(hello.extension(17513).is_some());
+    assert!(hello.extension(17613).is_none());
     assert!(hello.extension(65037).is_some());
 }
 
