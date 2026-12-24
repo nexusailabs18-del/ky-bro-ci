@@ -2941,6 +2941,53 @@ const KY_WKA4_VISIBLE_TEXT_JS: &str = r#"(function(){
   return n;
 })()"#;
 
+/// KYVELIX-WKA14: default wall-clock cap for the WKA4 post-load wipe probe.
+///
+/// WKA4 shipped 120 ms. On the WKA4 pin that missed nextjs.org by ~30 ms: its
+/// hydration timer chain collapses the SSR text (`3678 -> 65` chars) only
+/// after ~150 ms of pumping, so 120 ms reported "no wipe" and the page shipped
+/// the framework error shell. 400 ms leaves ~2.5x headroom over the measured
+/// cliff while the QUIET exit below keeps settled pages cheap.
+const WKA4_WIPE_BUDGET_MS: u64 = 400;
+
+/// KYVELIX-WKA14: consecutive pump rounds that fire NOTHING before the wipe
+/// probe may declare the page settled. `__kyvelix_pump_timers` returns its
+/// firing count (W265A), so a settled page stops early instead of burning the
+/// whole budget.
+const WKA4_WIPE_QUIET_ROUNDS: u32 = 8;
+
+/// KYVELIX-WKA14: the quiet exit above additionally requires this much of the
+/// budget to have been observed. nextjs.org collapses its SSR text after
+/// ~150 ms of pumping; a page that is momentarily quiet before its hydration
+/// timer fires must not be declared settled before that cliff has passed.
+const WKA4_WIPE_QUIET_MIN_MS: u64 = 200;
+
+/// KYVELIX-WKA14: one wipe-probe round — the JS-visible text length (the same
+/// walk as [`KY_WKA4_VISIBLE_TEXT_JS`]) AND one page pump round, whose firing
+/// count is returned so the caller can stop when the page goes quiet.
+const KY_WKA4_WIPE_STEP_JS: &str = r#"(function(){
+  var I = globalThis[Symbol.for('kyvelix.internal')] || (globalThis[Symbol.for('kyvelix.internal')] = Object.create(null));
+  var n = 0, b = document.body;
+  if (b) {
+    var w = function (r) {
+      var k; try { k = r.childNodes || []; } catch (e) { return; }
+      for (var i = 0; i < k.length; i++) {
+        var x = k[i]; if (!x) continue;
+        if (x.nodeType === 3) { n += String(x.nodeValue || '').replace(/\s+/g, ' ').trim().length; continue; }
+        if (x.nodeType !== 1) continue;
+        var t = String(x.localName || x.nodeName || '').toLowerCase();
+        if (t === 'script' || t === 'style' || t === 'noscript' || t === 'template') continue;
+        try { if (x.hasAttribute && x.hasAttribute('hidden')) continue; } catch (e) {}
+        w(x);
+      }
+    };
+    w(b);
+  }
+  var fired = 0;
+  try { if (typeof I.__kyvelix_pump_timers === 'function') fired = I.__kyvelix_pump_timers() | 0; } catch (e) {}
+  return [n, fired];
+})()"#;
+
 /// KYVELIX-W405A: opt-in visual-resource block for extraction replay mode B.
 /// When KYVELIX_BLOCK_VISUAL_RESOURCES=1, subresource requests whose
 /// destination is stylesheet/image/font/media (or whose URL carries a visual
@@ -9976,46 +10023,100 @@ impl Dispatcher {
                     // TIMER, so the probe pumps the page's own timer/microtask
                     // queue in short slices (early exit the moment the text
                     // collapses). Script-heavy pages only: light pages pay
-                    // nothing. Measured (WKA4, build 68240dfe): the wipe is
-                    // already visible at commit for react.dev (before 7565 ->
-                    // after 0), so the default budget is **0 ms** — pumping
-                    // the page's timers HERE broke nextjs.org (its hydration
-                    // ran before the DCL lane and left a 68-char shell).
-                    // `KYVELIX_NATIVE_DOM_WIPE_MS=N` opts into an N-ms pump.
+                    // nothing.
+                    //
+                    // KYVELIX-WKA14: the budget is **adaptive**, not a fixed
+                    // wall-clock slice. WKA4 shipped 120 ms, which is enough
+                    // for react.dev (its wipe is already visible at commit) but
+                    // NOT for nextjs.org: measured on the WKA4 pin
+                    // (`f992fa9b`), `KYVELIX_NATIVE_DOM_WIPE_MS=120` reports
+                    // `text_before=3678 text_after=4113` (no wipe seen, the
+                    // page keeps the SSR text through the probe and collapses
+                    // to 65 chars ~150 ms of pumping later, leaving the
+                    // `This page couldn't load` shell), while `=150` and `=300`
+                    // both see the collapse and fall back to the shim
+                    // (nextjs.org 4,294 chars, DCL 1.85-2.19 s). The cliff is
+                    // why the default is now `WKA4_WIPE_BUDGET_MS` (400) AND
+                    // the loop stops early once the page has gone QUIET — a
+                    // pump round that fires nothing, `WKA4_WIPE_QUIET_ROUNDS`
+                    // times in a row, and only after
+                    // `WKA4_WIPE_QUIET_MIN_MS` has been observed (so a page
+                    // that goes quiet and then hydrates inside the measured
+                    // cliff is still caught). A settled page therefore costs
+                    // ~200 ms instead of the whole budget, which keeps the SSR
+                    // wins (vercel −26 %, usa −53 %, aliexpress −52 %) from
+                    // being taxed by the longer cap.
+                    // `KYVELIX_NATIVE_DOM_WIPE_MS=0` (or a non-heavy page)
+                    // restores the single no-pump read.
                     let __wka4_heavy = js_hints_from_html(html).script_count >= 8;
                     let __wka4_ms = std::env::var("KYVELIX_NATIVE_DOM_WIPE_MS")
                         .ok()
                         .and_then(|v| v.parse::<u64>().ok())
-                        .unwrap_or(0);
+                        .unwrap_or(WKA4_WIPE_BUDGET_MS);
+                    let __wka4_start = std::time::Instant::now();
                     let __wka4_deadline = if __wka4_heavy {
-                        Some(std::time::Instant::now() + std::time::Duration::from_millis(__wka4_ms))
+                        Some(__wka4_start + std::time::Duration::from_millis(__wka4_ms))
                     } else {
                         None
                     };
-                    loop {
-                        __wka4_after_text = locked
-                            .context
-                            .eval(KY_WKA4_VISIBLE_TEXT_JS, "ky-wka4-visible-text")
-                            .ok()
-                            .and_then(|h| h.to_json().as_u64())
-                            .map(|n| n as usize)
-                            .unwrap_or(usize::MAX);
-                        if __wka4_after_text != usize::MAX
-                            && __wka4_after_text * 2 < __wka4_before_text
-                        {
-                            __wka4_wiped = true;
-                            break;
-                        }
-                        match __wka4_deadline {
-                            Some(dl) if std::time::Instant::now() < dl => {
-                                let _ = locked.context.eval(
-                                    "if ((globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null))).__kyvelix_pump_timers) (globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null))).__kyvelix_pump_timers();",
-                                    "wka4-pump",
-                                );
+                    // First read: no page timer runs (a document already wiped
+                    // at commit is caught without executing any page code).
+                    __wka4_after_text = locked
+                        .context
+                        .eval(KY_WKA4_VISIBLE_TEXT_JS, "ky-wka4-visible-text")
+                        .ok()
+                        .and_then(|h| h.to_json().as_u64())
+                        .map(|n| n as usize)
+                        .unwrap_or(usize::MAX);
+                    let mut __wka4_quiet: u32 = 0;
+                    if __wka4_after_text != usize::MAX
+                        && __wka4_after_text * 2 < __wka4_before_text
+                    {
+                        __wka4_wiped = true;
+                    }
+                    if !__wka4_wiped {
+                        if let Some(dl) = __wka4_deadline {
+                            while std::time::Instant::now() < dl {
+                                // One pump round; the returned `fired` count
+                                // says whether the page still had work.
+                                let (text, fired) = locked
+                                    .context
+                                    .eval(KY_WKA4_WIPE_STEP_JS, "ky-wka4-pump")
+                                    .ok()
+                                    .and_then(|h| {
+                                        let v = h.to_json();
+                                        let a = v.as_array()?;
+                                        Some((
+                                            a.first().and_then(|x| x.as_u64()).map(|n| n as usize),
+                                            a.get(1).and_then(|x| x.as_u64()).unwrap_or(0),
+                                        ))
+                                    })
+                                    .unwrap_or((None, 0));
+                                if let Some(t) = text {
+                                    __wka4_after_text = t;
+                                }
+                                if __wka4_after_text != usize::MAX
+                                    && __wka4_after_text * 2 < __wka4_before_text
+                                {
+                                    __wka4_wiped = true;
+                                    break;
+                                }
+                                if fired == 0 {
+                                    __wka4_quiet += 1;
+                                    if __wka4_quiet >= WKA4_WIPE_QUIET_ROUNDS
+                                        && __wka4_start.elapsed()
+                                            >= std::time::Duration::from_millis(
+                                                WKA4_WIPE_QUIET_MIN_MS,
+                                            )
+                                    {
+                                        break;
+                                    }
+                                } else {
+                                    __wka4_quiet = 0;
+                                }
                                 let _ = locked.context.run_jobs();
                                 std::thread::sleep(std::time::Duration::from_millis(8));
                             }
-                            _ => break,
                         }
                     }
                     if __wka4_wiped

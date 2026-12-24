@@ -296,3 +296,108 @@ window.__runs = (window.__runs || 0) + 1;
     assert_eq!(out["text"], serde_json::json!("rebuilt"), "rebuilt content present: {out}");
     restore_env(saved);
 }
+
+/// KYVELIX-WKA4/WKA8: the ChildNode mixin (`after`/`before`/`replaceWith`)
+/// must be served natively AND allowed through the Proxy. WKA8 pinned
+/// nextjs.org's `<html id="__next_error__">` (70 chars) to
+/// `TypeError: c.after is not a function` inside React 19's hydration commit;
+/// post-load the Proxy answers `undefined` for unlisted names, so the page's
+/// own error boundary replaced the document.
+#[tokio::test]
+async fn wka4_childnode_mixin_served() {
+    let _serial = ENV_SERIAL.lock().await;
+    let saved = enable_native();
+    let (_port, ws_url) = start_server().await;
+    let (mut ws, session) = open_page(&ws_url).await;
+
+    let page = r#"<!doctype html><html><body><div id="root"><b id="anchor">A</b></div>
+<script>
+var root = document.getElementById('root');
+var anchor = document.getElementById('anchor');
+window.__t = [];
+window.__t.push(typeof anchor.after, typeof anchor.before, typeof anchor.replaceWith);
+var tail = document.createElement('i'); tail.id = 'tail'; tail.textContent = 'T';
+anchor.after(tail, 'plain');
+var head = document.createElement('u'); head.id = 'head'; head.textContent = 'H';
+anchor.before(head);
+var rep = document.createElement('em'); rep.id = 'rep'; rep.textContent = 'R';
+anchor.replaceWith(rep);
+window.__html = root.innerHTML;
+</script></body></html>"#;
+    nav_data(&mut ws, &session, 11, page).await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+
+    let v = eval_value(
+        &mut ws,
+        &session,
+        12,
+        "(function(){var I=globalThis[Symbol.for('kyvelix.internal')]||{};return JSON.stringify({t:window.__t,html:window.__html,native:!!I.__kyNativeDomActive});})()",
+    )
+    .await;
+    let out: serde_json::Value = serde_json::from_str(v.as_str().unwrap()).unwrap();
+    assert_eq!(out["native"], serde_json::json!(true), "native stayed on: {out}");
+    assert_eq!(
+        out["t"],
+        serde_json::json!(["function", "function", "function"]),
+        "ChildNode methods are functions: {out}"
+    );
+    let html = out["html"].as_str().unwrap_or("");
+    assert!(html.contains("id=\"head\""), "before() inserted: {out}");
+    assert!(html.contains("id=\"rep\""), "replaceWith() inserted: {out}");
+    assert!(html.contains("id=\"tail\""), "after() inserted: {out}");
+    assert!(!html.contains("id=\"anchor\""), "replaceWith() removed the target: {out}");
+    restore_env(saved);
+}
+
+/// KYVELIX-WKA14: a DEFERRED wipe — a client-rendered app that replaces the
+/// server-rendered DOM from a timer rather than synchronously — must still be
+/// caught by the post-load wipe probe.
+///
+/// Measured on the WKA4 pin (`f992fa9b`, nextjs.org): with the WKA4 budget of
+/// 120 ms the probe reported `text_before=3678 text_after=4113` (no wipe) and
+/// the page shipped the framework error shell (65-70 chars); the collapse only
+/// appears after ~150 ms of pumping (`=150` and `=300` both detect it and fall
+/// back to the shim, which extracts 4,294 chars). This fixture reproduces that
+/// shape: the wipe is scheduled on a 160 ms timer, i.e. past the old budget and
+/// inside the WKA14 one (400 ms cap, quiet exit only after
+/// `WKA4_WIPE_QUIET_MIN_MS`).
+#[tokio::test]
+async fn wka14_deferred_wipe_falls_back() {
+    let _serial = ENV_SERIAL.lock().await;
+    let saved = enable_native();
+    let (_port, ws_url) = start_server().await;
+    let (mut ws, session) = open_page(&ws_url).await;
+
+    let filler = "server rendered text ".repeat(20); // > 200 inline chars
+    let page = format!(
+        r#"<!doctype html><html><body><div id="root">{filler}</div>
+<script>
+var r = document.getElementById('root');
+setTimeout(function () {{
+  r.textContent = '';
+  r.textContent = 'rebuilt';
+  window.__runs = (window.__runs || 0) + 1;
+}}, 160);
+</script></body></html>"#
+    );
+    nav_data(&mut ws, &session, 13, &page).await;
+    // The shim re-run in the fresh realm schedules the same 160 ms timer.
+    tokio::time::sleep(Duration::from_millis(700)).await;
+
+    let v = eval_value(
+        &mut ws,
+        &session,
+        14,
+        "(function(){var I=globalThis[Symbol.for('kyvelix.internal')]||{};var r=document.getElementById('root');return JSON.stringify({runs:window.__runs,native:!!I.__kyNativeDomActive,text:r?r.textContent:null});})()",
+    )
+    .await;
+    let out: serde_json::Value = serde_json::from_str(v.as_str().unwrap()).unwrap();
+    assert_eq!(
+        out["native"],
+        serde_json::json!(false),
+        "a deferred wipe past the old 120 ms budget still falls back to the shim: {out}"
+    );
+    assert_eq!(out["text"], serde_json::json!("rebuilt"), "rebuilt content present: {out}");
+    assert_eq!(out["runs"], serde_json::json!(1), "the page ran once (fresh realm): {out}");
+    restore_env(saved);
+}
