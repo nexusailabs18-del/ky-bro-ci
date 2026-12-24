@@ -74,6 +74,9 @@
 //! guarantees they do not race.
 
 pub(crate) mod ffi;
+/// KYVELIX-WKA9: the lazy encoding/IDNA/entity table loader (per-realm host
+/// fn + group-cached `JSScriptRef`), plus its A/B kill switch.
+mod lazy_tables;
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
@@ -620,7 +623,10 @@ impl JsEngine for JscEngine {
             // prelude / any non-fp source). KYVELIX-W634A: the same funnel now
             // also carries the dom-prelude compat trim, so the cache-off path
             // evaluates exactly the source the cache-on path compiles.
-            let (_, effective) = resolve_prelude_source(source);
+            // KYVELIX-WKA9: the cache-off path deliberately stays **unsplit**
+            // (tables inline): it has no compiled entry to carry the lifted
+            // chunk and no lazy-table host fn registered.
+            let effective = resolve_prelude_source_unsplit(source);
             let source = effective.as_deref().unwrap_or(source);
             let mode = ctx
                 .eval_and_run_jobs(source, "prelude")
@@ -3602,6 +3608,14 @@ pub struct JscPreludeBytecode {
     bytecode: Vec<u8>,
     /// Source code (fallback for disk cache and when bytecode unavailable).
     source: String,
+    /// KYVELIX-WKA9: encoding/IDNA/entity table chunk lifted out of the main
+    /// dom prelude (`prelude_split::split_with_strip(src, false)`). When
+    /// present, [`JscPreludeBytecode::install`] registers the
+    /// `__kyvelix_load_lazy_tables` host fn before evaluating the main
+    /// script; the first access to a lifted table then evaluates the chunk
+    /// through the process-wide, **group-keyed** `JscScriptHandle` cache
+    /// (see [`lazy_tables`]). Empty for every prelude without lifted tables.
+    lazy_chunk: Option<Arc<str>>,
 }
 
 /// RAII wrapper for JSScriptRef.
@@ -3660,7 +3674,7 @@ impl JscPreludeBytecode {
         filename: &str,
     ) -> Result<Self, String> {
         let key = PreludeKey::of(source);
-        Self::compile_with_key(ctx, source, filename, key)
+        Self::compile_with_key(ctx, source, filename, key, None)
     }
 
     /// KYVELIX-W477A: compile with an already-computed key (the cache
@@ -3671,6 +3685,7 @@ impl JscPreludeBytecode {
         source: &str,
         filename: &str,
         key: PreludeKey,
+        lazy_chunk: Option<Arc<str>>,
     ) -> Result<Self, String> {
         let group = ctx.shared.group.raw();
 
@@ -3719,6 +3734,7 @@ impl JscPreludeBytecode {
             scripts: Mutex::new(vec![(group as usize, script_handle)]),
             bytecode,
             source: String::new(),
+            lazy_chunk,
         })
     }
 
@@ -3730,6 +3746,7 @@ impl JscPreludeBytecode {
             scripts: Mutex::new(Vec::new()),
             bytecode,
             source,
+            lazy_chunk: None,
         }
     }
 
@@ -3741,7 +3758,17 @@ impl JscPreludeBytecode {
             scripts: Mutex::new(Vec::new()),
             bytecode: Vec::new(),
             source,
+            lazy_chunk: None,
         }
+    }
+
+    /// KYVELIX-WKA9: attach the lifted table chunk to a rebuilt entry (the
+    /// `from_source`/`from_bytes` fallbacks carry no chunk of their own).
+    fn with_lazy_chunk(mut self, lazy_chunk: Option<Arc<str>>) -> Self {
+        if lazy_chunk.is_some() {
+            self.lazy_chunk = lazy_chunk;
+        }
+        self
     }
 
     /// KYVELIX-W383A: can this prelude actually be evaluated? A compiled
@@ -3822,14 +3849,9 @@ impl JscPreludeBytecode {
         Ok(ScriptLease::Owned(handle))
     }
 
-    /// Evaluate the compiled JSScriptRef in `ctx` without draining jobs.
-    /// KYVELIX-W454A: also used by the lazy-unit host fn (re-entrant call).
-    fn evaluate_script(&self, ctx: &JscContext) -> Result<(), String> {
-        self.evaluate_script_inner(ctx, None)
-    }
-
     /// KYVELIX-W477A: evaluate with the source available for a group that has
     /// no compiled script yet (the cache entry no longer retains source).
+    /// KYVELIX-W454A: also used by the lazy-unit host fn (re-entrant call).
     fn evaluate_script_with_source(&self, ctx: &JscContext, source: &str) -> Result<(), String> {
         self.evaluate_script_inner(ctx, Some(source))
     }
@@ -3856,15 +3878,26 @@ impl JscPreludeBytecode {
 
     /// Install the prelude into `ctx` by evaluating the JSScriptRef.
     pub fn install(&self, ctx: &JscContext) -> Result<InstallMode, String> {
-        self.evaluate_script(ctx)?;
-        // Drain microtasks.
-        let _ = ctx.run_jobs_internal();
-        Ok(InstallMode::Bytecode)
+        self.install_full(ctx, None)
     }
 
     /// KYVELIX-W477A: install with the source available for a new group.
     pub fn install_with_source(&self, ctx: &JscContext, source: &str) -> Result<InstallMode, String> {
-        self.evaluate_script_with_source(ctx, source)?;
+        self.install_full(ctx, Some(source))
+    }
+
+    /// KYVELIX-WKA9: the single install path. When the entry carries a lifted
+    /// table chunk, the `__kyvelix_load_lazy_tables` host fn is registered
+    /// **before** the main script runs — the prelude's own `__kySweep` then
+    /// moves it into the internal registry, and the first access to any
+    /// lifted table evaluates the chunk (compiled once per context group)
+    /// instead of the main script carrying the tables into every realm.
+    fn install_full(&self, ctx: &JscContext, source: Option<&str>) -> Result<InstallMode, String> {
+        if let Some(chunk) = self.lazy_chunk.clone() {
+            self.register_lazy_table_host(ctx, &chunk)?;
+        }
+        self.evaluate_script_inner(ctx, source)?;
+        // Drain microtasks.
         let _ = ctx.run_jobs_internal();
         Ok(InstallMode::Bytecode)
     }
@@ -4082,6 +4115,18 @@ struct SourceMemo {
     sample: u64,
     key: PreludeKey,
     effective: Option<Arc<str>>,
+    /// KYVELIX-WKA9: the lifted table chunk for this source (`None` when the
+    /// source is not a split shape, the chunk was already lifted elsewhere,
+    /// or `KYVELIX_JSC_LAZY_TABLES=0`).
+    lazy_chunk: Option<Arc<str>>,
+}
+
+/// KYVELIX-WKA9: one resolved prelude source — its cache key, the effective
+/// (rewritten) source text, and the lifted lazy-table chunk, if any.
+struct ResolvedPrelude {
+    key: PreludeKey,
+    effective: Option<Arc<str>>,
+    lazy_chunk: Option<Arc<str>>,
 }
 
 /// KYVELIX-W634A: only the dom prelude (4.18 MB) is large enough to pay the
@@ -4110,7 +4155,28 @@ fn source_sample(source: &str) -> u64 {
     h
 }
 
-fn resolve_prelude_source(source: &str) -> (PreludeKey, Option<Arc<str>>) {
+/// KYVELIX-WKA9: the **pre-split** resolution (W432A fp fix + W634A compat
+/// trim only, tables left inline).
+///
+/// Used by the cache-off install path, which evaluates the source with
+/// `eval_and_run_jobs` and therefore has neither a compiled entry to carry
+/// the lifted chunk nor a registered `__kyvelix_load_lazy_tables` host fn —
+/// evaluating a split source there would leave `__kyLazyTables()` empty and
+/// break entity/encoding decoding. Byte-identical to the W634A behaviour, so
+/// `KYVELIX_PRELUDE_CACHE=0` remains the full rollback.
+fn resolve_prelude_source_unsplit(source: &str) -> Option<Arc<str>> {
+    crate::prelude_split::fix_fp_lazy_prop_source(source)
+        .map(Arc::<str>::from)
+        .or_else(|| {
+            if source.len() >= JSC_COMPAT_TRIM_MIN_LEN {
+                crate::prelude_split::compat_trim(source).map(Arc::<str>::from)
+            } else {
+                None
+            }
+        })
+}
+
+fn resolve_prelude_source(source: &str) -> ResolvedPrelude {
     let ptr = source.as_ptr() as usize;
     let len = source.len();
     let sample = source_sample(source);
@@ -4119,7 +4185,11 @@ fn resolve_prelude_source(source: &str) -> (PreludeKey, Option<Arc<str>>) {
             .iter()
             .find(|e| e.ptr == ptr && e.len == len && e.sample == sample)
         {
-            return (e.key, e.effective.clone());
+            return ResolvedPrelude {
+                key: e.key,
+                effective: e.effective.clone(),
+                lazy_chunk: e.lazy_chunk.clone(),
+            };
         }
     }
     // KYVELIX-W432A: the fp prelude's lazy-property failure fix (a correctness
@@ -4129,16 +4199,32 @@ fn resolve_prelude_source(source: &str) -> (PreludeKey, Option<Arc<str>>) {
     // path has run since W385A/W392A, which this backend never applied, so
     // every JSC world and every `<iframe>` realm executed the untrimmed tail
     // (two full `globalThis` enumerations + 617 stub redefinitions).
-    // Fail-closed: `compat_trim` returns `None` on any anchor mismatch.
-    let effective = crate::prelude_split::fix_fp_lazy_prop_source(source)
-        .map(Arc::<str>::from)
-        .or_else(|| {
-            if len >= JSC_COMPAT_TRIM_MIN_LEN {
-                crate::prelude_split::compat_trim(source).map(Arc::<str>::from)
-            } else {
-                None
-            }
-        });
+    // KYVELIX-WKA9: the dom prelude now takes the **full split** instead —
+    // `split_with_strip(source, false)` lifts the eight encoding/IDNA/entity
+    // tables out of the main script (they become a chunk the first table
+    // reader loads on demand) *and* applies the same compatibility-tail trim.
+    // `strip_source = false` is required here: JSC keeps function source text
+    // visible through `Function.prototype.toString`, so the enum pass's
+    // class-source masking candidate pass must stay.
+    // Fail-closed: `split_with_strip` returns `None` on any anchor mismatch,
+    // and the W634A `compat_trim` fallback keeps the old behaviour.
+    let (effective, lazy_chunk) = if len >= JSC_COMPAT_TRIM_MIN_LEN
+        && lazy_tables::lazy_tables_enabled()
+    {
+        match crate::prelude_split::split_with_strip(source, false) {
+            Some(split) => (
+                Some(Arc::<str>::from(split.source.as_str())),
+                if split.lazy_tables.is_empty() {
+                    None
+                } else {
+                    Some(Arc::<str>::from(split.lazy_tables.as_str()))
+                },
+            ),
+            None => (resolve_prelude_source_unsplit(source), None),
+        }
+    } else {
+        (resolve_prelude_source_unsplit(source), None)
+    };
     let effective_src = effective.as_deref().unwrap_or(source);
     let key = PreludeKey::of(effective_src);
     if let Ok(mut guard) = SOURCE_MEMO.lock() {
@@ -4151,9 +4237,14 @@ fn resolve_prelude_source(source: &str) -> (PreludeKey, Option<Arc<str>>) {
             sample,
             key,
             effective: effective.clone(),
+            lazy_chunk: lazy_chunk.clone(),
         });
     }
-    (key, effective)
+    ResolvedPrelude {
+        key,
+        effective,
+        lazy_chunk,
+    }
 }
 
 /// KYVELIX-W541A: bounded in-memory JSC prelude cache (same entry/byte caps
@@ -4222,8 +4313,11 @@ impl JscPreludeCache {
         // compatibility-tail trim (`prelude_split::compat_trim`), so the key
         // and the compiled script see the trimmed source.
         // KYVELIX-W454A: key + effective source are memoized per source (see
-        // SOURCE_MEMO).
-        let (key, _effective) = resolve_prelude_source(source);
+        // SOURCE_MEMO). KYVELIX-WKA9: the memo also carries the lifted table
+        // chunk, which the compiled entry needs at install time.
+        let resolved = resolve_prelude_source(source);
+        let key = resolved.key;
+        let lazy_chunk = resolved.lazy_chunk;
         if let Some(hit) = self.mem_lookup(&key) {
             self.bump(|s| s.memory_hits += 1);
             return Some(hit);
@@ -4239,12 +4333,15 @@ impl JscPreludeCache {
                 }
                 self.bump(|s| s.disk_hits += 1);
                 // Reconstruct JscPreludeBytecode from disk blob.
-                let prelude = Arc::new(JscPreludeBytecode::from_bytes(
-                    key,
-                    blob.disk_bytes().to_vec(),
-                    blob.filename().to_string(),
-                    String::new(), // Source not stored in current disk format
-                ));
+                let prelude = Arc::new(
+                    JscPreludeBytecode::from_bytes(
+                        key,
+                        blob.disk_bytes().to_vec(),
+                        blob.filename().to_string(),
+                        String::new(), // Source not stored in current disk format
+                    )
+                    .with_lazy_chunk(lazy_chunk),
+                );
                 self.insert(Arc::clone(&prelude));
                 Some(prelude)
             }
@@ -4266,8 +4363,12 @@ impl JscPreludeCache {
         // trimmed text.
         // KYVELIX-W454A: resolve key + effective source once (memoized)
         // instead of hashing the 4.1 MB dom prelude twice per world.
-        let (key, effective) = resolve_prelude_source(source);
-        let source = effective.as_deref().unwrap_or(source);
+        // KYVELIX-WKA9: the resolved chunk travels with the compiled entry so
+        // `install` can register the lazy-table host fn per realm.
+        let resolved = resolve_prelude_source(source);
+        let key = resolved.key;
+        let lazy_chunk = resolved.lazy_chunk.clone();
+        let source = resolved.effective.as_deref().unwrap_or(source);
         if let Some(hit) = self.mem_lookup(&key) {
             if hit.is_executable() {
                 self.bump(|s| s.memory_hits += 1);
@@ -4278,19 +4379,30 @@ impl JscPreludeCache {
             DiskLoad::Hit(blob) => {
                 if blob.is_executable() {
                     self.bump(|s| s.disk_hits += 1);
-                    let prelude = Arc::new(JscPreludeBytecode::from_bytes(
-                        key,
-                        blob.disk_bytes().to_vec(),
-                        blob.filename().to_string(),
-                        String::new(),
-                    ));
+                    let prelude = Arc::new(
+                        JscPreludeBytecode::from_bytes(
+                            key,
+                            blob.disk_bytes().to_vec(),
+                            blob.filename().to_string(),
+                            String::new(),
+                        )
+                        // KYVELIX-WKA9: a disk blob carries no source, so the
+                        // chunk must come from the resolved source.
+                        .with_lazy_chunk(lazy_chunk.clone()),
+                    );
                     self.insert(Arc::clone(&prelude));
                     return Ok(prelude);
                 }
             }
             DiskLoad::Miss | DiskLoad::Corrupt => {}
         }
-        let compiled = Arc::new(JscPreludeBytecode::compile_with_key(ctx, source, filename, key)?);
+        let compiled = Arc::new(JscPreludeBytecode::compile_with_key(
+            ctx,
+            source,
+            filename,
+            key,
+            lazy_chunk,
+        )?);
         self.insert(Arc::clone(&compiled));
         // KYVELIX-W383A: publish to disk ONLY when real bytecode exists.
         // This backend has no bytecode serializer yet (`bytecode` is empty),
@@ -4409,19 +4521,36 @@ pub fn jsc_install_prelude(
         // KYVELIX-W634A: the effective source also carries the dom-prelude
         // compat trim, and `resolve_prelude_source` memoizes it — so this
         // fallback can never install a different prelude than the cache path.
-        let (_, effective) = resolve_prelude_source(source);
-        let source = effective.as_deref().unwrap_or(source);
+        // KYVELIX-WKA9: the lifted table chunk rides along, so the fallback
+        // registers the lazy-table host fn exactly like the cache path.
+        let resolved = resolve_prelude_source(source);
+        let source = resolved.effective.as_deref().unwrap_or(source);
         let fallback = JscPreludeBytecode::from_source(
             wrapper.0.key,
             source.to_string(),
             wrapper.0.filename.clone(),
-        );
+        )
+        .with_lazy_chunk(resolved.lazy_chunk);
         return fallback.install(jsc_ctx);
     }
     // KYVELIX-W477A: the cache entry retains no source; pass the (fixed)
     // source so a group that has no compiled script yet can parse it.
-    let (_, effective) = resolve_prelude_source(source);
-    let src = effective.as_deref().unwrap_or(source);
+    let resolved = resolve_prelude_source(source);
+    let src = resolved.effective.as_deref().unwrap_or(source);
+    // KYVELIX-WKA9: a mem-cache hit carries its own chunk (set at compile
+    // time); only a chunk-less entry (e.g. a disk blob) needs the resolved
+    // one, which `install_with_source` cannot attach — so hand it over here.
+    if wrapper.0.lazy_chunk.is_none() && resolved.lazy_chunk.is_some() {
+        let entry = JscPreludeBytecode {
+            key: wrapper.0.key,
+            filename: wrapper.0.filename.clone(),
+            scripts: Mutex::new(Vec::new()),
+            bytecode: Vec::new(),
+            source: src.to_string(),
+            lazy_chunk: resolved.lazy_chunk,
+        };
+        return entry.install(jsc_ctx);
+    }
     wrapper.0.install_with_source(jsc_ctx, src)
 }
 
