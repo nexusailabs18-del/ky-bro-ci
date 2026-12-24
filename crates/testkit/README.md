@@ -222,10 +222,199 @@ beyond one run). The full profile is the reviewer command. Neither needs the
 workspace: ship the release artifact directory and the
 `kyvelix-gate-runner` bin from the same build.
 
+## W434 extraction-resource policy gate (WKA15)
+
+`kyvelix-gate-runner w434` (alias `policy`) re-derives the W434/W442A
+"0 violations" claim **from a release artifact**. It previously lived only in
+the `kyvelix-w434` testkit binary, which is not one of the six shipped bins, so
+every published claim needed a source build.
+
+```sh
+kyvelix-gate-runner w434 --artifact /path/to/release-artifact/ --json -
+```
+
+No corpus, no Node, no workspace: the fixture pages (a clean inline-only page
+and an external CSS + 4 images + font + video page) are embedded in the
+gate-runner binary and served from an in-process `127.0.0.1` socket. Each arm
+spawns the shipped engine on `--port` (default 10775, arms use +1, +2, …) and
+the server logs every request by type with arrival times; the verdict is
+[`testkit::w434`](src/w434.rs)'s `check_policy` over that log.
+
+| arm | page | engine config | gate |
+|---|---|---|---|
+| `clean/extraction` | inline CSS + `data:` image/font | `KYVELIX_EXTRACTION_MODE=1` | **strict**: 0 visual requests |
+| `visual/extraction` | external CSS/img/font/video | `KYVELIX_EXTRACTION_MODE=1` (published config) | 0 image/media/font (a stylesheet for the CSS visibility walk is the sanctioned lazy escalation) |
+| `visual/extraction+block` | same | `… + KYVELIX_BLOCK_VISUAL_RESOURCES=1` (W442A F1/F2) | **strict**: 0 stylesheet/image/font/media |
+| `visual/render` | same | full render | **negative control**: the server must observe `Image` + `Stylesheet`, or the run fails |
+
+The negative control is the point: a gate that only ever prints `0` cannot
+prove it is measuring the engine. On a healthy pin the render arm fetches
+`Stylesheet`, `Image` and `Media` (it never fetches `Font` — the Font Loading
+API is a readme.md §17 P0 gap, so the negative control requires
+`Image`+`Stylesheet` and *reports* the other classes), trips the strict policy,
+while both extraction arms stay at zero. The published extraction config in
+this run fetched **no** external stylesheet either (0/0/0/0), so the strict and
+relaxed rules agree on this pin — the output always shows both, including the
+one-stylesheet case when a page's visibility walk does pull the sheet.
+
+Output: one row per arm with per-type counts (Document/Script/Stylesheet/
+Image/Font/Media), `VIOLATION …` lines, `policy violations = N |
+W434A_POLICY_DONE`, and a `W434A_GATE_PASS|FAIL` verdict. JSON records engine
+path/size/sha256/commit, per-arm `types`, `detected`, `violations_strict` and
+`violations`. Exit codes: **0** every gated arm passed, **1** a gate failed
+(a failed arm or an unproven negative control), **2** setup error (bad args,
+missing engine, busy port).
+
+### Example run (WKA15 CI build `23b9c7a3`, engine sha256 `f49267d1…`)
+
+```sh
+kyvelix-gate-runner w434 \
+  --artifact /mnt/sharedata/kybro-ci-artifacts/23b9c7a39c8e4336cf28eb501a0517621f72894e/
+```
+
+```
+engine   : …/23b9c7a3…/kyvelix (25,564,360 B, sha256 f49267d160517145…)
+commit   : 23b9c7a39c8e4336cf28eb501a0517621f72894e
+backend  : quickjs
+| arm | mode | ready ms | Document | Script | Stylesheet | Image | Font | Media | violations | verdict |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---|
+| clean/extraction | extraction | 10 | 1 | 0 | 0 | 0 | 0 | 0 | 0 | PASS |
+| visual/extraction | extraction | 13 | 1 | 0 | 0 | 0 | 0 | 0 | 0 | PASS |
+| visual/extraction+block | extraction+block | 11 | 1 | 0 | 0 | 0 | 0 | 0 | 0 | PASS |
+| visual/render | render | 35 | 1 | 0 | 1 | 4 | 0 | 1 | 0 | PASS |
+  visual/render: detected ["Image", "Stylesheet", "Media"]
+  note visual/render: 3 strict-policy difference(s), permitted by the arm rule …
+[w434] policy violations = 0 | W434A_POLICY_DONE
+[w434] arms 4 · negative control on | W434A_GATE_PASS
+```
+
+The render row is the detection proof: 4 images, 1 stylesheet and 1 media
+request observed and flagged by the strict policy, while the two extraction
+arms are 0/0/0/0. A broken configuration fails loudly: `--js-backend
+no-such-backend` makes every arm fail to spawn and the gate exits **1** with the
+per-arm `arm failed:` violations in the JSON — it never prints a silent `0`.
+
+## Hydration gate + API-surface gate (WKA18)
+
+`kyvelix-gate-runner hydration` (alias `wka18`) answers a failure class **no
+existing gate could see**: a page whose own JS throws on a missing DOM/BOM API
+and whose error boundary then replaces the document. On 2026-12-24 two major
+sites silently extracted **0–70 chars** this way (react.dev, nextjs.org) while
+the fingerprint and frame gates both passed — they measure surfaces that keep
+working while hydration is dead.
+
+```sh
+# both gates, all four arms (extraction + render) × (native + prelude DOM model)
+kyvelix-gate-runner hydration --artifact /path/to/release-artifact/
+
+# one gate, fast: API surface only, shipped extraction config
+kyvelix-gate-runner wka18 --only api --modes extraction --json -
+```
+
+No corpus, no Node, no workspace: the fixtures and the probe page are embedded
+in the gate-runner binary and served from an in-process `127.0.0.1` socket; the
+shipped engine is driven over CDP. Every arm sets
+`KYVELIX_NATIVE_DOM=1|0` explicitly, because the bug is a **two-model**
+divergence: WKA11 measured `ChildNode.after` present on the prelude JS DOM but
+missing on the native Rust-arena model.
+
+### Gate 1 — hydration
+
+Two fixtures shaped like the real failures (React-19-shaped and
+Next-App-Router-shaped). Each performs the commit a real framework does —
+comment-marker insertion through `after`/`before`/`replaceWith`, a
+`visualViewport` layout-effect subscription, class/style commit work,
+font-ready/microtask checks — and, **exactly like React 19 / Next**, replaces
+the document on any throw (`<html id="__error__">` /
+`<html id="__next_error__">`) and records `window.__fixtureResult`.
+
+| check | assertion |
+|---|---|
+| `page-complete` | the fixture document parsed to its end. `render` arms require `document.readyState === 'complete'`; `extraction` arms also accept the fixture's own post-parse sentinel, because extraction mode suppresses the load tail (the WKA15 contract) |
+| `hydration-ok` | `window.__fixtureResult === 'HYDRATED_OK'` (`ERROR_BOUNDARY` / `NEXT_ERROR_BOUNDARY` is the framework's own verdict) |
+| `extracted-text` | the **engine's** `Kyvelix.extract` text is at least the fixture's server-rendered visible text (non-whitespace chars, so block joining cannot skew it: 66 for React-19, 41 for Next). The React-19 error page is 54 chars — this is the "silently 0–70 chars" guard |
+| `root-intact` | `<html>` was not re-tagged `__error__`/`__next_error__`, the root element still carries `data-wka18="react19|nextjs"`, and the body does not read "Application error". This is what catches the Next boundary (its 70-char error page is above the 41 threshold) |
+| `no-missing-api-error` | no uncaught page error (window `error` / `unhandledrejection`, or a recorded hydration-step throw) mentions a missing API — `is not a function`, `is not defined`, `Cannot read propert`, `is not a constructor`, … |
+
+Arms: `{extraction, render}` × `{native, prelude}` × `{react19, nextjs}` = 8
+fixture runs × 5 checks = **40 gated checks**.
+
+### Gate 2 — API surface
+
+A trimmed WKA11 probe: a **curated** table (`API_NAMES` in
+`src/hydration_gate.rs`) of names Chrome 131 has and that actually broke sites,
+evaluated on **both** DOM models in one `Runtime.evaluate`:
+
+* `Element`/`Text`/`Comment` `after` / `before` / `replaceWith` (React 19
+  hydration commit, Next flight rows);
+* `visualViewport.addEventListener` / `removeEventListener` / `dispatchEvent`
+  (react-dom `ViewportMetrics`, Next top-window listener);
+* `ResizeObserver.observe` / `unobserve` / `disconnect` (React 19 dev overlay,
+  Next router);
+* `document.fonts.add` / `load` / `check` / `forEach` / `[Symbol.iterator]` /
+  `size` (font-ready paths);
+* EventTarget on `performance`, `screen` and `document.fonts`
+  (`addEventListener` / `removeEventListener` / `dispatchEvent`).
+
+The probe expression is generated from the Rust table, so probe and expectation
+cannot drift (a unit test asserts every id appears). Two checks per arm:
+`model-obtained` (the arm really is the DOM model it claims, classified by the
+WKA11 marker keys) and `api-surface` (no curated name is missing).
+
+The Chrome-absent set (`document.createEventObject`, `window.attachEvent`,
+`window.event`) is **reported as evidence, never gated**, so a "fix" cannot
+quietly add non-Chrome surface.
+
+Output: a per-check tube table (`PASS`/`FAIL` per check per arm), `FAIL …`
+lines carrying the observed value, `checks N failed M |
+WKA18_HYDRATION_DONE` and a `WKA18_GATE_PASS|FAIL` verdict. JSON records engine
+path/size/sha256/commit, every fixture's diagnostics (`ready_state`,
+`fixture_result`, `html_id`, `root_marker`, `body_len`, `extract_len`,
+`page_errors`, the step log) and every API name's `typeof`. Exit codes: **0**
+every gated check passed, **1** a check failed, **2** setup error (bad args,
+missing engine, busy port).
+
+**Do not weaken a FAIL.** If the gate fails on the current artifact the fix is
+in the engine (`cdp` prelude / `native_dom`), not in the gate: WKA11's causal
+A/B proved the ChildNode + `visualViewport` pair is exhaustive for the
+Next-shaped fixture.
+
+## Release checklist — which gates an artifact can actually verify
+
+The release artifact under `/mnt/sharedata/kybro-ci-artifacts/<commit>/` ships
+**six** bins: `kyvelix`, `kyvelix-gate-runner`, `kyvelix-replay`,
+`kyvelix-scrape`, `kyvelix-soak`, `kyvelix-wpt` (`kyvelix.sha256` covers all
+six). Any other testkit binary — `kyvelix-bench-gate`, `kyvelix-test262`, the
+`kyvelix-w4xx` diagnostics — is **not shipped** and cannot be used for a
+release claim.
+
+| claim / gate | artifact-runnable | how | prerequisites / why not |
+|---|---|---|---|
+| m3-playwright | ✅ | `kyvelix-gate-runner --only m3-playwright --engine-bin ART/kyvelix` | Node + repo `tests/` scripts; engine is the artifact pin |
+| puppeteer / selenium / har | ✅ | `--only puppeteer,selenium,har` | Node + repo `tests/` + fixture server |
+| fp-gate (engine contract) | ✅ | `kyvelix-gate-runner verify` (W763A arm) or `--only fp-gate` | engine-only in `verify`; the 49-rule variant shells to `fp_lint` |
+| bench-gate | ⚠️ equivalents only | `verify` startup + soak arms | `kyvelix-bench-gate` is **not** in the six bins; CDP-RTT/RSS gate needs a source build (`cargo build -p testkit --bins`) |
+| ja4-gate | ❌ source-only | `cargo test -p net --test ja4_live` | it is a Rust test, not a bin |
+| **W434 extraction-resource policy** | ✅ **new (WKA15)** | `kyvelix-gate-runner w434 --artifact ART/` | was source-only via the unshipped `kyvelix-w434`; the verdict now lives in the shipped gate-runner |
+| **hydration (hydration breaks a page)** | ✅ **new (WKA18)** | `kyvelix-gate-runner hydration --artifact ART/` (alias `wka18`) | embedded fixtures + loopback server; catches the "error boundary replaced the document / 0–70 chars" class the fingerprint and frame gates miss |
+| **API surface (Chrome-131 DOM/BOM names)** | ✅ **new (WKA18)** | `kyvelix-gate-runner wka18 --only api --artifact ART/` | same subcommand; curated `after/before/replaceWith`, `visualViewport`, `ResizeObserver`, `document.fonts`, EventTarget on performance/screen/fonts, on both DOM models |
+| replay A==C | ✅ | `kyvelix-replay --engine ART/kyvelix …` | needs the loopback fixture corpus (generated under `/tmp/opencode`) |
+| soak / scrape TTE / startup / retention | ✅ | `kyvelix-soak`, `kyvelix-scrape`, `kyvelix-gate-runner verify` | live sites only for TTE |
+| WPT | ✅ corpus | `kyvelix-wpt` + frozen corpus | corpus is frozen in the CI archive |
+| Test262 | ❌ source-only | `kyvelix-test262` (not shipped) | build from source; frozen corpus is in the CI archive |
+
+Rule for future waves: a gate may only be quoted as "artifact-verified" if the
+bin that computes it is one of the six shipped bins (or a `gate-runner`
+subcommand). Otherwise write "source-only" and name the command actually run.
+
 ## Other runners
 
 * `kyvelix-gate-runner` (no subcommand) — the 7 release gates
   (`--list`, `--only`, `--skip-missing`).
+* `kyvelix-gate-runner w434` (alias `policy`) — the W434 extraction-resource
+  policy gate from a release artifact (see above).
+* `kyvelix-gate-runner hydration` (alias `wka18`) — the WKA18 hydration gate +
+  API-surface gate from a release artifact (see above).
 * `kyvelix-soak --tabs 100` — soak driver (fixture corpus + per-tab table).
 * `kyvelix-scrape --url … --runs N` — TTE benchmark with CSVs/JSON.
 * `kyvelix-wpt`, `kyvelix-test262`, `kyvelix-replay` — corpus harnesses.

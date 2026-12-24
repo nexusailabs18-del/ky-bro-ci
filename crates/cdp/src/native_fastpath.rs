@@ -360,6 +360,14 @@ pub fn extract_html_json(html: &str, params: &Value) -> Result<Value, String> {
     if let Some(base) = opts.base_url.as_deref() {
         doc.set_base_url_str(base);
     }
+    // KYVELIX-WKA21: opt-in stylesheet visibility plan (default OFF ⇒ this is
+    // a no-op and the reply is byte-identical to the pre-WKA21 engine). The
+    // `html`-string path is synchronous, so only same-document `<style>`
+    // sheets are applied here — external sheets are fetched exclusively on the
+    // async `Kyvelix.extract` live path (`dispatch::native_extract`).
+    if crate::vis_extract::enabled() {
+        let _ = crate::vis_extract::apply_inline_vis(&mut doc);
+    }
     let e = dom::extract_document_compact(&doc, &opts).map_err(|e| e.to_string())?;
     Ok(extraction_json(&e))
 }
