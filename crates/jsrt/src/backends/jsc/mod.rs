@@ -34,7 +34,16 @@
 //! * GC: `JSGarbageCollect`;
 //! * deadlines / interrupts: `JSContextGroupSetExecutionTimeLimit`
 //!   (a private-header symbol exported by the system library — see
-//!   [`ffi`]), verified empirically on this box before use.
+//!   [`ffi`]), verified empirically on this box before use;
+//! * memory guard (KYVELIX-WKA13/WKA22): a per-page budget
+//!   (`KYVELIX_JS_MEMORY_LIMIT_MB`, default 1.5 GiB) enforced by that same
+//!   watchdog trampoline (cheap cached RSS delta during an eval), a sticky
+//!   eval-entry veto, and a group-cached live-heap backstop that only runs
+//!   after the world's RSS already grew past its budget — JSC's C API exposes
+//!   no hard heap cap, so the backend supplies one. **Default on** since
+//!   WKA22 (`KYVELIX_JS_MEMORY_GUARD_JSC=0` disables it,
+//!   `KYVELIX_JSC_GUARD_LAYERS` selects layers for cost measurement). See
+//!   `crate::mem_guard`.
 //!
 //! ## Known gaps (honest list)
 //!
@@ -74,30 +83,26 @@
 //! guarantees they do not race.
 
 pub(crate) mod ffi;
-/// KYVELIX-WKA9: the lazy encoding/IDNA/entity table loader (per-realm host
-/// fn + group-cached `JSScriptRef`), plus its A/B kill switch.
-mod lazy_tables;
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
-use std::sync::LazyLock;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::LazyLock;
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::time::{Duration, Instant};
 
+use crate::engine::PreludeBytecode as EnginePreludeBytecode;
 use crate::engine::{
     EngineFeature, InstallMode, JsContextHandle, JsEngine, JsError, JsEventLoop, JsRuntimeHandle,
-    JsValueHandle, PreludeBytecode, PreludeCacheStats, PreludeKey, RuntimeOptions, TimerHandle, WebApiRegistry,
+    JsValueHandle, PreludeBytecode, PreludeCacheStats, PreludeKey, RuntimeOptions, TimerHandle,
+    WebApiRegistry,
 };
 use crate::prelude_disk::{
-    blob_checksum, file_name, PRELUDE_PREFIX, DISK_MAGIC, DISK_HEADER_LEN,
-    MAX_BLOB_BYTES, MAX_FILENAME_BYTES,
+    blob_checksum, file_name, DISK_HEADER_LEN, DISK_MAGIC, MAX_BLOB_BYTES, MAX_FILENAME_BYTES,
+    PRELUDE_PREFIX,
 };
-use crate::engine::PreludeBytecode as EnginePreludeBytecode;
 use crate::protocol::RemoteObject;
-use crate::snapshot::{
-    LruSlab, PRELUDE_CACHE_MAX_BYTES, PRELUDE_CACHE_MAX_ENTRIES,
-};
+use crate::snapshot::{LruSlab, PRELUDE_CACHE_MAX_BYTES, PRELUDE_CACHE_MAX_ENTRIES};
 
 /// Polling quantum for the execution-time limit, in seconds.
 ///
@@ -203,7 +208,10 @@ fn prof_enabled() -> bool {
         None => false,
         Some(v) => {
             let s = v.to_string_lossy();
-            !(s.is_empty() || s == "0" || s.eq_ignore_ascii_case("false") || s.eq_ignore_ascii_case("off"))
+            !(s.is_empty()
+                || s == "0"
+                || s.eq_ignore_ascii_case("false")
+                || s.eq_ignore_ascii_case("off"))
         }
     })
 }
@@ -226,6 +234,39 @@ static P_WORLD_NS: AtomicU64 = AtomicU64::new(0);
 static P_WORLD_N: AtomicU64 = AtomicU64::new(0);
 static P_PRELUDE_NS: AtomicU64 = AtomicU64::new(0);
 static P_PRELUDE_N: AtomicU64 = AtomicU64::new(0);
+
+// KYVELIX-WKA25: per-call marshalling attribution for the JSC host-fn lane.
+//
+// The JSC profiler already split eval from host-call wall time, but a host
+// call is three different costs: (a) converting the JS arguments into seam
+// handles, (b) the closure itself, (c) converting the closure's JSON reply
+// back into a JS value. A page that makes tens of thousands of DOM calls
+// pays (a)+(c) every time, so they are counted separately here — the JSC
+// counterpart of the QuickJS W470A `args=` / `json=` counters — together
+// with a per-host-fn table so the dominant binding can be named.
+//
+// All of it is gated on `KYVELIX_JSC_PROFILE=1`; when the profiler is off
+// every hook is one `OnceLock` bool load (the `Instant::now` pair is only
+// taken when `t.is_some()`).
+static P_HOST_JSON_NS: AtomicU64 = AtomicU64::new(0);
+static P_HOST_ARGS_NS: AtomicU64 = AtomicU64::new(0);
+
+fn host_name_stats() -> &'static Mutex<HashMap<Arc<str>, (u64, u64)>> {
+    static S: OnceLock<Mutex<HashMap<Arc<str>, (u64, u64)>>> = OnceLock::new();
+    S.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+/// Record one host call's wall time under its name (count, ns).
+fn host_name_record(name: &str, ns: u64) {
+    if !prof_enabled() {
+        return;
+    }
+    if let Ok(mut g) = host_name_stats().lock() {
+        let e = g.entry(Arc::from(name)).or_insert((0, 0));
+        e.0 += 1;
+        e.1 += ns;
+    }
+}
 
 #[inline]
 fn prof_add(sum: &AtomicU64, n: &AtomicU64, max: Option<&AtomicU64>, ns: u64) {
@@ -276,6 +317,20 @@ fn prof_start_monitor() {
                     d(9), ms(d(8)),
                     d(11), ms(d(10)),
                     P_PRELUDE_N.load(Ordering::Relaxed), ms(P_PRELUDE_NS.load(Ordering::Relaxed)),
+                );
+                // KYVELIX-WKA25: marshalling split + the hot host fns.
+                let mut top = String::new();
+                if let Ok(g) = host_name_stats().lock() {
+                    let mut v: Vec<(&Arc<str>, &(u64, u64))> = g.iter().collect();
+                    v.sort_by(|a, b| b.1 .1.cmp(&a.1 .1));
+                    for (name, (calls, ns)) in v.into_iter().take(8) {
+                        top.push_str(&format!(" {}={}c/{:.0}ms", name, calls, ms(*ns)));
+                    }
+                }
+                eprintln!(
+                    "[JSCPROF-MARSHAL] args={:.0}ms json={:.0}ms | top:{top}",
+                    ms(P_HOST_ARGS_NS.load(Ordering::Relaxed)),
+                    ms(P_HOST_JSON_NS.load(Ordering::Relaxed)),
                 );
                 prev = cur;
             }
@@ -338,7 +393,10 @@ type JsonHostFn = dyn Fn(&mut dyn JsContextHandle, &[Box<dyn JsValueHandle>]) ->
 
 /// Engine-agnostic live-JS-returning host function (the `register_fn_js`
 /// shape — the cross-realm handoff primitive).
-type LiveHostFn = dyn Fn(&mut dyn JsContextHandle, &[Box<dyn JsValueHandle>]) -> Result<Box<dyn JsValueHandle>, String>
+type LiveHostFn = dyn Fn(
+        &mut dyn JsContextHandle,
+        &[Box<dyn JsValueHandle>],
+    ) -> Result<Box<dyn JsValueHandle>, String>
     + Send
     + Sync
     + 'static;
@@ -438,7 +496,9 @@ fn shared_group() -> Arc<JscGroup> {
     }
     let n = group_pool_size();
     if n <= 1 {
-        return SHARED_GROUP.get_or_init(|| Arc::new(JscGroup::new())).clone();
+        return SHARED_GROUP
+            .get_or_init(|| Arc::new(JscGroup::new()))
+            .clone();
     }
     let pool = GROUP_POOL.get_or_init(|| (0..n).map(|_| OnceLock::new()).collect());
     // KYVELIX-W461A: least-loaded assignment (round-robin tie-break) instead
@@ -449,7 +509,9 @@ fn shared_group() -> Arc<JscGroup> {
     // first N tabs each create one group (lazy pool growth).
     let start = GROUP_NEXT.fetch_add(1, Ordering::Relaxed);
     let live_of = |slot: &OnceLock<Arc<JscGroup>>| {
-        slot.get().map(|g| g.live.load(Ordering::Relaxed)).unwrap_or(0)
+        slot.get()
+            .map(|g| g.live.load(Ordering::Relaxed))
+            .unwrap_or(0)
     };
     let mut best = start % pool.len();
     let mut best_live = live_of(&pool[best]);
@@ -471,7 +533,11 @@ pub fn group_live_counts() -> Vec<usize> {
     match GROUP_POOL.get() {
         Some(pool) => pool
             .iter()
-            .map(|slot| slot.get().map(|g| g.live.load(Ordering::Relaxed)).unwrap_or(0))
+            .map(|slot| {
+                slot.get()
+                    .map(|g| g.live.load(Ordering::Relaxed))
+                    .unwrap_or(0)
+            })
             .collect(),
         None => Vec::new(),
     }
@@ -563,7 +629,7 @@ impl JsEngine for JscEngine {
         "jsc"
     }
 
-    fn new_runtime(&self, _options: RuntimeOptions) -> Result<Box<dyn JsRuntimeHandle>, JsError> {
+    fn new_runtime(&self, options: RuntimeOptions) -> Result<Box<dyn JsRuntimeHandle>, JsError> {
         // KYVELIX-W439A: the system JSC library is dlopen'd here (on first
         // JSC runtime creation) rather than linked via DT_NEEDED, so
         // QuickJS-only processes never pay the ~5.7 ms loader + ~8.8 MB RSS
@@ -573,7 +639,32 @@ impl JsEngine for JscEngine {
         // JSC has no runtime/context split to configure here: every
         // context is its own global context, and every context this
         // runtime creates shares one context group (see `JscRuntime`).
-        Ok(Box::new(JscRuntime::new()))
+        //
+        // KYVELIX-WKA22: two bounds, because two different quantities matter:
+        // the BURST budget (`KYVELIX_JS_MEMORY_LIMIT_MB`, 1536 MiB) catches a
+        // runaway that allocates inside one evaluation — the hostile signal,
+        // bounded well under 2 GB; and the LIFETIME ceiling
+        // (`KYVELIX_JSC_MEMORY_LIFETIME_MB`, 2048 MiB) catches a page that
+        // trickles allocations across many evals, which must be above the
+        // engine's legitimate frame-heavy worst case (a 105-realm fixture
+        // measured 1.73 GiB of growth, WKA22). An explicit
+        // `RuntimeOptions::memory_limit` is enforced exactly as given.
+        // Escape hatch for the whole guard: `KYVELIX_JS_MEMORY_GUARD_JSC=0`.
+        let (mem_limit, life_limit) = match options.memory_limit {
+            Some(bytes) => (bytes as u64, bytes as u64),
+            None if crate::mem_guard::jsc_guard_enabled() => {
+                let burst = crate::runtime::engine_default_memory_limit() as u64;
+                (burst, crate::mem_guard::jsc_lifetime_budget(burst))
+            }
+            None => (0, 0),
+        };
+        if mem_limit > 0 {
+            crate::mem_guard::note_limit("jsc", mem_limit as usize);
+            if life_limit != mem_limit {
+                crate::mem_guard::note_lifetime_limit(life_limit as usize);
+            }
+        }
+        Ok(Box::new(JscRuntime::with_limits(mem_limit, life_limit)))
     }
 
     fn supports(&self, feature: EngineFeature) -> bool {
@@ -623,10 +714,7 @@ impl JsEngine for JscEngine {
             // prelude / any non-fp source). KYVELIX-W634A: the same funnel now
             // also carries the dom-prelude compat trim, so the cache-off path
             // evaluates exactly the source the cache-on path compiles.
-            // KYVELIX-WKA9: the cache-off path deliberately stays **unsplit**
-            // (tables inline): it has no compiled entry to carry the lifted
-            // chunk and no lazy-table host fn registered.
-            let effective = resolve_prelude_source_unsplit(source);
+            let (_, effective) = resolve_prelude_source(source);
             let source = effective.as_deref().unwrap_or(source);
             let mode = ctx
                 .eval_and_run_jobs(source, "prelude")
@@ -690,6 +778,14 @@ pub struct JscRuntime {
     /// released exactly once when the runtime and all its worlds are
     /// gone.
     group: Arc<JscGroup>,
+    /// KYVELIX-WKA13: this runtime's per-page memory budget in bytes
+    /// (`0` = unlimited). Enforced by [`JscShared`] (see
+    /// `crate::mem_guard`).
+    memory_limit: u64,
+    /// KYVELIX-WKA22: this runtime's lifetime ceiling in bytes — the budget
+    /// of *total* page growth (many evals / many frame realms), as opposed to
+    /// `memory_limit`'s per-eval burst budget. `0` = unlimited.
+    memory_lifetime_limit: u64,
 }
 
 impl Default for JscRuntime {
@@ -700,10 +796,27 @@ impl Default for JscRuntime {
 
 impl JscRuntime {
     pub fn new() -> Self {
+        Self::with_memory_limit(0)
+    }
+
+    /// KYVELIX-WKA13: a runtime whose page budget is `memory_limit` bytes
+    /// (`0` = unlimited).
+    /// KYVELIX-WKA13: a runtime whose page budget is `memory_limit` bytes
+    /// (`0` = unlimited). WKA22: the lifetime ceiling equals the budget.
+    pub fn with_memory_limit(memory_limit: u64) -> Self {
+        Self::with_limits(memory_limit, memory_limit)
+    }
+
+    /// KYVELIX-WKA22: a runtime with a per-eval burst budget and a larger
+    /// lifetime ceiling (see `crate::mem_guard`).
+    pub fn with_limits(memory_limit: u64, memory_lifetime_limit: u64) -> Self {
+        prof_start_monitor();
         Self {
             contexts: Mutex::new(Vec::new()),
             interrupt: Mutex::new(None::<Arc<dyn Fn() -> bool + Send + Sync>>),
             group: shared_group(),
+            memory_limit,
+            memory_lifetime_limit,
         }
     }
 
@@ -729,7 +842,8 @@ unsafe impl Sync for JscRuntime {}
 
 impl JsRuntimeHandle for JscRuntime {
     fn new_context(&self) -> Result<Box<dyn JsContextHandle>, JsError> {
-        self.new_context_concrete().map(|c| Box::new(c) as Box<dyn JsContextHandle>)
+        self.new_context_concrete()
+            .map(|c| Box::new(c) as Box<dyn JsContextHandle>)
     }
 
     fn set_interrupt_handler(&self, handler: Box<dyn Fn() -> bool + Send + Sync>) {
@@ -776,21 +890,29 @@ impl JscRuntime {
     /// The context shares this runtime's context group (see [`JscGroup`]),
     /// so builtins and the VM are shared across worlds.
     pub fn new_context_concrete(&self) -> Result<JscContext, JsError> {
-        let t = if prof_enabled() { Some(Instant::now()) } else { None };
+        let t = if prof_enabled() {
+            Some(Instant::now())
+        } else {
+            None
+        };
         // SAFETY: creating a global context in the runtime's shared group
         // allocates a fresh context; the resulting pointer is owned by the
         // `JscShared` we wrap it in and released in its `Drop`. The group
         // outlives the context because both the runtime and the `JscShared`
         // hold an `Arc<JscGroup>`.
-        let raw = unsafe {
-            ffi::JSGlobalContextCreateInGroup(self.group.raw(), std::ptr::null_mut())
-        };
+        let raw =
+            unsafe { ffi::JSGlobalContextCreateInGroup(self.group.raw(), std::ptr::null_mut()) };
         if raw.is_null() {
             return Err(JsError::Engine(
                 "jsc: JSGlobalContextCreateInGroup returned null".to_string(),
             ));
         }
-        let shared = Arc::new(JscShared::new(raw, self.group.clone()));
+        let shared = Arc::new(JscShared::new(
+            raw,
+            self.group.clone(),
+            self.memory_limit,
+            self.memory_lifetime_limit,
+        ));
         if let Some(t) = t {
             prof_add(&P_WORLD_NS, &P_WORLD_N, None, t.elapsed().as_nanos() as u64);
         }
@@ -814,7 +936,9 @@ impl JscRuntime {
         // host zone/locale, so this is where both get the realm's origin and
         // the persona's zone/locale.
         if crate::engine_extras::enabled() {
-            let mut install_ctx = JscContext { shared: Arc::clone(&ctx.shared) };
+            let mut install_ctx = JscContext {
+                shared: Arc::clone(&ctx.shared),
+            };
             crate::engine_extras::install(&mut install_ctx)?;
         }
         Ok(ctx)
@@ -838,6 +962,51 @@ impl Drop for JscDeadlineGuard<'_> {
         *self.shared.deadline.lock().unwrap() = self.prev;
         // Outside the lock: `refresh_limit` reads `deadline` itself.
         self.shared.refresh_limit();
+    }
+}
+
+/// Throttle for the JSC eval-entry live-heap check: `JSGetMemoryUsageStatistics`
+/// walks every live cell, so it is sampled at most twice a second.
+const MEMORY_HEAP_CHECK_MS: u64 = 500;
+
+/// KYVELIX-WKA22: per-VM-group cache TTL for the live-heap sample
+/// (`JSGetMemoryUsageStatistics`). The number is the **group** heap, so one
+/// walk answers for every realm of the page — the WKA13 per-realm walk is
+/// what blew the 105-realm WPT fixture's script budget.
+const MEMORY_HEAP_SAMPLE_MS: u64 = 500;
+
+/// KYVELIX-WKA22: TTL for the process-RSS sample taken at an eval's window
+/// open (the baseline the watchdog measures the delta from). 5 ms keeps the
+/// baseline effectively "now" while a burst of evals shares one `statm` read.
+const MEMORY_RSS_BASE_TTL_MS: u64 = 5;
+
+/// KYVELIX-WKA22: TTL for the process-RSS sample read from the watchdog
+/// trampoline. The trampoline only fires every `INTERRUPT_QUANTUM_SECS`
+/// (50 ms) of CPU, so a 20 ms TTL re-reads exactly once per quantum and lets
+/// concurrent worlds share the sample.
+const MEMORY_TRAMPOLINE_TTL_MS: u64 = 20;
+
+/// Wall-clock milliseconds since the epoch (throttling only).
+fn now_millis() -> u64 {
+    crate::mem_guard::epoch_millis()
+}
+
+/// KYVELIX-WKA13: RAII guard for one engine call's memory window.
+///
+/// Restores the nesting depth and disarms the RSS baseline on every return
+/// path (including a panic unwinding through an eval), so one page's window
+/// can never leak into a later call — the same contract `JscDeadlineGuard`
+/// gives the eval budget.
+struct JscMemoryWindow<'a> {
+    shared: &'a JscShared,
+}
+
+impl Drop for JscMemoryWindow<'_> {
+    fn drop(&mut self) {
+        if self.shared.memory_window.fetch_sub(1, Ordering::SeqCst) == 1 {
+            self.shared.memory_rss_base.store(0, Ordering::SeqCst);
+            self.shared.refresh_limit();
+        }
     }
 }
 
@@ -870,6 +1039,14 @@ struct JscGroup {
     gc_calls: AtomicUsize,
     /// KYVELIX-W461A: closed worlds since the last teardown full GC.
     closed_since_gc: AtomicUsize,
+    /// KYVELIX-WKA22: epoch-millis of the last live-heap sample of this
+    /// group's heap (`0` = never sampled).
+    heap_sample_ms: AtomicU64,
+    /// KYVELIX-WKA22: the last live-heap sample in bytes (`0` = none yet).
+    heap_sample_bytes: AtomicU64,
+    /// KYVELIX-WKA22: how many times `JSGetMemoryUsageStatistics` was walked
+    /// for this group (attribution / log numbering).
+    heap_walks: AtomicU64,
 }
 
 impl JscGroup {
@@ -883,6 +1060,9 @@ impl JscGroup {
             live: AtomicUsize::new(0),
             gc_calls: AtomicUsize::new(0),
             closed_since_gc: AtomicUsize::new(0),
+            heap_sample_ms: AtomicU64::new(0),
+            heap_sample_bytes: AtomicU64::new(0),
+            heap_walks: AtomicU64::new(0),
         }
     }
 
@@ -946,6 +1126,43 @@ impl JscGroup {
         // SAFETY: see `arm_limit`.
         unsafe { ffi::JSContextGroupClearExecutionTimeLimit(self.group) };
     }
+
+    /// KYVELIX-WKA22: the group's live-heap size in bytes, **cached** for
+    /// `max_age_ms`.
+    ///
+    /// `JSGetMemoryUsageStatistics` is O(live cells) — it walks every cell to
+    /// build `objectTypeCounts` (JSBase.cpp) — and the number it returns is
+    /// the **group** heap, identical for every world sharing the group. WKA13
+    /// called it once per world (throttled per world), so the 105-realm
+    /// `Document-characterSet-normalization` fixture paid 105 walks per
+    /// window and blew the W716A script budget. Caching the answer on the
+    /// group collapses that to one walk per `max_age_ms` for *all* realms of
+    /// the page, and the RSS gate in `JscShared::memory_heap_over_at_entry`
+    /// means the walk normally never happens at all.
+    fn heap_sample(
+        &self,
+        ctx: ffi::JSContextRef,
+        max_age_ms: u64,
+        limit_bytes: u64,
+    ) -> Option<u64> {
+        let now = crate::mem_guard::epoch_millis();
+        let bytes = self.heap_sample_bytes.load(Ordering::Relaxed);
+        let at = self.heap_sample_ms.load(Ordering::Relaxed);
+        if bytes > 0 && now.saturating_sub(at) <= max_age_ms {
+            return Some(bytes);
+        }
+        let t = crate::mem_guard::log_enabled().then(Instant::now);
+        // SAFETY: `ctx` is a live context of this group (the caller passes
+        // its own); the statistics object is read synchronously.
+        let heap = unsafe { memory_statistics(ctx) }?.bytes_used()?;
+        let n = self.heap_walks.fetch_add(1, Ordering::Relaxed) + 1;
+        self.heap_sample_bytes.store(heap, Ordering::Relaxed);
+        self.heap_sample_ms.store(now, Ordering::Relaxed);
+        if let Some(t) = t {
+            crate::mem_guard::note_heap_walk(n, t.elapsed().as_nanos() as u64, heap, limit_bytes);
+        }
+        Some(heap)
+    }
 }
 
 impl Drop for JscGroup {
@@ -992,6 +1209,45 @@ struct JscShared {
     /// Set by the interrupt trampoline when it let execution terminate
     /// because the polling handler said stop (→ `JsError::Interrupted`).
     abort_fired: AtomicBool,
+    /// KYVELIX-WKA13: this world's memory budget in bytes (`0` = off).
+    /// Read by the watchdog trampoline and the eval-entry check.
+    memory_limit: u64,
+    /// KYVELIX-WKA22: this world's lifetime ceiling in bytes — how much the
+    /// **whole page** may grow (many evals, many frame realms) before the
+    /// eval-entry check marks it over budget. Larger than `memory_limit`
+    /// (which bounds one eval's burst); `0` = unlimited.
+    memory_lifetime_limit: u64,
+    /// KYVELIX-WKA22: which guard layers are active for this world
+    /// ([`crate::mem_guard::JSC_LAYERS_ALL`] by default; `KYVELIX_JSC_GUARD_LAYERS`
+    /// exists for cost attribution). Resolved once per world so the hot paths
+    /// read a plain field instead of an env/`OnceLock`.
+    guard_layers: u32,
+    /// KYVELIX-WKA13: set by the trampoline when the RSS delta of the
+    /// running eval crossed `memory_limit` (→ `InternalError: out of
+    /// memory`). Sticky for this context: once the world blew the budget it
+    /// is not allowed to run page JS again (a fresh navigation creates a
+    /// fresh context).
+    memory_oom: AtomicBool,
+    /// KYVELIX-WKA13: nesting depth of the current engine call (`0` = no
+    /// JS running on this thread). The outermost entry snapshots RSS as the
+    /// eval's baseline; nested evals (host-fn re-entry, the job-pump
+    /// boundary eval) keep the outer baseline.
+    memory_window: AtomicUsize,
+    /// KYVELIX-WKA13: RSS (bytes) at the moment the outermost engine call
+    /// started; `0` = not armed.
+    memory_rss_base: AtomicU64,
+    /// KYVELIX-WKA13: epoch-millis of the last live-heap check at eval
+    /// entry (throttles the O(live cells) `JSGetMemoryUsageStatistics`
+    /// walk to ~2/s).
+    memory_heap_checked_ms: AtomicU64,
+    /// KYVELIX-WKA13: process RSS when this *world* first ran JS (`0` =
+    /// not sampled). The O(live cells) heap walk at eval entry only runs
+    /// once RSS has grown by the whole budget over this base — a sound gate
+    /// (the JS heap is a subset of RSS), so a page comfortably under its
+    /// budget pays **zero** heap walks and frame-heavy pages (105-realm WPT
+    /// fixtures) keep their W716A 30 s script budget. Sampling the base is a
+    /// plain `statm` read, never a heap walk.
+    memory_rss_world_base: AtomicU64,
     /// Host functions registered on this context, keyed by name.
     /// KYVELIX-W477A: `Arc<str>` keys are shared with `pending_lengths`
     /// (one allocation per host fn instead of two).
@@ -1005,7 +1261,12 @@ struct JscShared {
 }
 
 impl JscShared {
-    fn new(ctx: ffi::JSGlobalContextRef, group: Arc<JscGroup>) -> Self {
+    fn new(
+        ctx: ffi::JSGlobalContextRef,
+        group: Arc<JscGroup>,
+        memory_limit: u64,
+        memory_lifetime_limit: u64,
+    ) -> Self {
         CONTEXT_GEN.fetch_add(1, Ordering::Release);
         group.live.fetch_add(1, Ordering::Relaxed);
         Self {
@@ -1016,6 +1277,14 @@ impl JscShared {
             deadline: Mutex::new(None),
             deadline_fired: AtomicBool::new(false),
             abort_fired: AtomicBool::new(false),
+            memory_limit,
+            memory_lifetime_limit,
+            guard_layers: crate::mem_guard::jsc_guard_layers(),
+            memory_oom: AtomicBool::new(false),
+            memory_window: AtomicUsize::new(0),
+            memory_rss_base: AtomicU64::new(0),
+            memory_heap_checked_ms: AtomicU64::new(0),
+            memory_rss_world_base: AtomicU64::new(0),
             host_fns: Mutex::new(HashMap::new()),
             pending_lengths: Mutex::new(Vec::new()),
             pending_len_count: AtomicUsize::new(0),
@@ -1044,7 +1313,8 @@ impl JscShared {
     /// the group refcount.
     fn refresh_limit(&self) {
         let needs = self.deadline.lock().unwrap().is_some()
-            || self.poll_handler.lock().unwrap().is_some();
+            || self.poll_handler.lock().unwrap().is_some()
+            || self.memory_window.load(Ordering::SeqCst) > 0;
         let was = self.needs_limit.swap(needs, Ordering::SeqCst);
         match (was, needs) {
             (false, true) => self.group.add_armed(),
@@ -1058,6 +1328,153 @@ impl JscShared {
         if self.needs_limit.swap(false, Ordering::SeqCst) {
             self.group.remove_armed();
         }
+    }
+
+    // -----------------------------------------------------------------
+    // KYVELIX-WKA13 — per-page memory guard (JSC half)
+    // -----------------------------------------------------------------
+
+    fn memory_guard_on(&self) -> bool {
+        self.memory_limit > 0
+    }
+
+    /// KYVELIX-WKA22: is `layer` enabled for this world?
+    fn layer_on(&self, layer: u32) -> bool {
+        self.guard_layers & layer != 0
+    }
+
+    /// Enter one engine call (eval / job drain / host-eval hook). The
+    /// outermost entry snapshots RSS and arms the watchdog trampoline (the
+    /// execution-time limit is normally already armed by the per-eval script
+    /// budget, so this only matters for paths that arm no deadline, e.g.
+    /// `eval_host_error`); nested calls keep the outer baseline so the
+    /// window is one eval, not one inner statement.
+    ///
+    /// WKA22: the baseline comes from the process-wide [`rss_cached`]
+    /// sample (5 ms TTL), so an eval-dense page performs no `statm` syscall
+    /// at all — the watchdog refreshes the sample every 50 ms of CPU.
+    fn enter_memory_window(&self) -> Option<JscMemoryWindow<'_>> {
+        if !self.memory_guard_on() {
+            return None;
+        }
+        if self.memory_window.fetch_add(1, Ordering::SeqCst) == 0 {
+            let base = crate::mem_guard::rss_cached(MEMORY_RSS_BASE_TTL_MS).unwrap_or(0);
+            self.memory_rss_base.store(base, Ordering::SeqCst);
+            // Armed through `refresh_limit` (memory_window > 0).
+            self.refresh_limit();
+        }
+        Some(JscMemoryWindow { shared: self })
+    }
+
+    /// Has the running eval's RSS grown past the budget since the window
+    /// opened? Called from the watchdog trampoline (the JS thread at a VM
+    /// safepoint, ~every 50 ms of CPU) — deliberately a cached `statm` read,
+    /// never the O(live cells) `JSGetMemoryUsageStatistics` walk.
+    ///
+    /// RSS is a *superset* of the JS heap, so trip at the budget itself:
+    /// that leaves a legitimate page whose RSS is ~1.06 GB (W184A's
+    /// 105-realm `Document-characterSet-normalization` fixture) untouched
+    /// under the 1.5 GiB default while bounding a runaway at ~1.8 GB, i.e.
+    /// under the 2 GB per-page ceiling this wave targets.
+    fn memory_rss_over(&self) -> Option<u64> {
+        if !self.memory_guard_on() || !self.layer_on(crate::mem_guard::JSC_LAYER_RSS) {
+            return None;
+        }
+        if self.memory_window.load(Ordering::SeqCst) == 0 {
+            return None;
+        }
+        let base = self.memory_rss_base.load(Ordering::SeqCst);
+        if base == 0 {
+            return None;
+        }
+        let now = crate::mem_guard::rss_cached(MEMORY_TRAMPOLINE_TTL_MS)?;
+        let used = now.saturating_sub(base);
+        (used > self.memory_limit).then_some(used)
+    }
+
+    /// KYVELIX-WKA13/WKA22: live-heap / lifetime check at eval entry.
+    ///
+    /// Bounds **total page growth**, not one eval (that is the watchdog's
+    /// burst budget). It measures the VM **group's** live heap (JSC's
+    /// allocator boundary and the only heap number the C API exposes) — but
+    /// **only** once this world's process RSS has grown by its whole
+    /// *lifetime* ceiling ([`JscShared::memory_lifetime_limit`], default
+    /// `KYVELIX_JSC_MEMORY_LIFETIME_MB` = 2048 MiB) over the base sampled at
+    /// its first eval, and then at most once per [`MEMORY_HEAP_CHECK_MS`] per
+    /// world with the answer cached per VM group for
+    /// [`MEMORY_HEAP_SAMPLE_MS`]. That gate is sound (the JS heap is a subset
+    /// of RSS) and load-bearing: `JSGetMemoryUsageStatistics` walks every live
+    /// cell, and a frame-heavy page (105 realms, each a separate runtime
+    /// sharing the group) paid that walk once per realm — enough to blow
+    /// W716A's 30 s script budget on `Document-characterSet-normalization`
+    /// (WKA13 measured the regression, WKA22 removed the per-realm walk).
+    /// A page under its ceiling performs **zero** heap walks.
+    ///
+    /// WKA22: the world-budget gate is evaluated against the cached RSS
+    /// sample ([`crate::mem_guard::rss_latest`], no clock read, no syscall),
+    /// so the per-eval cost of this backstop is two atomic loads; the single
+    /// fresh sample is taken once per world, when the baseline is set.
+    fn memory_heap_over_at_entry(&self) -> Option<u64> {
+        if !self.memory_guard_on() || !self.layer_on(crate::mem_guard::JSC_LAYER_HEAP) {
+            return None;
+        }
+        // One fresh `statm` read per *world* (105 for the frame-heavy WPT
+        // fixture) fixes the budget baseline at "this world's first eval";
+        // every later eval only reads the shared cache.
+        let world_base = self.memory_rss_world_base.load(Ordering::Relaxed);
+        let base = if world_base == 0 {
+            let fresh = crate::mem_guard::rss_fresh()?.max(1);
+            self.memory_rss_world_base.store(fresh, Ordering::Relaxed);
+            return None;
+        } else {
+            world_base
+        };
+        let rss = crate::mem_guard::rss_latest()?;
+        if rss <= base.saturating_add(self.memory_lifetime_limit) {
+            return None;
+        }
+        // Over the gate: from here on the page is a suspect, so pay the
+        // clock to throttle the (group-cached) walk.
+        let now = now_millis();
+        let last = self.memory_heap_checked_ms.load(Ordering::Relaxed);
+        if now.saturating_sub(last) < MEMORY_HEAP_CHECK_MS {
+            return None;
+        }
+        self.memory_heap_checked_ms.store(now, Ordering::Relaxed);
+        let heap =
+            self.group
+                .heap_sample(self.ctx, MEMORY_HEAP_SAMPLE_MS, self.memory_lifetime_limit)?;
+        (heap > self.memory_lifetime_limit).then_some(heap)
+    }
+
+    /// The eval-entry veto: a world that already blew its budget (or whose
+    /// page heap is over it) runs no more JS this navigation.
+    fn memory_entry_veto(&self) -> Option<JsError> {
+        if !self.memory_guard_on() || !self.layer_on(crate::mem_guard::JSC_LAYER_VETO) {
+            return None;
+        }
+        if self.memory_oom.load(Ordering::SeqCst) {
+            return Some(crate::mem_guard::oom_error(
+                "jsc",
+                self.memory_limit,
+                self.memory_limit,
+            ));
+        }
+        self.memory_heap_over_at_entry().map(|used| {
+            self.memory_oom.store(true, Ordering::SeqCst);
+            crate::mem_guard::note_trip(
+                "jsc",
+                used,
+                self.memory_lifetime_limit,
+                "group heap over the page lifetime ceiling",
+            );
+            crate::mem_guard::oom_error("jsc", used, self.memory_lifetime_limit)
+        })
+    }
+
+    /// The error a terminated-by-guard eval reports.
+    fn memory_oom_error(&self) -> JsError {
+        crate::mem_guard::oom_error("jsc", self.memory_limit, self.memory_limit)
     }
 
     /// Read a string property off an object, ignoring exceptions.
@@ -1097,6 +1514,13 @@ impl JscShared {
 
     /// Convert a JSC exception value into the engine-agnostic [`JsError`].
     fn exception_to_error(&self, exc: ffi::JSValueRef) -> JsError {
+        // KYVELIX-WKA13: a watchdog termination the memory guard asked for
+        // is an OOM, not a deadline — report it as one.
+        if self.memory_oom.load(Ordering::SeqCst) {
+            self.deadline_fired.store(false, Ordering::SeqCst);
+            self.abort_fired.store(false, Ordering::SeqCst);
+            return self.memory_oom_error();
+        }
         if self.deadline_fired.swap(false, Ordering::SeqCst) {
             return JsError::Timeout;
         }
@@ -1108,6 +1532,12 @@ impl JscShared {
             if !ffi::JSValueIsObject(self.ctx, exc) {
                 // A thrown primitive (`throw 42`): no name/message/stack.
                 let display = self.display_string(exc);
+                // KYVELIX-WKA22: see the termination-sentinel note below.
+                if display == "JavaScript execution terminated."
+                    || display == "JavaScript execution terminated"
+                {
+                    return JsError::Interrupted;
+                }
                 return JsError::Exception {
                     name: "Error".to_string(),
                     message: display,
@@ -1125,6 +1555,21 @@ impl JscShared {
             let raw_stack = self
                 .get_string_property(object, "stack")
                 .unwrap_or_default();
+            // KYVELIX-WKA22: WebKit's *termination sentinel* is a cut, not a
+            // page error. It is raised when a watchdog termination was
+            // requested in this VM — including a cut that happened inside the
+            // microtask drain JSC performs when an eval's `JSLockHolder` is
+            // released. That cut is invisible to the C API (the eval returns
+            // its value with no exception), so the *next* engine call is the
+            // one that sees it. Classifying it as a generic `Error` broke the
+            // fail-open contract (`run_jobs` returned `Err` instead of `Ok`,
+            // W761A `infinite_microtask_chain_is_cut_by_the_job_pump_budget`,
+            // which failed intermittently on the shared CI runners).
+            if message == "JavaScript execution terminated."
+                || message == "JavaScript execution terminated"
+            {
+                return JsError::Interrupted;
+            }
             JsError::Exception {
                 name,
                 message,
@@ -1138,6 +1583,18 @@ impl JscShared {
     /// [`crate::function::HostError`], preserving custom own properties
     /// (e.g. `__kyNativeUnsupported`). Used by `eval_host_error`.
     fn exception_to_host_error(&self, exc: ffi::JSValueRef) -> crate::function::HostError {
+        // KYVELIX-WKA13: the memory guard's termination is an OOM.
+        if self.memory_oom.load(Ordering::SeqCst) {
+            self.deadline_fired.store(false, Ordering::SeqCst);
+            self.abort_fired.store(false, Ordering::SeqCst);
+            return crate::function::HostError::new(
+                "InternalError",
+                match self.memory_oom_error() {
+                    JsError::Exception { message, .. } => message,
+                    other => other.to_string(),
+                },
+            );
+        }
         if self.deadline_fired.swap(false, Ordering::SeqCst)
             || self.abort_fired.swap(false, Ordering::SeqCst)
         {
@@ -1171,12 +1628,8 @@ impl JscShared {
                         continue;
                     }
                     let key_ref = ffi::string_from_str(&key);
-                    let property = ffi::JSObjectGetProperty(
-                        self.ctx,
-                        object,
-                        key_ref,
-                        std::ptr::null_mut(),
-                    );
+                    let property =
+                        ffi::JSObjectGetProperty(self.ctx, object, key_ref, std::ptr::null_mut());
                     ffi::JSStringRelease(key_ref);
                     if !property.is_null() {
                         let mut seen = HashSet::new();
@@ -1188,7 +1641,11 @@ impl JscShared {
             crate::function::HostError {
                 name,
                 message,
-                stack: if raw_stack.is_empty() { None } else { Some(raw_stack) },
+                stack: if raw_stack.is_empty() {
+                    None
+                } else {
+                    Some(raw_stack)
+                },
                 props,
             }
         }
@@ -1282,7 +1739,11 @@ impl JscShared {
         }
         self.group.closed_since_gc.store(0, Ordering::Relaxed);
         let group_raw = self.group.raw();
-        let t = if prof_enabled() { Some(Instant::now()) } else { None };
+        let t = if prof_enabled() {
+            Some(Instant::now())
+        } else {
+            None
+        };
         // Collect a live context handle from another world in the same
         // group. Keep the Arc alive across the call.
         let anchor = {
@@ -1295,7 +1756,12 @@ impl JscShared {
         if let Some(anchor) = anchor {
             jsc_collect_sync(anchor.ctx);
             if let Some(t) = t {
-                prof_add(&P_TEARDOWN_NS, &P_TEARDOWN_N, None, t.elapsed().as_nanos() as u64);
+                prof_add(
+                    &P_TEARDOWN_NS,
+                    &P_TEARDOWN_N,
+                    None,
+                    t.elapsed().as_nanos() as u64,
+                );
             }
             return;
         }
@@ -1309,7 +1775,12 @@ impl JscShared {
             unsafe { ffi::JSGlobalContextRelease(temp) };
         }
         if let Some(t) = t {
-            prof_add(&P_TEARDOWN_NS, &P_TEARDOWN_N, None, t.elapsed().as_nanos() as u64);
+            prof_add(
+                &P_TEARDOWN_NS,
+                &P_TEARDOWN_N,
+                None,
+                t.elapsed().as_nanos() as u64,
+            );
         }
     }
 
@@ -1328,8 +1799,7 @@ impl JscShared {
     fn heap_size_bytes(&self) -> Option<u64> {
         // SAFETY: `self.ctx` is live for the duration of the call; the
         // statistics object is read synchronously (no collection can run).
-        unsafe { memory_statistics(self.ctx) }
-            .and_then(|s| s.bytes_used())
+        unsafe { memory_statistics(self.ctx) }.and_then(|s| s.bytes_used())
     }
 }
 
@@ -1371,7 +1841,19 @@ extern "C" fn interrupt_trampoline(
             }
         }
     }
-    // 2. Polling interrupt handler: `true` keeps running.
+    // 2. KYVELIX-WKA13: per-page memory guard. The RSS delta of the
+    //    running eval is a cheap, allocation-free proxy for "this page is
+    //    allocating without bound" (JSC exposes no hard cap; see
+    //    `crate::mem_guard`). Returning `true` terminates the world's
+    //    script through JSC's watchdog path — an *uncatchable*
+    //    termination, so a hostile `try { ... } catch {}` retry loop
+    //    cannot swallow it the way QuickJS's catchable OOM can.
+    if let Some(used) = shared.memory_rss_over() {
+        shared.memory_oom.store(true, Ordering::SeqCst);
+        crate::mem_guard::note_trip("jsc", used, shared.memory_limit, "rss delta during eval");
+        return true; // terminate
+    }
+    // 3. Polling interrupt handler: `true` keeps running.
     let handler = shared.poll_handler.lock().unwrap().clone();
     match handler {
         Some(handler) => {
@@ -1416,23 +1898,38 @@ extern "C" fn host_fn_trampoline(
     // A per-thread direct-mapped cache keyed by (context generation,
     // function pointer) skips the ~300 ns marker property lookup on repeated
     // calls to the same host function.
-    let t = if prof_enabled() { Some(Instant::now()) } else { None };
+    let t = if prof_enabled() {
+        Some(Instant::now())
+    } else {
+        None
+    };
     let gen = CONTEXT_GEN.load(Ordering::Acquire);
     let mut data_ptr = host_fn_cache_get(function, gen);
     if data_ptr.is_null() {
         let marker = host_fn_marker_string();
-        let marker_value = unsafe {
-            ffi::JSObjectGetProperty(ctx, function, marker, std::ptr::null_mut())
-        };
+        let marker_value =
+            unsafe { ffi::JSObjectGetProperty(ctx, function, marker, std::ptr::null_mut()) };
         if marker_value.is_null() || !unsafe { ffi::JSValueIsObject(ctx, marker_value) } {
-            unsafe { set_exception(ctx, exception, "host function is not registered on this context") };
+            unsafe {
+                set_exception(
+                    ctx,
+                    exception,
+                    "host function is not registered on this context",
+                )
+            };
             return unsafe { ffi::JSValueMakeUndefined(ctx) };
         }
         data_ptr = unsafe {
             ffi::JSObjectGetPrivate(marker_value as ffi::JSObjectRef) as *const HostFnData
         };
         if data_ptr.is_null() {
-            unsafe { set_exception(ctx, exception, "host function is not registered on this context") };
+            unsafe {
+                set_exception(
+                    ctx,
+                    exception,
+                    "host function is not registered on this context",
+                )
+            };
             return unsafe { ffi::JSValueMakeUndefined(ctx) };
         }
         host_fn_cache_put(function, gen, data_ptr);
@@ -1455,6 +1952,10 @@ extern "C" fn host_fn_trampoline(
     // JsValueHandle>]` cannot move a handle out of the slice, so the
     // protect/unprotect pair per argument (~400 ns) is unnecessary. Up to 8
     // arguments live in a stack array (no Vec allocation).
+    //
+    // KYVELIX-WKA25: time the argument marshalling (the profiler is off by
+    // default, so `t_args` is `None` and the clock is never read).
+    let t_args = if t.is_some() { Some(Instant::now()) } else { None };
     const STACK_ARGS: usize = 8;
     let mut stack_args: [std::mem::MaybeUninit<Box<dyn JsValueHandle>>; STACK_ARGS] =
         unsafe { std::mem::MaybeUninit::uninit().assume_init() };
@@ -1463,7 +1964,10 @@ extern "C" fn host_fn_trampoline(
         for index in 0..argument_count {
             // SAFETY: `arguments` points at `argument_count` live values.
             let value = unsafe { *arguments.add(index) };
-            stack_args[index].write(Box::new(JscValueHandle::new_borrowed(shared.clone(), value)));
+            stack_args[index].write(Box::new(JscValueHandle::new_borrowed(
+                shared.clone(),
+                value,
+            )));
         }
         unsafe {
             std::slice::from_raw_parts(
@@ -1475,7 +1979,10 @@ extern "C" fn host_fn_trampoline(
         heap_args.reserve(argument_count);
         for index in 0..argument_count {
             let value = unsafe { *arguments.add(index) };
-            heap_args.push(Box::new(JscValueHandle::new_borrowed(shared.clone(), value)));
+            heap_args.push(Box::new(JscValueHandle::new_borrowed(
+                shared.clone(),
+                value,
+            )));
         }
         &heap_args
     };
@@ -1486,9 +1993,22 @@ extern "C" fn host_fn_trampoline(
         shared: shared.clone(),
     };
 
+    if let Some(ta) = t_args {
+        P_HOST_ARGS_NS.fetch_add(ta.elapsed().as_nanos() as u64, Ordering::Relaxed);
+    }
+
     let out = match &*entry {
         HostFnEntry::Json(f) => match f(&mut facade, args) {
-            Ok(json) => json_to_value(&shared, &json),
+            Ok(json) => {
+                // KYVELIX-WKA25: reply marshalling (JSON -> JS) is the half
+                // of a host round trip the seam owns; count it separately.
+                let tj = if t.is_some() { Some(Instant::now()) } else { None };
+                let v = json_to_value(&shared, &json);
+                if let Some(tj) = tj {
+                    P_HOST_JSON_NS.fetch_add(tj.elapsed().as_nanos() as u64, Ordering::Relaxed);
+                }
+                v
+            }
             Err(message) => {
                 // SAFETY: `ctx` is valid.
                 unsafe { set_host_exception(ctx, exception, &message) };
@@ -1503,7 +2023,13 @@ extern "C" fn host_fn_trampoline(
                 match handle.as_any().downcast_ref::<JscValueHandle>() {
                     Some(native) => native.value,
                     None => {
-                        unsafe { set_exception(ctx, exception, "register_fn_js: returned value is not from the jsc backend") };
+                        unsafe {
+                            set_exception(
+                                ctx,
+                                exception,
+                                "register_fn_js: returned value is not from the jsc backend",
+                            )
+                        };
                         unsafe { ffi::JSValueMakeUndefined(ctx) }
                     }
                 }
@@ -1523,6 +2049,9 @@ extern "C" fn host_fn_trampoline(
     if let Some(t) = t {
         let ns = t.elapsed().as_nanos() as u64;
         prof_add(&P_HOST_NS, &P_HOST_N, Some(&P_HOST_MAX), ns);
+        // KYVELIX-WKA25: per-host-fn table (the `name` is only populated
+        // when the profiler is on, which is exactly when `t` is `Some`).
+        host_name_record(&data.name, ns);
         if ns > 100_000_000 {
             eprintln!(
                 "[JSCPROF-SLOW] host {} {:.0}ms live={} groups={:?}",
@@ -1597,14 +2126,7 @@ unsafe fn set_exception_host_error(
     }
     let set_prop = |key: &str, value: ffi::JSValueRef, attrs: ffi::JSPropertyAttributes| {
         let k = ffi::string_from_str(key);
-        ffi::JSObjectSetProperty(
-            ctx,
-            error,
-            k,
-            value,
-            attrs,
-            std::ptr::null_mut(),
-        );
+        ffi::JSObjectSetProperty(ctx, error, k, value, attrs, std::ptr::null_mut());
         ffi::JSStringRelease(k);
     };
     let name_text = ffi::string_from_str(&err.name);
@@ -1665,8 +2187,10 @@ fn json_to_value_ctx(ctx: ffi::JSContextRef, json: &serde_json::Value) -> ffi::J
                 }
                 match json {
                     Value::Array(items) => {
-                        let values: Vec<ffi::JSValueRef> =
-                            items.iter().map(|item| json_to_value_ctx(ctx, item)).collect();
+                        let values: Vec<ffi::JSValueRef> = items
+                            .iter()
+                            .map(|item| json_to_value_ctx(ctx, item))
+                            .collect();
                         ffi::object_as_value(ffi::JSObjectMakeArray(
                             ctx,
                             values.len(),
@@ -1675,7 +2199,8 @@ fn json_to_value_ctx(ctx: ffi::JSContextRef, json: &serde_json::Value) -> ffi::J
                         ))
                     }
                     Value::Object(map) => {
-                        let object = ffi::JSObjectMake(ctx, std::ptr::null_mut(), std::ptr::null_mut());
+                        let object =
+                            ffi::JSObjectMake(ctx, std::ptr::null_mut(), std::ptr::null_mut());
                         for (key, value) in map {
                             let name = ffi::string_from_str(key);
                             let converted = json_to_value_ctx(ctx, value);
@@ -1814,12 +2339,7 @@ impl JscContext {
                 return Vec::new();
             }
             let key = ffi::string_from_str("objectTypeCounts");
-            let counts = ffi::JSObjectGetProperty(
-                self.shared.ctx,
-                obj,
-                key,
-                std::ptr::null_mut(),
-            );
+            let counts = ffi::JSObjectGetProperty(self.shared.ctx, obj, key, std::ptr::null_mut());
             ffi::JSStringRelease(key);
             if counts.is_null() || !ffi::JSValueIsObject(self.shared.ctx, counts) {
                 return Vec::new();
@@ -1859,7 +2379,18 @@ impl JscContext {
     /// Evaluate, converting the outcome into the seam's result type.
     /// Does not touch the deadline state (the timeout entry point owns it).
     fn eval_inner(&self, code: &str, filename: &str) -> Result<Box<dyn JsValueHandle>, JsError> {
-        let t = if prof_enabled() { Some(Instant::now()) } else { None };
+        let t = if prof_enabled() {
+            Some(Instant::now())
+        } else {
+            None
+        };
+        // KYVELIX-WKA13: refuse to run page JS in a world that already blew
+        // its memory budget (sticky after a guard trip), and open this
+        // call's RSS window before any JS executes.
+        if let Some(err) = self.shared.memory_entry_veto() {
+            return Err(err);
+        }
+        let _mem_window = self.shared.enter_memory_window();
         // Land any batched host-fn `length` fixes before the caller's
         // script runs, so `fn.length` is correct for everything that
         // observes it through this eval.
@@ -1898,6 +2429,12 @@ impl JscContext {
         result: ffi::JSValueRef,
         exc: ffi::JSValueRef,
     ) -> Result<Box<dyn JsValueHandle>, JsError> {
+        // KYVELIX-WKA13: a guard termination can come back with no JSC
+        // exception value; treat the (sticky) flag as the authority so a
+        // runaway eval can never look like a successful one.
+        if exc.is_null() && self.shared.memory_oom.load(Ordering::SeqCst) {
+            return Err(self.shared.memory_oom_error());
+        }
         if !exc.is_null() {
             return Err(self.shared.exception_to_error(exc));
         }
@@ -1906,7 +2443,10 @@ impl JscContext {
         if result.is_null() {
             // SAFETY: manufacturing the undefined value in a live context.
             let undefined = unsafe { ffi::JSValueMakeUndefined(self.shared.ctx) };
-            return Ok(Box::new(JscValueHandle::new(self.shared.clone(), undefined)));
+            return Ok(Box::new(JscValueHandle::new(
+                self.shared.clone(),
+                undefined,
+            )));
         }
         Ok(Box::new(JscValueHandle::new(self.shared.clone(), result)))
     }
@@ -1919,6 +2459,13 @@ impl JscContext {
         code: &str,
         filename: &str,
     ) -> Result<Box<dyn JsValueHandle>, String> {
+        // KYVELIX-WKA13: same memory contract as `eval_inner` (this path
+        // arms no deadline budget of its own, so the window is what keeps
+        // the watchdog polling while it runs).
+        if let Some(err) = self.shared.memory_entry_veto() {
+            return Err(err.to_string());
+        }
+        let _mem_window = self.shared.enter_memory_window();
         self.flush_pending_lengths();
         // SAFETY: the context is live for the duration of the call; the
         // script/url strings are owned locally and released afterwards.
@@ -1933,9 +2480,21 @@ impl JscContext {
             if !exc.is_null() {
                 return Err(self.shared.exception_to_host_error(exc).to_envelope());
             }
+            // KYVELIX-WKA13: a guard termination may carry no exception
+            // value; the sticky flag is the authority.
+            if self.shared.memory_oom.load(Ordering::SeqCst) {
+                let message = match self.shared.memory_oom_error() {
+                    JsError::Exception { message, .. } => message,
+                    other => other.to_string(),
+                };
+                return Err(crate::function::HostError::new("InternalError", message).to_envelope());
+            }
             if result.is_null() {
                 let undefined = ffi::JSValueMakeUndefined(self.shared.ctx);
-                return Ok(Box::new(JscValueHandle::new(self.shared.clone(), undefined)));
+                return Ok(Box::new(JscValueHandle::new(
+                    self.shared.clone(),
+                    undefined,
+                )));
             }
             Ok(Box::new(JscValueHandle::new(self.shared.clone(), result)))
         }
@@ -1967,7 +2526,9 @@ impl JscContext {
             );
             if function.is_null() {
                 ffi::JSStringRelease(name_string);
-                return Err(format!("jsc: JSObjectMakeFunctionWithCallback failed for '{name}'"));
+                return Err(format!(
+                    "jsc: JSObjectMakeFunctionWithCallback failed for '{name}'"
+                ));
             }
             // KYVELIX-W454A: hidden marker object carrying the routing data
             // as private data (see HostFnData). Non-enumerable, read-only,
@@ -1979,7 +2540,11 @@ impl JscContext {
                 entry: Arc::downgrade(entry),
                 // KYVELIX-W477A: the name is only read by the opt-in slow-call
                 // profiler; skip the per-host-fn allocation when it is off.
-                name: if prof_enabled() { name.to_string() } else { String::new() },
+                name: if prof_enabled() {
+                    name.to_string()
+                } else {
+                    String::new()
+                },
             }));
             let marker_obj = ffi::JSObjectMake(
                 self.shared.ctx,
@@ -2035,7 +2600,9 @@ impl JscContext {
                 .lock()
                 .unwrap()
                 .push((key, length));
-            self.shared.pending_len_count.fetch_add(1, Ordering::Relaxed);
+            self.shared
+                .pending_len_count
+                .fetch_add(1, Ordering::Relaxed);
         }
         Ok(())
     }
@@ -2127,9 +2694,7 @@ impl JscContext {
             ffi::JSStringRelease(url);
             ffi::JSStringRelease(script);
             if !exc.is_null() {
-                return Err(format!(
-                    "jsc: failed to install lazy global '{name}'"
-                ));
+                return Err(format!("jsc: failed to install lazy global '{name}'"));
             }
         }
         Ok(())
@@ -2168,10 +2733,7 @@ impl JscContext {
     /// by W344A §2.3 on the 4.05 MB dom prelude) run once per process. A
     /// reject verdict returns after one hash, and the caller's eager
     /// fallback pays nothing for the scan.
-    pub fn install_lazy_globals_from_source(
-        &self,
-        source: &str,
-    ) -> Result<usize, String> {
+    pub fn install_lazy_globals_from_source(&self, source: &str) -> Result<usize, String> {
         if !lazy_prelude_enabled() {
             return Err(format!(
                 "jsc: lazy prelude install disabled by {LAZY_PRELUDE_ENV}=0 \
@@ -2240,8 +2802,7 @@ impl JscContext {
                     rolled_back += 1;
                 }
             }
-            let failed_names: Vec<&str> =
-                failures.iter().map(|(name, _)| name.as_str()).collect();
+            let failed_names: Vec<&str> = failures.iter().map(|(name, _)| name.as_str()).collect();
             return Err(format!(
                 "jsc: {}/{} lazy globals failed (rolled back {}): {} — \
                  fail closed, install the prelude eagerly",
@@ -2302,7 +2863,11 @@ impl JscContext {
     /// the better fit for it.
     ///
     /// Returns the number of gated globals.
-    pub fn install_lazy_prelude_unit(&self, source: &str, extras: &[&str]) -> Result<usize, String> {
+    pub fn install_lazy_prelude_unit(
+        &self,
+        source: &str,
+        extras: &[&str],
+    ) -> Result<usize, String> {
         if !lazy_prelude_enabled() {
             return Err(format!(
                 "jsc: lazy prelude unit disabled by {LAZY_PRELUDE_ENV}=0 \
@@ -2429,7 +2994,11 @@ impl JscContext {
             .unwrap()
             .insert(unit_key.clone(), unit_host.clone());
         if let Err(e) = self.install_host_fn(&host_name, 0, &unit_host, unit_key) {
-            self.shared.host_fns.lock().unwrap().remove(host_name.as_str());
+            self.shared
+                .host_fns
+                .lock()
+                .unwrap()
+                .remove(host_name.as_str());
             return Err(format!("jsc: lazy unit host fn install failed: {e}"));
         }
         // 4. One small install script: capture the host fn, hide it from
@@ -2541,7 +3110,11 @@ impl JscContext {
                 }
             }
             let _ = self.delete_global_property(&host_name);
-            self.shared.host_fns.lock().unwrap().remove(host_name.as_str());
+            self.shared
+                .host_fns
+                .lock()
+                .unwrap()
+                .remove(host_name.as_str());
             return Err(format!(
                 "jsc: lazy prelude unit install failed ({e}; rolled back {rolled_back}/{} getters) — \
                  fail closed, install the prelude eagerly",
@@ -2702,7 +3275,11 @@ impl JscContext {
             }
         }
         if !full {
-            let t = if prof_enabled() { Some(Instant::now()) } else { None };
+            let t = if prof_enabled() {
+                Some(Instant::now())
+            } else {
+                None
+            };
             if jsc_collect_eden(self.shared.ctx) {
                 if let Some(t) = t {
                     let ns = t.elapsed().as_nanos() as u64;
@@ -2726,7 +3303,11 @@ impl JscContext {
             }
         }
         // SAFETY: live context.
-        let t = if prof_enabled() { Some(Instant::now()) } else { None };
+        let t = if prof_enabled() {
+            Some(Instant::now())
+        } else {
+            None
+        };
         let (heap_before, cap_before) = if prof_enabled() {
             self.heap_stats()
                 .map(|h| (h.heap_size, h.heap_capacity))
@@ -2812,7 +3393,11 @@ fn jsc_sync_gc_enabled() -> bool {
 /// hook; otherwise issue the public asynchronous hint. Returns whether the
 /// synchronous path was used.
 fn jsc_collect_sync(ctx: ffi::JSContextRef) -> bool {
-    let t = if prof_enabled() { Some(Instant::now()) } else { None };
+    let t = if prof_enabled() {
+        Some(Instant::now())
+    } else {
+        None
+    };
     let used = if jsc_sync_gc_enabled() {
         static SYNC_FN: OnceLock<Option<ffi::JSSyncGarbageCollectFn>> = OnceLock::new();
         let func = *SYNC_FN.get_or_init(ffi::resolve_sync_gc);
@@ -2890,7 +3475,12 @@ pub const TEARDOWN_GC_EVERY_ENV: &str = "KYVELIX_JSC_TEARDOWN_GC_EVERY";
 fn teardown_gc_every() -> usize {
     static N: OnceLock<usize> = OnceLock::new();
     *N.get_or_init(|| match std::env::var_os(TEARDOWN_GC_EVERY_ENV) {
-        Some(v) => v.to_string_lossy().parse::<usize>().ok().unwrap_or(4).max(1),
+        Some(v) => v
+            .to_string_lossy()
+            .parse::<usize>()
+            .ok()
+            .unwrap_or(4)
+            .max(1),
         None => 4,
     })
 }
@@ -3007,7 +3597,11 @@ impl JsContextHandle for JscContext {
         out
     }
 
-    fn eval_and_run_jobs(&mut self, code: &str, filename: &str) -> Result<Box<dyn JsValueHandle>, JsError> {
+    fn eval_and_run_jobs(
+        &mut self,
+        code: &str,
+        filename: &str,
+    ) -> Result<Box<dyn JsValueHandle>, JsError> {
         let result = self.eval(code, filename)?;
         let _ = self.run_jobs();
         Ok(result)
@@ -3043,7 +3637,10 @@ impl JsContextHandle for JscContext {
         name: &str,
         length: i32,
         f: Box<
-            dyn Fn(&mut dyn JsContextHandle, &[Box<dyn JsValueHandle>]) -> Result<serde_json::Value, String>
+            dyn Fn(
+                    &mut dyn JsContextHandle,
+                    &[Box<dyn JsValueHandle>],
+                ) -> Result<serde_json::Value, String>
                 + Send
                 + Sync
                 + 'static,
@@ -3067,7 +3664,10 @@ impl JsContextHandle for JscContext {
         name: &str,
         length: i32,
         f: Box<
-            dyn Fn(&mut dyn JsContextHandle, &[Box<dyn JsValueHandle>]) -> Result<Box<dyn JsValueHandle>, String>
+            dyn Fn(
+                    &mut dyn JsContextHandle,
+                    &[Box<dyn JsValueHandle>],
+                ) -> Result<Box<dyn JsValueHandle>, String>
                 + Send
                 + Sync
                 + 'static,
@@ -3122,13 +3722,21 @@ impl JscValueHandle {
         // SAFETY: `value` belongs to `shared.ctx`, which is alive (the Arc
         // keeps it so).
         unsafe { ffi::JSValueProtect(shared.ctx, value) };
-        Self { shared, value, protected: true }
+        Self {
+            shared,
+            value,
+            protected: true,
+        }
     }
 
     /// Wrap a value that is already rooted by the caller's JS frame (host-fn
     /// arguments). No protect/unprotect.
     fn new_borrowed(shared: Arc<JscShared>, value: ffi::JSValueRef) -> Self {
-        Self { shared, value, protected: false }
+        Self {
+            shared,
+            value,
+            protected: false,
+        }
     }
 
     /// The raw (protected) value behind this handle — backend-internal.
@@ -3180,7 +3788,9 @@ impl JsValueHandle for JscValueHandle {
             ffi::JSType::BigInt => "bigint",
             ffi::JSType::Object => {
                 // SAFETY: an object-typed value is a valid object handle.
-                if unsafe { ffi::JSObjectIsFunction(self.shared.ctx, self.value as ffi::JSObjectRef) } {
+                if unsafe {
+                    ffi::JSObjectIsFunction(self.shared.ctx, self.value as ffi::JSObjectRef)
+                } {
                     "function"
                 } else {
                     "object"
@@ -3284,8 +3894,10 @@ fn json_number(number: f64) -> serde_json::Value {
             return Value::from(number as u64);
         }
     }
-    serde_json::Number::from_f64(number)
-        .map_or_else(|| json!({ "type": "number", "unrepresentable": number.to_string() }), Value::Number)
+    serde_json::Number::from_f64(number).map_or_else(
+        || json!({ "type": "number", "unrepresentable": number.to_string() }),
+        Value::Number,
+    )
 }
 
 /// Recursive value → JSON conversion, mirroring the QuickJS backend's
@@ -3390,7 +4002,6 @@ fn value_to_json(
     }
 }
 
-
 /// Parse a JSC `Error.stack` string into engine-agnostic frames.
 ///
 /// JSC's format is one frame per line, `functionName@url:line:column`
@@ -3410,8 +4021,14 @@ fn parse_stack(raw: &str) -> Vec<crate::engine::StackFrame> {
         // `url:line:column` — split from the right so URLs containing
         // colons (http://…) survive.
         let mut parts = location.rsplitn(3, ':');
-        let column = parts.next().and_then(|s| s.parse::<u32>().ok()).unwrap_or(0);
-        let line_no = parts.next().and_then(|s| s.parse::<u32>().ok()).unwrap_or(0);
+        let column = parts
+            .next()
+            .and_then(|s| s.parse::<u32>().ok())
+            .unwrap_or(0);
+        let line_no = parts
+            .next()
+            .and_then(|s| s.parse::<u32>().ok())
+            .unwrap_or(0);
         let url = parts.next().unwrap_or(location).to_string();
         let function_name = if name.is_empty() {
             None
@@ -3519,7 +4136,11 @@ pub struct JscWebApiRegistry;
 
 impl WebApiRegistry for JscWebApiRegistry {
     fn register_all(&self, ctx: &mut dyn JsContextHandle) {
-        let _ = ctx.register_fn("__kyvelix_console_log", 2, Box::new(|_ctx, _args| Ok(serde_json::json!(null))));
+        let _ = ctx.register_fn(
+            "__kyvelix_console_log",
+            2,
+            Box::new(|_ctx, _args| Ok(serde_json::json!(null))),
+        );
         let _ = ctx.register_fn(
             "__kyvelix_timer_now",
             0,
@@ -3530,7 +4151,11 @@ impl WebApiRegistry for JscWebApiRegistry {
                     .as_millis() as f64))
             }),
         );
-        let _ = ctx.register_fn("__kyvelix_pump_timers", 0, Box::new(|_ctx, _args| Ok(serde_json::json!(null))));
+        let _ = ctx.register_fn(
+            "__kyvelix_pump_timers",
+            0,
+            Box::new(|_ctx, _args| Ok(serde_json::json!(null))),
+        );
     }
 
     fn register(&self, ctx: &mut dyn JsContextHandle, api_name: &str) -> Result<(), String> {
@@ -3550,7 +4175,8 @@ impl WebApiRegistry for JscWebApiRegistry {
                         Ok(serde_json::json!(std::time::SystemTime::now()
                             .duration_since(std::time::UNIX_EPOCH)
                             .unwrap_or_default()
-                            .as_millis() as f64))
+                            .as_millis()
+                            as f64))
                     }),
                 )?;
                 ctx.register_fn(
@@ -3608,14 +4234,6 @@ pub struct JscPreludeBytecode {
     bytecode: Vec<u8>,
     /// Source code (fallback for disk cache and when bytecode unavailable).
     source: String,
-    /// KYVELIX-WKA9: encoding/IDNA/entity table chunk lifted out of the main
-    /// dom prelude (`prelude_split::split_with_strip(src, false)`). When
-    /// present, [`JscPreludeBytecode::install`] registers the
-    /// `__kyvelix_load_lazy_tables` host fn before evaluating the main
-    /// script; the first access to a lifted table then evaluates the chunk
-    /// through the process-wide, **group-keyed** `JscScriptHandle` cache
-    /// (see [`lazy_tables`]). Empty for every prelude without lifted tables.
-    lazy_chunk: Option<Arc<str>>,
 }
 
 /// RAII wrapper for JSScriptRef.
@@ -3668,13 +4286,9 @@ impl JscPreludeBytecode {
     /// Uses the JSScript C API for parsing (in-memory cache). When the
     /// `jsc-bytecode-shim` feature is enabled and the private API shim is
     /// linked, also serializes bytecode to `bytecode` field for disk caching.
-    pub fn compile(
-        ctx: &JscContext,
-        source: &str,
-        filename: &str,
-    ) -> Result<Self, String> {
+    pub fn compile(ctx: &JscContext, source: &str, filename: &str) -> Result<Self, String> {
         let key = PreludeKey::of(source);
-        Self::compile_with_key(ctx, source, filename, key, None)
+        Self::compile_with_key(ctx, source, filename, key)
     }
 
     /// KYVELIX-W477A: compile with an already-computed key (the cache
@@ -3685,7 +4299,6 @@ impl JscPreludeBytecode {
         source: &str,
         filename: &str,
         key: PreludeKey,
-        lazy_chunk: Option<Arc<str>>,
     ) -> Result<Self, String> {
         let group = ctx.shared.group.raw();
 
@@ -3695,20 +4308,17 @@ impl JscPreludeBytecode {
             let src = ffi::string_from_str(source);
             let mut err_msg: ffi::JSStringRef = std::ptr::null_mut();
             let mut err_line: i32 = 0;
-            let script = ffi::JSScriptCreateFromString(
-                group,
-                url,
-                1,
-                src,
-                &mut err_msg,
-                &mut err_line,
-            );
+            let script =
+                ffi::JSScriptCreateFromString(group, url, 1, src, &mut err_msg, &mut err_line);
             ffi::JSStringRelease(url);
             ffi::JSStringRelease(src);
             if !err_msg.is_null() {
                 let msg = ffi::string_to_string(err_msg);
                 ffi::JSStringRelease(err_msg);
-                return Err(format!("jsc: prelude parse error at line {}: {}", err_line, msg));
+                return Err(format!(
+                    "jsc: prelude parse error at line {}: {}",
+                    err_line, msg
+                ));
             }
             if script.is_null() {
                 return Err("jsc: JSScriptCreateFromString returned null".to_string());
@@ -3734,19 +4344,22 @@ impl JscPreludeBytecode {
             scripts: Mutex::new(vec![(group as usize, script_handle)]),
             bytecode,
             source: String::new(),
-            lazy_chunk,
         })
     }
 
     /// Rebuild from serialized bytecode (disk cache load).
-    pub fn from_bytes(key: PreludeKey, bytecode: Vec<u8>, filename: impl Into<String>, source: String) -> Self {
+    pub fn from_bytes(
+        key: PreludeKey,
+        bytecode: Vec<u8>,
+        filename: impl Into<String>,
+        source: String,
+    ) -> Self {
         Self {
             key,
             filename: filename.into(),
             scripts: Mutex::new(Vec::new()),
             bytecode,
             source,
-            lazy_chunk: None,
         }
     }
 
@@ -3758,17 +4371,7 @@ impl JscPreludeBytecode {
             scripts: Mutex::new(Vec::new()),
             bytecode: Vec::new(),
             source,
-            lazy_chunk: None,
         }
-    }
-
-    /// KYVELIX-WKA9: attach the lifted table chunk to a rebuilt entry (the
-    /// `from_source`/`from_bytes` fallbacks carry no chunk of their own).
-    fn with_lazy_chunk(mut self, lazy_chunk: Option<Arc<str>>) -> Self {
-        if lazy_chunk.is_some() {
-            self.lazy_chunk = lazy_chunk;
-        }
-        self
     }
 
     /// KYVELIX-W383A: can this prelude actually be evaluated? A compiled
@@ -3818,20 +4421,17 @@ impl JscPreludeBytecode {
             let src = ffi::string_from_str(src_str);
             let mut err_msg: ffi::JSStringRef = std::ptr::null_mut();
             let mut err_line: i32 = 0;
-            let script = ffi::JSScriptCreateFromString(
-                group,
-                url,
-                1,
-                src,
-                &mut err_msg,
-                &mut err_line,
-            );
+            let script =
+                ffi::JSScriptCreateFromString(group, url, 1, src, &mut err_msg, &mut err_line);
             ffi::JSStringRelease(url);
             ffi::JSStringRelease(src);
             if !err_msg.is_null() {
                 let msg = ffi::string_to_string(err_msg);
                 ffi::JSStringRelease(err_msg);
-                return Err(format!("jsc: prelude parse error at line {}: {}", err_line, msg));
+                return Err(format!(
+                    "jsc: prelude parse error at line {}: {}",
+                    err_line, msg
+                ));
             }
             if script.is_null() {
                 return Err("jsc: JSScriptCreateFromString returned null".to_string());
@@ -3849,6 +4449,12 @@ impl JscPreludeBytecode {
         Ok(ScriptLease::Owned(handle))
     }
 
+    /// Evaluate the compiled JSScriptRef in `ctx` without draining jobs.
+    /// KYVELIX-W454A: also used by the lazy-unit host fn (re-entrant call).
+    fn evaluate_script(&self, ctx: &JscContext) -> Result<(), String> {
+        self.evaluate_script_inner(ctx, None)
+    }
+
     /// KYVELIX-W477A: evaluate with the source available for a group that has
     /// no compiled script yet (the cache entry no longer retains source).
     /// KYVELIX-W454A: also used by the lazy-unit host fn (re-entrant call).
@@ -3857,7 +4463,11 @@ impl JscPreludeBytecode {
     }
 
     fn evaluate_script_inner(&self, ctx: &JscContext, source: Option<&str>) -> Result<(), String> {
-        let t = if prof_enabled() { Some(Instant::now()) } else { None };
+        let t = if prof_enabled() {
+            Some(Instant::now())
+        } else {
+            None
+        };
         let group = ctx.shared.group.raw();
         let lease = self.get_or_create_script(group, source)?;
         let script = lease.raw();
@@ -3871,33 +4481,31 @@ impl JscPreludeBytecode {
             }
         }
         if let Some(t) = t {
-            prof_add(&P_PRELUDE_NS, &P_PRELUDE_N, None, t.elapsed().as_nanos() as u64);
+            prof_add(
+                &P_PRELUDE_NS,
+                &P_PRELUDE_N,
+                None,
+                t.elapsed().as_nanos() as u64,
+            );
         }
         Ok(())
     }
 
     /// Install the prelude into `ctx` by evaluating the JSScriptRef.
     pub fn install(&self, ctx: &JscContext) -> Result<InstallMode, String> {
-        self.install_full(ctx, None)
+        self.evaluate_script(ctx)?;
+        // Drain microtasks.
+        let _ = ctx.run_jobs_internal();
+        Ok(InstallMode::Bytecode)
     }
 
     /// KYVELIX-W477A: install with the source available for a new group.
-    pub fn install_with_source(&self, ctx: &JscContext, source: &str) -> Result<InstallMode, String> {
-        self.install_full(ctx, Some(source))
-    }
-
-    /// KYVELIX-WKA9: the single install path. When the entry carries a lifted
-    /// table chunk, the `__kyvelix_load_lazy_tables` host fn is registered
-    /// **before** the main script runs — the prelude's own `__kySweep` then
-    /// moves it into the internal registry, and the first access to any
-    /// lifted table evaluates the chunk (compiled once per context group)
-    /// instead of the main script carrying the tables into every realm.
-    fn install_full(&self, ctx: &JscContext, source: Option<&str>) -> Result<InstallMode, String> {
-        if let Some(chunk) = self.lazy_chunk.clone() {
-            self.register_lazy_table_host(ctx, &chunk)?;
-        }
-        self.evaluate_script_inner(ctx, source)?;
-        // Drain microtasks.
+    pub fn install_with_source(
+        &self,
+        ctx: &JscContext,
+        source: &str,
+    ) -> Result<InstallMode, String> {
+        self.evaluate_script_with_source(ctx, source)?;
         let _ = ctx.run_jobs_internal();
         Ok(InstallMode::Bytecode)
     }
@@ -3988,7 +4596,10 @@ impl JscPreludeDiskCache {
 
     /// Load the blob published for `key`, verifying every header field.
     fn load(&self, key: &PreludeKey) -> DiskLoad {
-        let Some(path) = self.dir().map(|d| d.join(Self::jsc_file_name(self.prefix, key))) else {
+        let Some(path) = self
+            .dir()
+            .map(|d| d.join(Self::jsc_file_name(self.prefix, key)))
+        else {
             return DiskLoad::Miss;
         };
         let Ok(raw) = std::fs::read(&path) else {
@@ -4087,12 +4698,18 @@ fn parse_disk_blob(raw: &[u8], key: &PreludeKey) -> Option<JscPreludeBytecode> {
     if body != bytecode_len + filename_len as u64 {
         return None;
     }
-    let filename = String::from_utf8(raw[DISK_HEADER_LEN..DISK_HEADER_LEN + filename_len].to_vec()).ok()?;
+    let filename =
+        String::from_utf8(raw[DISK_HEADER_LEN..DISK_HEADER_LEN + filename_len].to_vec()).ok()?;
     let bytes = raw[DISK_HEADER_LEN + filename_len..].to_vec();
     if blob_checksum(&bytes) != checksum {
         return None;
     }
-    Some(JscPreludeBytecode::from_bytes(*key, bytes, filename, String::new()))
+    Some(JscPreludeBytecode::from_bytes(
+        *key,
+        bytes,
+        filename,
+        String::new(),
+    ))
 }
 
 /// KYVELIX-W454A: per-source memo for the prelude key + the *effective*
@@ -4115,18 +4732,6 @@ struct SourceMemo {
     sample: u64,
     key: PreludeKey,
     effective: Option<Arc<str>>,
-    /// KYVELIX-WKA9: the lifted table chunk for this source (`None` when the
-    /// source is not a split shape, the chunk was already lifted elsewhere,
-    /// or `KYVELIX_JSC_LAZY_TABLES=0`).
-    lazy_chunk: Option<Arc<str>>,
-}
-
-/// KYVELIX-WKA9: one resolved prelude source — its cache key, the effective
-/// (rewritten) source text, and the lifted lazy-table chunk, if any.
-struct ResolvedPrelude {
-    key: PreludeKey,
-    effective: Option<Arc<str>>,
-    lazy_chunk: Option<Arc<str>>,
 }
 
 /// KYVELIX-W634A: only the dom prelude (4.18 MB) is large enough to pay the
@@ -4155,28 +4760,7 @@ fn source_sample(source: &str) -> u64 {
     h
 }
 
-/// KYVELIX-WKA9: the **pre-split** resolution (W432A fp fix + W634A compat
-/// trim only, tables left inline).
-///
-/// Used by the cache-off install path, which evaluates the source with
-/// `eval_and_run_jobs` and therefore has neither a compiled entry to carry
-/// the lifted chunk nor a registered `__kyvelix_load_lazy_tables` host fn —
-/// evaluating a split source there would leave `__kyLazyTables()` empty and
-/// break entity/encoding decoding. Byte-identical to the W634A behaviour, so
-/// `KYVELIX_PRELUDE_CACHE=0` remains the full rollback.
-fn resolve_prelude_source_unsplit(source: &str) -> Option<Arc<str>> {
-    crate::prelude_split::fix_fp_lazy_prop_source(source)
-        .map(Arc::<str>::from)
-        .or_else(|| {
-            if source.len() >= JSC_COMPAT_TRIM_MIN_LEN {
-                crate::prelude_split::compat_trim(source).map(Arc::<str>::from)
-            } else {
-                None
-            }
-        })
-}
-
-fn resolve_prelude_source(source: &str) -> ResolvedPrelude {
+fn resolve_prelude_source(source: &str) -> (PreludeKey, Option<Arc<str>>) {
     let ptr = source.as_ptr() as usize;
     let len = source.len();
     let sample = source_sample(source);
@@ -4185,11 +4769,7 @@ fn resolve_prelude_source(source: &str) -> ResolvedPrelude {
             .iter()
             .find(|e| e.ptr == ptr && e.len == len && e.sample == sample)
         {
-            return ResolvedPrelude {
-                key: e.key,
-                effective: e.effective.clone(),
-                lazy_chunk: e.lazy_chunk.clone(),
-            };
+            return (e.key, e.effective.clone());
         }
     }
     // KYVELIX-W432A: the fp prelude's lazy-property failure fix (a correctness
@@ -4199,32 +4779,16 @@ fn resolve_prelude_source(source: &str) -> ResolvedPrelude {
     // path has run since W385A/W392A, which this backend never applied, so
     // every JSC world and every `<iframe>` realm executed the untrimmed tail
     // (two full `globalThis` enumerations + 617 stub redefinitions).
-    // KYVELIX-WKA9: the dom prelude now takes the **full split** instead —
-    // `split_with_strip(source, false)` lifts the eight encoding/IDNA/entity
-    // tables out of the main script (they become a chunk the first table
-    // reader loads on demand) *and* applies the same compatibility-tail trim.
-    // `strip_source = false` is required here: JSC keeps function source text
-    // visible through `Function.prototype.toString`, so the enum pass's
-    // class-source masking candidate pass must stay.
-    // Fail-closed: `split_with_strip` returns `None` on any anchor mismatch,
-    // and the W634A `compat_trim` fallback keeps the old behaviour.
-    let (effective, lazy_chunk) = if len >= JSC_COMPAT_TRIM_MIN_LEN
-        && lazy_tables::lazy_tables_enabled()
-    {
-        match crate::prelude_split::split_with_strip(source, false) {
-            Some(split) => (
-                Some(Arc::<str>::from(split.source.as_str())),
-                if split.lazy_tables.is_empty() {
-                    None
-                } else {
-                    Some(Arc::<str>::from(split.lazy_tables.as_str()))
-                },
-            ),
-            None => (resolve_prelude_source_unsplit(source), None),
-        }
-    } else {
-        (resolve_prelude_source_unsplit(source), None)
-    };
+    // Fail-closed: `compat_trim` returns `None` on any anchor mismatch.
+    let effective = crate::prelude_split::fix_fp_lazy_prop_source(source)
+        .map(Arc::<str>::from)
+        .or_else(|| {
+            if len >= JSC_COMPAT_TRIM_MIN_LEN {
+                crate::prelude_split::compat_trim(source).map(Arc::<str>::from)
+            } else {
+                None
+            }
+        });
     let effective_src = effective.as_deref().unwrap_or(source);
     let key = PreludeKey::of(effective_src);
     if let Ok(mut guard) = SOURCE_MEMO.lock() {
@@ -4237,14 +4801,9 @@ fn resolve_prelude_source(source: &str) -> ResolvedPrelude {
             sample,
             key,
             effective: effective.clone(),
-            lazy_chunk: lazy_chunk.clone(),
         });
     }
-    ResolvedPrelude {
-        key,
-        effective,
-        lazy_chunk,
-    }
+    (key, effective)
 }
 
 /// KYVELIX-W541A: bounded in-memory JSC prelude cache (same entry/byte caps
@@ -4274,7 +4833,10 @@ impl JscPreludeCache {
                 lru: LruSlab::default(),
                 bytes: 0,
             }),
-            disk: JscPreludeDiskCache::env(PRELUDE_PREFIX, crate::prelude_disk::resolve_prelude_dir),
+            disk: JscPreludeDiskCache::env(
+                PRELUDE_PREFIX,
+                crate::prelude_disk::resolve_prelude_dir,
+            ),
             stats: Mutex::new(JscPreludeCacheStats::default()),
         }
     }
@@ -4282,7 +4844,9 @@ impl JscPreludeCache {
     pub fn with_disk_dir(disk_dir: Option<PathBuf>) -> Self {
         let disk = match disk_dir {
             Some(dir) => JscPreludeDiskCache::pinned(Some(dir), PRELUDE_PREFIX),
-            None => JscPreludeDiskCache::env(PRELUDE_PREFIX, crate::prelude_disk::resolve_prelude_dir),
+            None => {
+                JscPreludeDiskCache::env(PRELUDE_PREFIX, crate::prelude_disk::resolve_prelude_dir)
+            }
         };
         Self {
             mem: Mutex::new(JscPreludeMem {
@@ -4313,11 +4877,8 @@ impl JscPreludeCache {
         // compatibility-tail trim (`prelude_split::compat_trim`), so the key
         // and the compiled script see the trimmed source.
         // KYVELIX-W454A: key + effective source are memoized per source (see
-        // SOURCE_MEMO). KYVELIX-WKA9: the memo also carries the lifted table
-        // chunk, which the compiled entry needs at install time.
-        let resolved = resolve_prelude_source(source);
-        let key = resolved.key;
-        let lazy_chunk = resolved.lazy_chunk;
+        // SOURCE_MEMO).
+        let (key, _effective) = resolve_prelude_source(source);
         if let Some(hit) = self.mem_lookup(&key) {
             self.bump(|s| s.memory_hits += 1);
             return Some(hit);
@@ -4333,15 +4894,12 @@ impl JscPreludeCache {
                 }
                 self.bump(|s| s.disk_hits += 1);
                 // Reconstruct JscPreludeBytecode from disk blob.
-                let prelude = Arc::new(
-                    JscPreludeBytecode::from_bytes(
-                        key,
-                        blob.disk_bytes().to_vec(),
-                        blob.filename().to_string(),
-                        String::new(), // Source not stored in current disk format
-                    )
-                    .with_lazy_chunk(lazy_chunk),
-                );
+                let prelude = Arc::new(JscPreludeBytecode::from_bytes(
+                    key,
+                    blob.disk_bytes().to_vec(),
+                    blob.filename().to_string(),
+                    String::new(), // Source not stored in current disk format
+                ));
                 self.insert(Arc::clone(&prelude));
                 Some(prelude)
             }
@@ -4363,12 +4921,8 @@ impl JscPreludeCache {
         // trimmed text.
         // KYVELIX-W454A: resolve key + effective source once (memoized)
         // instead of hashing the 4.1 MB dom prelude twice per world.
-        // KYVELIX-WKA9: the resolved chunk travels with the compiled entry so
-        // `install` can register the lazy-table host fn per realm.
-        let resolved = resolve_prelude_source(source);
-        let key = resolved.key;
-        let lazy_chunk = resolved.lazy_chunk.clone();
-        let source = resolved.effective.as_deref().unwrap_or(source);
+        let (key, effective) = resolve_prelude_source(source);
+        let source = effective.as_deref().unwrap_or(source);
         if let Some(hit) = self.mem_lookup(&key) {
             if hit.is_executable() {
                 self.bump(|s| s.memory_hits += 1);
@@ -4379,17 +4933,12 @@ impl JscPreludeCache {
             DiskLoad::Hit(blob) => {
                 if blob.is_executable() {
                     self.bump(|s| s.disk_hits += 1);
-                    let prelude = Arc::new(
-                        JscPreludeBytecode::from_bytes(
-                            key,
-                            blob.disk_bytes().to_vec(),
-                            blob.filename().to_string(),
-                            String::new(),
-                        )
-                        // KYVELIX-WKA9: a disk blob carries no source, so the
-                        // chunk must come from the resolved source.
-                        .with_lazy_chunk(lazy_chunk.clone()),
-                    );
+                    let prelude = Arc::new(JscPreludeBytecode::from_bytes(
+                        key,
+                        blob.disk_bytes().to_vec(),
+                        blob.filename().to_string(),
+                        String::new(),
+                    ));
                     self.insert(Arc::clone(&prelude));
                     return Ok(prelude);
                 }
@@ -4397,11 +4946,7 @@ impl JscPreludeCache {
             DiskLoad::Miss | DiskLoad::Corrupt => {}
         }
         let compiled = Arc::new(JscPreludeBytecode::compile_with_key(
-            ctx,
-            source,
-            filename,
-            key,
-            lazy_chunk,
+            ctx, source, filename, key,
         )?);
         self.insert(Arc::clone(&compiled));
         // KYVELIX-W383A: publish to disk ONLY when real bytecode exists.
@@ -4496,7 +5041,10 @@ pub fn jsc_compile_prelude(
 ) -> Option<Box<dyn PreludeBytecode>> {
     let jsc_ctx = ctx.as_any().downcast_ref::<JscContext>()?;
     let cache = JscPreludeCache::shared();
-    cache.get_or_compile(jsc_ctx, source, filename).ok().map(|arc| Box::new(JscPreludeBytecodeWrapper(arc)) as Box<dyn PreludeBytecode>)
+    cache
+        .get_or_compile(jsc_ctx, source, filename)
+        .ok()
+        .map(|arc| Box::new(JscPreludeBytecodeWrapper(arc)) as Box<dyn PreludeBytecode>)
 }
 
 /// Install a JSC prelude bytecode into a context.
@@ -4509,7 +5057,9 @@ pub fn jsc_install_prelude(
         .as_any()
         .downcast_ref::<JscPreludeBytecodeWrapper>()
         .ok_or_else(|| "PreludeBytecode is not from JSC backend".to_string())?;
-    let jsc_ctx = ctx.as_any().downcast_ref::<JscContext>()
+    let jsc_ctx = ctx
+        .as_any()
+        .downcast_ref::<JscContext>()
         .ok_or_else(|| "Context is not from JSC backend".to_string())?;
     // KYVELIX-W383A: a disk-loaded blob has no source and (until the
     // bytecode shim lands) no script, so installing it would evaluate the
@@ -4521,36 +5071,19 @@ pub fn jsc_install_prelude(
         // KYVELIX-W634A: the effective source also carries the dom-prelude
         // compat trim, and `resolve_prelude_source` memoizes it — so this
         // fallback can never install a different prelude than the cache path.
-        // KYVELIX-WKA9: the lifted table chunk rides along, so the fallback
-        // registers the lazy-table host fn exactly like the cache path.
-        let resolved = resolve_prelude_source(source);
-        let source = resolved.effective.as_deref().unwrap_or(source);
+        let (_, effective) = resolve_prelude_source(source);
+        let source = effective.as_deref().unwrap_or(source);
         let fallback = JscPreludeBytecode::from_source(
             wrapper.0.key,
             source.to_string(),
             wrapper.0.filename.clone(),
-        )
-        .with_lazy_chunk(resolved.lazy_chunk);
+        );
         return fallback.install(jsc_ctx);
     }
     // KYVELIX-W477A: the cache entry retains no source; pass the (fixed)
     // source so a group that has no compiled script yet can parse it.
-    let resolved = resolve_prelude_source(source);
-    let src = resolved.effective.as_deref().unwrap_or(source);
-    // KYVELIX-WKA9: a mem-cache hit carries its own chunk (set at compile
-    // time); only a chunk-less entry (e.g. a disk blob) needs the resolved
-    // one, which `install_with_source` cannot attach — so hand it over here.
-    if wrapper.0.lazy_chunk.is_none() && resolved.lazy_chunk.is_some() {
-        let entry = JscPreludeBytecode {
-            key: wrapper.0.key,
-            filename: wrapper.0.filename.clone(),
-            scripts: Mutex::new(Vec::new()),
-            bytecode: Vec::new(),
-            source: src.to_string(),
-            lazy_chunk: resolved.lazy_chunk,
-        };
-        return entry.install(jsc_ctx);
-    }
+    let (_, effective) = resolve_prelude_source(source);
+    let src = effective.as_deref().unwrap_or(source);
     wrapper.0.install_with_source(jsc_ctx, src)
 }
 
@@ -4599,7 +5132,3 @@ mod w383a_tests {
         assert_eq!(v.to_display_string(), "42");
     }
 }
-
-
-
-

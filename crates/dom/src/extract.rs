@@ -1285,6 +1285,14 @@ impl Document {
                         res.hidden_nodes_skipped += 1;
                         continue;
                     }
+                    // KYVELIX-WKA16: extraction-only UA hiding that needs no
+                    // CSS parse — `aria-hidden="true"` and the children of a
+                    // closed `<details>` (UA rule). `inline_visibility` and
+                    // `Document::innerText` keep their W410A/W758A semantics.
+                    if opts.only_visible && self.arena.extract_ua_hidden(cur) {
+                        res.hidden_nodes_skipped += 1;
+                        continue;
+                    }
                     let eff_hidden = if opts.only_visible {
                         own_vis.unwrap_or(inh_hidden)
                     } else {
