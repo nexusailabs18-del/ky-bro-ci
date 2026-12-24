@@ -1,434 +1,1550 @@
 [
   {
-    "test": "css/cssom/CSSKeyframeRule.html",
-    "status": "Pass",
-    "duration_ms": 471,
-    "message": null
-  },
-  {
-    "test": "css/cssom/StyleSheet-properties.html",
-    "status": "Pass",
-    "duration_ms": 489,
-    "message": null
-  },
-  {
-    "test": "css/cssom/style-set-cssText.html",
-    "status": "Pass",
-    "duration_ms": 519,
-    "message": null
-  },
-  {
-    "test": "css/cssom/getComputedStyle-insets-relative.html",
-    "status": "Pass",
-    "duration_ms": 7265,
-    "message": null
-  },
-  {
-    "test": "css/cssom/getComputedStyle-insets-static.html",
-    "status": "Pass",
-    "duration_ms": 7012,
-    "message": null
-  },
-  {
-    "test": "css/cssom/getComputedStyle-inset-inline-containing-block-vertical.html",
-    "status": "Pass",
-    "duration_ms": 623,
-    "message": null
-  },
-  {
-    "test": "css/cssom/CSSKeyframesRule-indexed-getter.html",
-    "status": "Pass",
-    "duration_ms": 527,
-    "message": null
-  },
-  {
-    "test": "css/cssom/cssstyledeclaration-registered-custom-properties.html",
-    "status": "Pass",
-    "duration_ms": 594,
-    "message": null
-  },
-  {
-    "test": "css/cssom/stylesheet-cross-origin-redirect-quirks.sub.html",
-    "status": "Pass",
-    "duration_ms": 766,
-    "message": null
-  },
-  {
-    "test": "css/cssom/getComputedStyle-insets-nobox.html",
-    "status": "Pass",
-    "duration_ms": 5421,
-    "message": null
-  },
-  {
-    "test": "css/cssom/getComputedStyle-layout-dependent-replaced-into-ib-split.html",
-    "status": "Pass",
-    "duration_ms": 569,
-    "message": null
-  },
-  {
-    "test": "css/cssom/cssstyledeclaration-setter-attr.html",
-    "status": "Pass",
-    "duration_ms": 465,
-    "message": null
-  },
-  {
-    "test": "css/cssom/computed-style-005.html",
-    "status": "Pass",
-    "duration_ms": 556,
-    "message": null
-  },
-  {
-    "test": "css/cssom/getComputedStyle-pseudo-checkmark.html",
-    "status": "Pass",
-    "duration_ms": 568,
-    "message": null
-  },
-  {
-    "test": "css/cssom/rule-restrictions.html",
-    "status": "Pass",
-    "duration_ms": 493,
-    "message": null
-  },
-  {
-    "test": "css/cssom/MediaList-parsing.html",
-    "status": "Pass",
-    "duration_ms": 470,
-    "message": null
-  },
-  {
-    "test": "css/cssom/getComputedStyle-sticky-pos-percent.html",
-    "status": "Pass",
-    "duration_ms": 465,
-    "message": null
-  },
-  {
-    "test": "css/cssom/CSSStyleRule-set-selectorText.html",
-    "status": "KnownFail",
-    "duration_ms": 987,
-    "message": "testharness: CSSStyleRule: Invalid CSS selector: -: assert_equals: expected \".style0\" but got \"-\""
-  },
-  {
-    "test": "css/cssom/insertRule-syntax-error-01.html",
-    "status": "Pass",
-    "duration_ms": 605,
-    "message": null
-  },
-  {
-    "test": "css/cssom/cssstyledeclaration-mutationrecord-003.html",
-    "status": "Pass",
-    "duration_ms": 552,
-    "message": null
-  },
-  {
-    "test": "css/cssom/CSSFontFaceRule.html",
-    "status": "Pass",
-    "duration_ms": 491,
-    "message": null
-  },
-  {
-    "test": "css/cssom/getComputedStyle-insets-absolute-roundtrip.html",
-    "status": "Pass",
-    "duration_ms": 541,
-    "message": null
-  },
-  {
-    "test": "css/cssom/style-color-values.html",
+    "test": "dom/observable/tentative/observable-event-target.any.js",
     "status": "Pass",
     "duration_ms": 511,
     "message": null
   },
   {
-    "test": "css/cssom/preferred-stylesheet-order.html",
+    "test": "dom/observable/tentative/observable-event-target.window.js",
     "status": "Pass",
-    "duration_ms": 435,
+    "duration_ms": 462,
     "message": null
   },
   {
-    "test": "css/cssom/getComputedStyle-mutations.html",
+    "test": "dom/observable/tentative/observable-constructor.any.js",
     "status": "Pass",
-    "duration_ms": 592,
+    "duration_ms": 531,
     "message": null
   },
   {
-    "test": "css/cssom/getComputedStyle-margins-roundtrip.html",
-    "status": "Pass",
-    "duration_ms": 560,
-    "message": null
-  },
-  {
-    "test": "css/cssom/serialize-values.html",
-    "status": "Pass",
-    "duration_ms": 850,
-    "message": null
-  },
-  {
-    "test": "css/cssom/cssom-fontfacerule.html",
-    "status": "Pass",
-    "duration_ms": 570,
-    "message": null
-  },
-  {
-    "test": "css/cssom/caretPositionFromPoint-audioVideo.html",
-    "status": "Pass",
-    "duration_ms": 493,
-    "message": null
-  },
-  {
-    "test": "css/cssom/ttwf-cssom-doc-ext-load-count.html",
-    "status": "Pass",
-    "duration_ms": 574,
-    "message": null
-  },
-  {
-    "test": "css/cssom/CSSStyleSheet-constructable-baseURL.html",
-    "status": "Pass",
-    "duration_ms": 688,
-    "message": null
-  },
-  {
-    "test": "css/cssom/getComputedStyle-pointerEvents.html",
-    "status": "Pass",
-    "duration_ms": 614,
-    "message": null
-  },
-  {
-    "test": "css/cssom/CSSStyleSheet-constructable-replace-thenable.html",
-    "status": "Pass",
-    "duration_ms": 502,
-    "message": null
-  },
-  {
-    "test": "css/cssom/insertRule-namespace-after-import.html",
-    "status": "Pass",
-    "duration_ms": 516,
-    "message": null
-  },
-  {
-    "test": "css/cssom/computed-style-002.html",
-    "status": "Pass",
-    "duration_ms": 740,
-    "message": null
-  },
-  {
-    "test": "css/cssom/historical.html",
-    "status": "Pass",
-    "duration_ms": 528,
-    "message": null
-  },
-  {
-    "test": "css/cssom/getComputedStyle-insets-sticky.html",
-    "status": "Pass",
-    "duration_ms": 6763,
-    "message": null
-  },
-  {
-    "test": "css/cssom/CSSKeyframeRule-keyText.html",
-    "status": "Pass",
-    "duration_ms": 576,
-    "message": null
-  },
-  {
-    "test": "css/cssom/serialize-namespaced-type-selectors.html",
-    "status": "Pass",
-    "duration_ms": 780,
-    "message": null
-  },
-  {
-    "test": "css/cssom/cssom-fontfacerule-constructors.html",
-    "status": "Pass",
-    "duration_ms": 486,
-    "message": null
-  },
-  {
-    "test": "css/cssom/css-style-attr-decl-block.html",
-    "status": "Pass",
-    "duration_ms": 643,
-    "message": null
-  },
-  {
-    "test": "css/cssom/font-variant-shorthand-serialization.html",
-    "status": "Pass",
-    "duration_ms": 512,
-    "message": null
-  },
-  {
-    "test": "css/cssom/overflow-serialization.html",
-    "status": "Pass",
-    "duration_ms": 444,
-    "message": null
-  },
-  {
-    "test": "css/cssom/getComputedStyle-insets-sticky-container-for-abspos.html",
-    "status": "Pass",
-    "duration_ms": 6310,
-    "message": null
-  },
-  {
-    "test": "css/cssom/getComputedStyle-insets-fixed.html",
-    "status": "Pass",
-    "duration_ms": 8249,
-    "message": null
-  },
-  {
-    "test": "css/cssom/medialist-interfaces-001.html",
-    "status": "Pass",
-    "duration_ms": 517,
-    "message": null
-  },
-  {
-    "test": "css/cssom/cssstyledeclaration-setter-form-controls.html",
-    "status": "Pass",
-    "duration_ms": 962,
-    "message": null
-  },
-  {
-    "test": "css/cssom/getComputedStyle-shadow-host.html",
-    "status": "Pass",
-    "duration_ms": 569,
-    "message": null
-  },
-  {
-    "test": "css/cssom/style-color.html",
-    "status": "Pass",
-    "duration_ms": 545,
-    "message": null
-  },
-  {
-    "test": "css/cssom/style-global-variable.html",
-    "status": "Pass",
-    "duration_ms": 465,
-    "message": null
-  },
-  {
-    "test": "css/cssom/getComputedStyle-visibility-override.html",
-    "status": "Pass",
-    "duration_ms": 567,
-    "message": null
-  },
-  {
-    "test": "css/cssom/cssstyledeclaration-custom-properties.html",
-    "status": "Pass",
-    "duration_ms": 507,
-    "message": null
-  },
-  {
-    "test": "css/cssom/stylesheet-title.html",
-    "status": "Pass",
-    "duration_ms": 468,
-    "message": null
-  },
-  {
-    "test": "css/cssom/CSSImportRule-layer-false-positive.html",
-    "status": "Pass",
-    "duration_ms": 940,
-    "message": null
-  },
-  {
-    "test": "css/cssom/system-color-inherit.html",
-    "status": "Pass",
-    "duration_ms": 560,
-    "message": null
-  },
-  {
-    "test": "css/cssom/cssstyledeclaration-setter-logical.html",
-    "status": "Pass",
-    "duration_ms": 407,
-    "message": null
-  },
-  {
-    "test": "css/cssom/adoptedstylesheets-observablearray.html",
+    "test": "dom/observable/tentative/observable-forEach.any.js",
     "status": "KnownFail",
-    "duration_ms": 1084,
-    "message": "testharness: document.adoptedStyleSheets should allow mutation in-place: assert_throws_js: function \"() => { document.adoptedStyleSheets.push(\"foo\"); }\" threw object \"NotAllowedError: Failed to set adoptedStyleSheets: the value is not a constructed CSSStyleSheet from this document.\" (\"NotAllowedError\") expected instance of function \"function TypeError() { [native code] }\" (\"TypeError\")"
+    "duration_ms": 1005,
+    "message": "testharness: forEach visitor callback rejection microtask ordering: assert_true: Final: forEach rejection microtask has fired expected true got false"
   },
   {
-    "test": "css/cssom/font-shorthand-serialization.html",
+    "test": "dom/observable/tentative/observable-reduce.any.js",
+    "status": "Pass",
+    "duration_ms": 477,
+    "message": null
+  },
+  {
+    "test": "dom/observable/tentative/observable-from.any.js",
+    "status": "Pass",
+    "duration_ms": 3615,
+    "message": null
+  },
+  {
+    "test": "dom/observable/tentative/idlharness.html",
+    "status": "KnownFail",
+    "duration_ms": 1172,
+    "message": "testharness: Subscriber interface: operation next(any): assert_true: property should be enumerable expected true got false"
+  },
+  {
+    "test": "dom/observable/tentative/observable-drop.any.js",
+    "status": "Pass",
+    "duration_ms": 538,
+    "message": null
+  },
+  {
+    "test": "dom/observable/tentative/observable-map.window.js",
+    "status": "Pass",
+    "duration_ms": 667,
+    "message": null
+  },
+  {
+    "test": "dom/observable/tentative/observable-filter.any.js",
+    "status": "Pass",
+    "duration_ms": 541,
+    "message": null
+  },
+  {
+    "test": "dom/observable/tentative/observable-last.any.js",
+    "status": "Pass",
+    "duration_ms": 717,
+    "message": null
+  },
+  {
+    "test": "dom/observable/tentative/observable-toArray.any.js",
+    "status": "Pass",
+    "duration_ms": 603,
+    "message": null
+  },
+  {
+    "test": "dom/observable/tentative/observable-takeUntil.any.js",
+    "status": "Pass",
+    "duration_ms": 4644,
+    "message": null
+  },
+  {
+    "test": "dom/observable/tentative/observable-inspect.any.js",
+    "status": "Pass",
+    "duration_ms": 533,
+    "message": null
+  },
+  {
+    "test": "dom/observable/tentative/observable-flatMap.any.js",
+    "status": "Pass",
+    "duration_ms": 548,
+    "message": null
+  },
+  {
+    "test": "dom/observable/tentative/observable-map.any.js",
+    "status": "Pass",
+    "duration_ms": 448,
+    "message": null
+  },
+  {
+    "test": "dom/observable/tentative/observable-every.any.js",
+    "status": "Pass",
+    "duration_ms": 470,
+    "message": null
+  },
+  {
+    "test": "dom/observable/tentative/observable-takeUntil.window.js",
+    "status": "Pass",
+    "duration_ms": 713,
+    "message": null
+  },
+  {
+    "test": "dom/observable/tentative/observable-first.any.js",
+    "status": "Pass",
+    "duration_ms": 434,
+    "message": null
+  },
+  {
+    "test": "dom/observable/tentative/crashtests/observable-takeUntil-toArray.any.js",
+    "status": "Pass",
+    "duration_ms": 434,
+    "message": null
+  },
+  {
+    "test": "dom/observable/tentative/crashtests/observable-gc.any.js",
+    "status": "Pass",
+    "duration_ms": 433,
+    "message": null
+  },
+  {
+    "test": "dom/observable/tentative/observable-constructor.window.js",
+    "status": "Pass",
+    "duration_ms": 992,
+    "message": null
+  },
+  {
+    "test": "dom/observable/tentative/observable-forEach.window.js",
+    "status": "Pass",
+    "duration_ms": 642,
+    "message": null
+  },
+  {
+    "test": "dom/observable/tentative/observable-catch.any.js",
+    "status": "Pass",
+    "duration_ms": 412,
+    "message": null
+  },
+  {
+    "test": "dom/observable/tentative/observable-find.any.js",
+    "status": "Pass",
+    "duration_ms": 402,
+    "message": null
+  },
+  {
+    "test": "dom/observable/tentative/observable-switchMap.any.js",
+    "status": "Pass",
+    "duration_ms": 430,
+    "message": null
+  },
+  {
+    "test": "dom/observable/tentative/observable-finally.any.js",
+    "status": "Pass",
+    "duration_ms": 433,
+    "message": null
+  },
+  {
+    "test": "dom/observable/tentative/observable-take.any.js",
+    "status": "Pass",
+    "duration_ms": 530,
+    "message": null
+  },
+  {
+    "test": "dom/observable/tentative/observable-some.any.js",
     "status": "Pass",
     "duration_ms": 465,
     "message": null
   },
   {
-    "test": "css/cssom/cssstyledeclaration-all-shorthand.html",
+    "test": "dom/historical-mutation-events.html",
     "status": "Pass",
-    "duration_ms": 495,
+    "duration_ms": 630,
     "message": null
   },
   {
-    "test": "css/cssom/cssom-cssText-serialize.html",
+    "test": "dom/historical.html",
     "status": "Pass",
-    "duration_ms": 475,
+    "duration_ms": 481,
     "message": null
   },
   {
-    "test": "css/cssom/StyleSheetList-constructable-with-style-recalc.html",
+    "test": "dom/xpath-evaluation-detached-nodes.html",
     "status": "Pass",
-    "duration_ms": 549,
+    "duration_ms": 1910,
     "message": null
   },
   {
-    "test": "css/cssom/MutationObserver-style.html",
-    "status": "Pass",
-    "duration_ms": 546,
-    "message": null
-  },
-  {
-    "test": "css/cssom/cssom-pagerule.html",
-    "status": "Pass",
-    "duration_ms": 502,
-    "message": null
-  },
-  {
-    "test": "css/cssom/style-backgroundcolor-oklch.html",
-    "status": "Pass",
-    "duration_ms": 520,
-    "message": null
-  },
-  {
-    "test": "css/cssom/computed-style-003.html",
-    "status": "Pass",
-    "duration_ms": 679,
-    "message": null
-  },
-  {
-    "test": "css/cssom/getComputedStyle-resolved-colors.html",
-    "status": "Pass",
-    "duration_ms": 662,
-    "message": null
-  },
-  {
-    "test": "css/cssom/cssstyledeclaration-csstext-all-shorthand.html",
-    "status": "Pass",
-    "duration_ms": 517,
-    "message": null
-  },
-  {
-    "test": "css/cssom/MediaList.html",
+    "test": "dom/window-extends-event-target.html",
     "status": "Pass",
     "duration_ms": 451,
     "message": null
   },
   {
-    "test": "css/cssom/style-set-property.html",
+    "test": "dom/abort/event.any.js",
     "status": "Pass",
-    "duration_ms": 437,
+    "duration_ms": 465,
     "message": null
   },
   {
-    "test": "css/cssom/CSSStyleSheet-template-adoption.html",
+    "test": "dom/abort/timeout.any.js",
     "status": "Pass",
-    "duration_ms": 671,
+    "duration_ms": 463,
     "message": null
   },
   {
-    "test": "css/cssom/grouping-rule-no-nested-declarations.html",
+    "test": "dom/abort/reason-constructor.html",
     "status": "Pass",
-    "duration_ms": 506,
+    "duration_ms": 525,
     "message": null
   },
   {
-    "test": "css/cssom/CSSRuleList.html",
+    "test": "dom/abort/abort-signal-timeout.html",
+    "status": "Pass",
+    "duration_ms": 507,
+    "message": null
+  },
+  {
+    "test": "dom/abort/AbortSignal.any.js",
+    "status": "Pass",
+    "duration_ms": 2442,
+    "message": null
+  },
+  {
+    "test": "dom/abort/abort-signal-any.any.js",
+    "status": "Pass",
+    "duration_ms": 429,
+    "message": null
+  },
+  {
+    "test": "dom/abort/crashtests/any-on-abort.html",
+    "status": "Pass",
+    "duration_ms": 415,
+    "message": null
+  },
+  {
+    "test": "dom/abort/crashtests/timeout-close.html",
+    "status": "Pass",
+    "duration_ms": 602,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/ParentNode-querySelectorAll-removed-elements.html",
+    "status": "Pass",
+    "duration_ms": 438,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/DocumentFragment-constructor.html",
+    "status": "Pass",
+    "duration_ms": 433,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/Document-characterSet-normalization-2.html",
+    "status": "Pass",
+    "duration_ms": 78620,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/ParentNode-querySelector-xml-capitalization.window.js",
+    "status": "Pass",
+    "duration_ms": 467,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/Document-characterSet-normalization-1.html",
+    "status": "Pass",
+    "duration_ms": 67297,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/ParentNode-querySelectorAll-namespace.html",
+    "status": "Pass",
+    "duration_ms": 397,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/ParentNode-children.html",
+    "status": "Pass",
+    "duration_ms": 422,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/insertion-removing-steps/Node-appendChild-script-and-style.html",
+    "status": "Pass",
+    "duration_ms": 447,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/insertion-removing-steps/Node-appendChild-script-with-mutation-observer-takeRecords.html",
+    "status": "Pass",
+    "duration_ms": 378,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/insertion-removing-steps/change-event.window.js",
+    "status": "Pass",
+    "duration_ms": 431,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/insertion-removing-steps/Node-appendChild-text-in-script.html",
+    "status": "Pass",
+    "duration_ms": 405,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/insertion-removing-steps/Node-appendChild-script-and-button-from-div.html",
+    "status": "Pass",
+    "duration_ms": 435,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/insertion-removing-steps/Node-append-meta-referrer-and-script-from-fragment.html",
+    "status": "Pass",
+    "duration_ms": 415,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/insertion-removing-steps/Node-appendChild-script-and-iframe.html",
+    "status": "Pass",
+    "duration_ms": 894,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/insertion-removing-steps/Node-appendChild-text-and-script-in-style.html",
+    "status": "Pass",
+    "duration_ms": 438,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/insertion-removing-steps/later-script-removed-by-earlier-script.html",
+    "status": "Pass",
+    "duration_ms": 418,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/insertion-removing-steps/Node-appendChild-script-and-div-from-fragment.html",
+    "status": "Pass",
+    "duration_ms": 434,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/insertion-removing-steps/Node-appendChild-three-scripts.html",
+    "status": "Pass",
+    "duration_ms": 396,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/insertion-removing-steps/insertion-removing-steps-iframe.window.js",
+    "status": "Pass",
+    "duration_ms": 1533,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/insertion-removing-steps/Node-appendChild-script-in-script.html",
+    "status": "Pass",
+    "duration_ms": 431,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/insertion-removing-steps/Node-appendChild-script-and-source-from-fragment.html",
+    "status": "Pass",
+    "duration_ms": 473,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/insertion-removing-steps/Node-appendChild-script-and-default-style-meta-from-fragment.html",
+    "status": "Pass",
+    "duration_ms": 560,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/insertion-removing-steps/Node-append-form-and-script-from-fragment.html",
+    "status": "Pass",
+    "duration_ms": 419,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/insertion-removing-steps/Node-appendChild-three-scripts-from-fragment.html",
+    "status": "Pass",
+    "duration_ms": 407,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/insertion-removing-steps/Node-appendChild-script-and-custom-from-fragment.html",
+    "status": "Pass",
+    "duration_ms": 412,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/insertion-removing-steps/frame-post-connection-steps.html",
+    "status": "Regression",
+    "duration_ms": 1990,
+    "message": "testharness: A script before frame and iframe elements observes post-connection order: assert_equals: expected (object) object \"[object Window]\" but got (undefined) undefined"
+  },
+  {
+    "test": "dom/nodes/insertion-removing-steps/blur-event.window.js",
+    "status": "Pass",
+    "duration_ms": 422,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/insertion-removing-steps/script-does-not-run-on-child-removal.window.js",
+    "status": "Pass",
+    "duration_ms": 398,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/insertion-removing-steps/insertion-removing-steps-script.window.js",
+    "status": "Pass",
+    "duration_ms": 445,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/querySelector-mixed-case.html",
+    "status": "Pass",
+    "duration_ms": 475,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/NodeList-static-length-getter-tampered-indexOf-2.html",
+    "status": "Pass",
+    "duration_ms": 2095,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/Document-cloneNode-base-url.window.js",
+    "status": "Pass",
+    "duration_ms": 560,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/NodeList-static-length-getter-tampered-1.html",
+    "status": "Pass",
+    "duration_ms": 794,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/ParentNode-querySelector-svg-not-root.html",
+    "status": "Pass",
+    "duration_ms": 409,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/MutationObserver-cross-realm-callback-report-exception.html",
+    "status": "Pass",
+    "duration_ms": 749,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/Node-cloneNode-document-with-doctype.html",
+    "status": "Pass",
+    "duration_ms": 401,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/DOMImplementation-hasFeature.html",
+    "status": "Pass",
+    "duration_ms": 418,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/Element-firstElementChild.html",
+    "status": "Pass",
+    "duration_ms": 417,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/NodeList-static-length-getter-tampered-indexOf-3.html",
+    "status": "Pass",
+    "duration_ms": 2056,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/DocumentFragment-querySelectorAll-after-modification.html",
+    "status": "Pass",
+    "duration_ms": 402,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/MutationObserver-textContent.html",
+    "status": "Pass",
+    "duration_ms": 400,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/ParentNode-querySelector-host-pseudo-class.html",
+    "status": "Pass",
+    "duration_ms": 442,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/attributes-namednodemap.html",
+    "status": "Pass",
+    "duration_ms": 399,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/MutationObserver-callback-order.window.js",
+    "status": "Pass",
+    "duration_ms": 466,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/Element-setAttribute-crbug-1138487.html",
+    "status": "Pass",
+    "duration_ms": 382,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/Element-childElementCount-dynamic-remove.html",
+    "status": "Pass",
+    "duration_ms": 388,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/getElementById-namespaced-id.html",
+    "status": "Pass",
+    "duration_ms": 391,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/node-realm-preserved-across-frameless-adoption.html",
+    "status": "Pass",
+    "duration_ms": 545,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/MutationObserver-sanity.html",
+    "status": "Pass",
+    "duration_ms": 392,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/Document-cloneNode-about-base-url-relative.window.js",
+    "status": "Pass",
+    "duration_ms": 1202,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/MutationObserver-callback-arguments.html",
+    "status": "Pass",
+    "duration_ms": 381,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/Document-doctype.html",
+    "status": "Pass",
+    "duration_ms": 390,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/Element-insertAdjacentElement.html",
+    "status": "Pass",
+    "duration_ms": 429,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/NodeList-live-mutations.window.js",
+    "status": "Pass",
+    "duration_ms": 432,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/ParentNode-querySelector-dupe-id.html",
+    "status": "Pass",
+    "duration_ms": 435,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/Element-matches-complex-nth-last-of-type.html",
+    "status": "Pass",
+    "duration_ms": 399,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/Document-createEvent.https.html",
+    "status": "Pass",
+    "duration_ms": 403,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/name-validation.html",
+    "status": "Pass",
+    "duration_ms": 789,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/Element-getElementsByTagName.html",
+    "status": "Pass",
+    "duration_ms": 412,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/Element-getElementsByClassName.html",
+    "status": "Pass",
+    "duration_ms": 393,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/Document-createTreeWalker.html",
+    "status": "Pass",
+    "duration_ms": 412,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/MutationObserver-transient-registered-observers.window.js",
+    "status": "Pass",
+    "duration_ms": 404,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/namespaced-attribute-mutations.html",
+    "status": "Pass",
+    "duration_ms": 544,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/Node-baseURI.html",
+    "status": "Pass",
+    "duration_ms": 409,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/Element-classlist.html",
+    "status": "Pass",
+    "duration_ms": 449,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/ParentNode-querySelectors-exclusive.html",
+    "status": "Pass",
+    "duration_ms": 423,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/Text-splitText.html",
+    "status": "Pass",
+    "duration_ms": 413,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/Element-setAttributeNodeNS.html",
+    "status": "Pass",
+    "duration_ms": 415,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/Element-setAttribute.html",
+    "status": "Pass",
+    "duration_ms": 416,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/Text-constructor.html",
+    "status": "Pass",
+    "duration_ms": 572,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/ParentNode-querySelectorAll-not-descendant.html",
+    "status": "Pass",
+    "duration_ms": 394,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/CharacterData-replaceData.html",
     "status": "Pass",
     "duration_ms": 446,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/ParentNode-querySelector-innerHTML.html",
+    "status": "Pass",
+    "duration_ms": 396,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/Document-getElementsByTagName.html",
+    "status": "Pass",
+    "duration_ms": 408,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/Element-closest-null-selectors.html",
+    "status": "Pass",
+    "duration_ms": 435,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/Element-childElement-null.html",
+    "status": "Pass",
+    "duration_ms": 440,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/Element-matches-active-pseudo-class.html",
+    "status": "Pass",
+    "duration_ms": 386,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/ParentNode-querySelector-last-child-combinator.html",
+    "status": "Pass",
+    "duration_ms": 394,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/Node-cloneNode-document-allow-declarative-shadow-roots.window.js",
+    "status": "Pass",
+    "duration_ms": 398,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/Node-isEqualNode.html",
+    "status": "Pass",
+    "duration_ms": 419,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/ParentNode-querySelector-is-nested-pseudo-class.html",
+    "status": "Pass",
+    "duration_ms": 408,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/ParentNode-querySelector-nested.html",
+    "status": "Pass",
+    "duration_ms": 432,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/CharacterData-remove.html",
+    "status": "Pass",
+    "duration_ms": 399,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/ParentNode-querySelector-matches.html",
+    "status": "Pass",
+    "duration_ms": 390,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/Node-appendChild-cereactions-vs-script.window.js",
+    "status": "Pass",
+    "duration_ms": 396,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/Node-mutation-adoptNode.html",
+    "status": "Pass",
+    "duration_ms": 388,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/insert-adjacent.html",
+    "status": "Pass",
+    "duration_ms": 444,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/Element-childElementCount-dynamic-add.html",
+    "status": "Pass",
+    "duration_ms": 407,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/node-realm-mixed-across-adoption.html",
+    "status": "Pass",
+    "duration_ms": 629,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/Document-cloneNode-about-base-url.window.js",
+    "status": "Pass",
+    "duration_ms": 1525,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/Document-createAttribute.html",
+    "status": "Pass",
+    "duration_ms": 411,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/Node-childNodes.html",
+    "status": "Pass",
+    "duration_ms": 422,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/Document-createElement-namespace.html",
+    "status": "Pass",
+    "duration_ms": 12166,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/DOMImplementation-createDocument-no-browsing-context.html",
+    "status": "Pass",
+    "duration_ms": 425,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/CharacterData-appendChild.html",
+    "status": "Pass",
+    "duration_ms": 406,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/ParentNode-querySelector-argument-stringification.html",
+    "status": "Pass",
+    "duration_ms": 388,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/getElementsByClassName-whitespace-class-names.html",
+    "status": "Pass",
+    "duration_ms": 435,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/Document-getElementById.html",
+    "status": "Pass",
+    "duration_ms": 430,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/Document-createElementNS.html",
+    "status": "Pass",
+    "duration_ms": 683,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/Node-contains.html",
+    "status": "Pass",
+    "duration_ms": 421,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/attributes-namednodemap-cross-document.window.js",
+    "status": "Pass",
+    "duration_ms": 423,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/prepend-on-Document.html",
+    "status": "Pass",
+    "duration_ms": 377,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/Document-URL.html",
+    "status": "Pass",
+    "duration_ms": 546,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/DOMImplementation-createDocument.html",
+    "status": "Pass",
+    "duration_ms": 536,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/Node-cloneNode-parser-created-names.html",
+    "status": "Pass",
+    "duration_ms": 405,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/NonDocumentTypeChildNode-sibling-element.html",
+    "status": "Pass",
+    "duration_ms": 451,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/Element-lastElementChild.html",
+    "status": "Pass",
+    "duration_ms": 408,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/Document-createTextNode.html",
+    "status": "Pass",
+    "duration_ms": 408,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/ChildNode-replaceWith.html",
+    "status": "Pass",
+    "duration_ms": 422,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/Node-insertBefore.html",
+    "status": "Pass",
+    "duration_ms": 455,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/Node-compareDocumentPosition.html",
+    "status": "Pass",
+    "duration_ms": 447,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/DocumentFragment-getElementById.html",
+    "status": "Pass",
+    "duration_ms": 411,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/getElementsByClassName-32.html",
+    "status": "Pass",
+    "duration_ms": 417,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/Document-createEvent-touchevent.window.js",
+    "status": "Pass",
+    "duration_ms": 401,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/Element-getElementsByTagNameNS.html",
+    "status": "Pass",
+    "duration_ms": 430,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/Comment-constructor.html",
+    "status": "Pass",
+    "duration_ms": 525,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/svg-template-querySelector.html",
+    "status": "Pass",
+    "duration_ms": 409,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/create-element-realm-after-adoption.html",
+    "status": "Pass",
+    "duration_ms": 546,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/Node-isSameNode.html",
+    "status": "Pass",
+    "duration_ms": 406,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/MutationObserver-attributes.html",
+    "status": "Pass",
+    "duration_ms": 441,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/CharacterData-surrogates.html",
+    "status": "Pass",
+    "duration_ms": 422,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/DOMImplementation-createHTMLDocument.html",
+    "status": "Pass",
+    "duration_ms": 431,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/NodeList-static-length-getter-tampered-3.html",
+    "status": "Pass",
+    "duration_ms": 640,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/NodeList-static-length-getter-tampered-2.html",
+    "status": "Pass",
+    "duration_ms": 699,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/ParentNode-querySelectorAll-scope-change.html",
+    "status": "Pass",
+    "duration_ms": 404,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/Document-createProcessingInstruction.html",
+    "status": "Pass",
+    "duration_ms": 421,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/ParentNode-querySelector-All-scope.html",
+    "status": "Pass",
+    "duration_ms": 449,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/Document-createElement.html",
+    "status": "Pass",
+    "duration_ms": 638,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/ParentNode-querySelector-invalid-comment-like.html",
+    "status": "Pass",
+    "duration_ms": 393,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/MutationObserver-takeRecords.html",
+    "status": "Pass",
+    "duration_ms": 405,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/Element-nextElementSibling.html",
+    "status": "Pass",
+    "duration_ms": 393,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/DocumentType-remove.html",
+    "status": "Pass",
+    "duration_ms": 409,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/ParentNode-querySelector-empty-attribute-value.html",
+    "status": "Pass",
+    "duration_ms": 412,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/Element-tagName-adopt.html",
+    "status": "Pass",
+    "duration_ms": 409,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/ParentNode-querySelectors-namespaces.html",
+    "status": "Pass",
+    "duration_ms": 409,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/Element-webkitMatchesSelector.html",
+    "status": "Pass",
+    "duration_ms": 865,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/ParentNode-querySelector-orphan-scope.html",
+    "status": "Pass",
+    "duration_ms": 411,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/ParentNode-append.html",
+    "status": "Pass",
+    "duration_ms": 450,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/Node-lookupNamespaceURI.html",
+    "status": "Pass",
+    "duration_ms": 459,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/node-realm-preserved-across-adoption.html",
+    "status": "Pass",
+    "duration_ms": 558,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/Element-closest.html",
+    "status": "Pass",
+    "duration_ms": 442,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/Element-removeAttribute.html",
+    "status": "Pass",
+    "duration_ms": 430,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/ParentNode-replaceChildren.html",
+    "status": "Pass",
+    "duration_ms": 449,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/Document-getElementsByTagNameNS.html",
+    "status": "Pass",
+    "duration_ms": 442,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/Element-siblingElement-null.html",
+    "status": "Pass",
+    "duration_ms": 436,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/remove-and-adopt-thcrash.html",
+    "status": "Pass",
+    "duration_ms": 537,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/Element-matches-namespaced-elements.html",
+    "status": "Pass",
+    "duration_ms": 389,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/ParentNode-querySelector-hyphen-prefix.html",
+    "status": "Pass",
+    "duration_ms": 409,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/Element-tagName.html",
+    "status": "Pass",
+    "duration_ms": 413,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/ParentNode-querySelector-nested-nth-child.html",
+    "status": "Pass",
+    "duration_ms": 401,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/ParentNode-querySelectorAll-case-insensitive-attribute-flag.html",
+    "status": "Pass",
+    "duration_ms": 388,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/CharacterData-substringData.html",
+    "status": "Pass",
+    "duration_ms": 418,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/ParentNode-querySelector-nth-of-type-complex.html",
+    "status": "Pass",
+    "duration_ms": 452,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/MutationObserver-inner-outer.html",
+    "status": "Pass",
+    "duration_ms": 423,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/Node-nodeName.html",
+    "status": "Pass",
+    "duration_ms": 408,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/CharacterData-data.html",
+    "status": "Pass",
+    "duration_ms": 408,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/attributes.html",
+    "status": "Pass",
+    "duration_ms": 447,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/ParentNode-querySelector-shadowroot-nth-child.html",
+    "status": "Pass",
+    "duration_ms": 395,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/ParentNode-properties.html",
+    "status": "Pass",
+    "duration_ms": 390,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/Node-cloneNode-external-stylesheet-no-bc.sub.html",
+    "status": "Pass",
+    "duration_ms": 430,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/Element-previousElementSibling.html",
+    "status": "Pass",
+    "duration_ms": 397,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/Node-removeChild.html",
+    "status": "Pass",
+    "duration_ms": 539,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/Document-getElementsByClassName.html",
+    "status": "Pass",
+    "duration_ms": 395,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/Document-createComment.html",
+    "status": "Pass",
+    "duration_ms": 406,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/rootNode.html",
+    "status": "Pass",
+    "duration_ms": 404,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/remove-unscopable.html",
+    "status": "Pass",
+    "duration_ms": 408,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/ParentNode-querySelector-tag-case.html",
+    "status": "Pass",
+    "duration_ms": 409,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/ChildNode-before.html",
+    "status": "Pass",
+    "duration_ms": 439,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/Node-parentNode.html",
+    "status": "Pass",
+    "duration_ms": 557,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/Document-implementation.html",
+    "status": "Pass",
+    "duration_ms": 402,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/processing-instruction-attributes.html",
+    "status": "KnownFail",
+    "duration_ms": 1024,
+    "message": "testharness: Processing instruction in main parser: pi.getAttribute is not a function. (In 'pi.getAttribute(\"a\")', 'pi.getAttribute' is undefined)"
+  },
+  {
+    "test": "dom/nodes/ParentNode-querySelector-attribute-change.html",
+    "status": "Pass",
+    "duration_ms": 441,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/MutationObserver-characterData.html",
+    "status": "Pass",
+    "duration_ms": 443,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/ParentNode-querySelector-escapes.html",
+    "status": "Pass",
+    "duration_ms": 457,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/Element-hasAttributes.html",
+    "status": "Pass",
+    "duration_ms": 402,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/Element-insertAdjacentText.html",
+    "status": "Pass",
+    "duration_ms": 418,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/Node-isConnected.html",
+    "status": "Pass",
+    "duration_ms": 846,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/NodeList-Iterable.html",
+    "status": "Pass",
+    "duration_ms": 436,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/Node-isConnected-shadow-dom.html",
+    "status": "Pass",
+    "duration_ms": 405,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/Node-properties.html",
+    "status": "Pass",
+    "duration_ms": 485,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/Element-matches-disabled-pseudo-class.html",
+    "status": "Pass",
+    "duration_ms": 427,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/ParentNode-querySelector-scope-in-not.html",
+    "status": "Pass",
+    "duration_ms": 399,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/MutationObserver-disconnect.html",
+    "status": "Pass",
+    "duration_ms": 408,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/Element-childElementCount-nochild.html",
+    "status": "Pass",
+    "duration_ms": 429,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/ParentNode-querySelectorAll-svg-append.html",
+    "status": "Pass",
+    "duration_ms": 411,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/remove-next-sibling-during-replace-with.html",
+    "status": "Pass",
+    "duration_ms": 531,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/Node-parentElement.html",
+    "status": "Pass",
+    "duration_ms": 460,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/case.html",
+    "status": "Pass",
+    "duration_ms": 451,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/Document-constructor.html",
+    "status": "Pass",
+    "duration_ms": 425,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/Node-childNodes-cache.html",
+    "status": "Pass",
+    "duration_ms": 464,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/Node-normalize.html",
+    "status": "Pass",
+    "duration_ms": 456,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/MutationObserver-childList.html",
+    "status": "Pass",
+    "duration_ms": 591,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/Text-wholeText.html",
+    "status": "Pass",
+    "duration_ms": 426,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/crashtests/document-replaceChild-input-documentElement.html",
+    "status": "Pass",
+    "duration_ms": 371,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/crashtests/documentElement-remove-descendant-query.html",
+    "status": "Pass",
+    "duration_ms": 386,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/crashtests/replaceChild-host-including-ancestor-crash.html",
+    "status": "Pass",
+    "duration_ms": 390,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/crashtests/attribute-index-when-no-attributes.html",
+    "status": "Pass",
+    "duration_ms": 422,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/crashtests/adopt-shadow-host-with-live-collection.html",
+    "status": "Pass",
+    "duration_ms": 402,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/crashtests/childNodes-last_visited-unwrap-crash.html",
+    "status": "Pass",
+    "duration_ms": 376,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/crashtests/multiple-append-mutated-in-unload.https.html",
+    "status": "Pass",
+    "duration_ms": 463,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/crashtests/multiple-append-mutated-in-unload-document.https.html",
+    "status": "Pass",
+    "duration_ms": 479,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/Document-adoptNode-DocumentFragment-with-host.window.js",
+    "status": "Pass",
+    "duration_ms": 448,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/Document-createCDATASection.html",
+    "status": "Pass",
+    "duration_ms": 432,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/post-connection-steps-shadow-tree.html",
+    "status": "Pass",
+    "duration_ms": 455,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/Node-constants.html",
+    "status": "Pass",
+    "duration_ms": 487,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/ParentNode-querySelector-class-change.html",
+    "status": "Pass",
+    "duration_ms": 414,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/append-on-Document.html",
+    "status": "Pass",
+    "duration_ms": 471,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/Node-normalize-2.html",
+    "status": "Pass",
+    "duration_ms": 422,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/DocumentType-literal.html",
+    "status": "Pass",
+    "duration_ms": 481,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/ParentNode-querySelector-namespace-tagname-attribute.html",
+    "status": "Pass",
+    "duration_ms": 469,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/Element-getElementsByTagName-change-document-HTMLNess.html",
+    "status": "Pass",
+    "duration_ms": 532,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/CharacterData-deleteData.html",
+    "status": "Pass",
+    "duration_ms": 376,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/moveBefore/moveBefore-shadow-root.html",
+    "status": "Pass",
+    "duration_ms": 552,
+    "message": null
+  },
+  {
+    "test": "dom/nodes/moveBefore/fullscreen-preserve.html",
+    "status": "KnownFail",
+    "duration_ms": 917,
+    "message": "testharness: promise_test: assert_equals: fullscreenElement before requestFullscreen() expected (object) null but got (undefined) undefined"
+  },
+  {
+    "test": "dom/nodes/moveBefore/continue-css-transition-transform-pseudo.html",
+    "status": "KnownFail",
+    "duration_ms": 45968,
+    "message": "testharness: promise_test: "
+  },
+  {
+    "test": "dom/nodes/moveBefore/moveBefore-shadow-boundary-id-change.html",
+    "status": "Regression",
+    "duration_ms": 931,
+    "message": "testharness: Changing the id of an element moved out of a shadow root updates the document's id and name maps: assert_equals: expected (object) Element node <div id=\"moved-out-of-shadow\"></div> but got (undefined) undefined"
+  },
+  {
+    "test": "dom/nodes/moveBefore/fieldset-child-blur-event.html",
+    "status": "Pass",
+    "duration_ms": 378,
     "message": null
   }
 ]

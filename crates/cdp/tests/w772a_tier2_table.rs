@@ -60,7 +60,7 @@ fn table_tokens() -> Vec<String> {
         .expect("__KY_T2_B's first chunk");
     let a_join = chunks[..b].join("");
     let b_join = chunks[b..].join("");
-    (a_join + "|" + b_join)
+    (a_join + "|" + &b_join)
         .split('|')
         .map(|s| s.to_string())
         .collect()
@@ -165,7 +165,11 @@ fn w772a_table_skips_private_names_at_run_time() {
     let loop_at = PRELUDE
         .find("(function __kyTier2Once() {")
         .expect("the tier-2 install loop present");
-    let loop_src = &PRELUDE[loop_at..loop_at + 900];
+    let loop_src = &PRELUDE[loop_at..];
+    let loop_end = loop_src
+        .find("})();")
+        .expect("the tier-2 install loop is closed");
+    let loop_src = &loop_src[..loop_end];
     assert!(
         loop_src.contains("if (__n.indexOf('__ky') === 0) continue;"),
         "private names must not get a public lazy getter"
