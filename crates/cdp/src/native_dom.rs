@@ -2067,6 +2067,51 @@ pub const NATIVE_DOM_JS: &str = r##"(function(){
     var b = geoBox(this);
     return (b.w > 0 && b.h > 0) ? [ELEM_PROTO.getBoundingClientRect.call(this)] : [];
   };
+  // ---- KYVELIX-WKA4: ChildNode mixin (`after`/`before`/`replaceWith`) -----
+  // WKA8 pinned nextjs.org's `<html id="__next_error__">` (70 chars) to
+  // `TypeError: c.after is not a function` inside React 19's hydration commit:
+  // these three ChildNode methods were absent from ELEM_PROTO and, post-load,
+  // the Proxy get trap answers `undefined` for unlisted names, so the page's
+  // own error boundary replaced the document. Implemented over the already
+  // served ops (parentNode/insertBefore/remove/createTextNode) so a string
+  // argument becomes a text node exactly like Chrome, and allowed so the
+  // Proxy forwards them instead of hiding them.
+  function childNodeList(args) {
+    var out = [];
+    for (var i = 0; i < args.length; i++) {
+      var v = args[i];
+      if (v && typeof v === 'object' && v.nodeType) out.push(v);
+      else if (v !== null && v !== undefined) {
+        out.push(docRef ? docRef.createTextNode(String(v)) : null);
+      }
+    }
+    var keep = [];
+    for (var j = 0; j < out.length; j++) if (out[j]) keep.push(out[j]);
+    return keep;
+  }
+  function childNodeAfter() {
+    var p = this.parentNode;
+    if (!p) return;
+    var ref = this.nextSibling;
+    var ns = childNodeList(arguments);
+    for (var i = 0; i < ns.length; i++) p.insertBefore(ns[i], ref);
+  }
+  function childNodeBefore() {
+    var p = this.parentNode;
+    if (!p) return;
+    var ns = childNodeList(arguments);
+    for (var i = 0; i < ns.length; i++) p.insertBefore(ns[i], this);
+  }
+  function childNodeReplaceWith() {
+    var p = this.parentNode;
+    if (!p) return;
+    var ns = childNodeList(arguments);
+    for (var i = 0; i < ns.length; i++) p.insertBefore(ns[i], this);
+    this.remove();
+  }
+  ELEM_PROTO.after = childNodeAfter;
+  ELEM_PROTO.before = childNodeBefore;
+  ELEM_PROTO.replaceWith = childNodeReplaceWith;
   ELEM_PROTO.normalize = function () {};
   ELEM_PROTO._removeKid = function (hh) { removeKidOf(this, hh); };
   ELEM_PROTO._refresh = function () { refreshOf(this); };
@@ -2079,7 +2124,7 @@ pub const NATIVE_DOM_JS: &str = r##"(function(){
     'clientHeight','scrollWidth','scrollHeight','scrollTop','scrollLeft','getAttribute','setAttribute','removeAttribute',
     'hasAttribute','getAttributeNames','hasAttributes','getAttributeNode','removeAttributeNode','setAttributeNode','toggleAttribute','querySelector','querySelectorAll','getElementsByTagName',
     'getElementsByClassName','matches','closest','appendChild','insertBefore','removeChild','replaceChild','remove',
-    'append','prepend','replaceChildren','insertAdjacentHTML','hasChildNodes','contains','getRootNode','addEventListener','removeEventListener',
+    'append','prepend','replaceChildren','after','before','replaceWith','insertAdjacentHTML','hasChildNodes','contains','getRootNode','addEventListener','removeEventListener',
     'dispatchEvent','click','focus','blur','scrollIntoView','getBoundingClientRect','getClientRects','normalize']);
   // ---- KYVELIX-W710A: reflected IDL attributes on the native prototype -----
   // Before this, the ONLY reflected attributes the native realm served were the
@@ -2487,6 +2532,9 @@ pub const NATIVE_DOM_JS: &str = r##"(function(){
     return new Proxy(t, ELEM_HANDLER);
   }
   var TEXT_PROTO = {};
+  TEXT_PROTO.after = childNodeAfter;
+  TEXT_PROTO.before = childNodeBefore;
+  TEXT_PROTO.replaceWith = childNodeReplaceWith;
   def(TEXT_PROTO, 'nodeType', function () { return this._nt; });
   def(TEXT_PROTO, 'nodeName', function () { return this._nt === 8 ? '#comment' : '#text'; });
   def(TEXT_PROTO, 'data', function () { return this._text; },
@@ -2609,11 +2657,14 @@ pub const NATIVE_DOM_JS: &str = r##"(function(){
   def(NODE_PROTO, 'nextSibling', function () { return this._nextH ? wrap(this._nextH) : null; });
   def(NODE_PROTO, 'previousSibling', function () { return this._prevH ? wrap(this._prevH) : null; });
   def(NODE_PROTO, 'childNodes', function () { return []; });
+  NODE_PROTO.after = childNodeAfter;
+  NODE_PROTO.before = childNodeBefore;
+  NODE_PROTO.replaceWith = childNodeReplaceWith;
   NODE_PROTO.addEventListener = function (ty, cb, o) { addEvOf(this, ty, cb, o); };
   NODE_PROTO.removeEventListener = function (ty, cb, o) { remEvOf(this, ty, cb, o); };
   NODE_PROTO.dispatchEvent = function (ev) { return globalThis.EventTarget.prototype.dispatchEvent.call(this, ev); };
   allow(['nodeType','nodeName','nodeValue','textContent','ownerDocument','parentNode','nextSibling','previousSibling',
-    'childNodes','addEventListener','removeEventListener','dispatchEvent']);
+    'childNodes','after','before','replaceWith','addEventListener','removeEventListener','dispatchEvent']);
   function makeGeneric(h, meta) {
     var t = Object.create(NODE_PROTO);
     t._h = h; t._nt = meta.nt;
