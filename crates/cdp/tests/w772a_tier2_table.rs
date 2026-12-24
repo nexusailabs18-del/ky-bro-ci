@@ -60,7 +60,7 @@ fn table_tokens() -> Vec<String> {
         .expect("__KY_T2_B's first chunk");
     let a_join = chunks[..b].join("");
     let b_join = chunks[b..].join("");
-    (a_join + "|" + b_join)
+    (a_join + "|" + &b_join)
         .split('|')
         .map(|s| s.to_string())
         .collect()
