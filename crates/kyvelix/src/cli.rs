@@ -163,6 +163,28 @@ pub struct Cli {
     /// unchanged).
     #[arg(long, value_name = "PATH")]
     pub ready_file: Option<PathBuf>,
+
+    /// KYVELIX-W771A: process memory watchdog limit in MiB. `0` (the default)
+    /// disables the guard, so existing runs are unchanged. Overrides
+    /// `$KYVELIX_MAX_RSS_MB`. Recommended for an extraction fleet: **4096**.
+    ///
+    /// When RSS crosses the limit the engine logs a `[memguard]` line,
+    /// closes the browser (failing every in-flight navigation/target with
+    /// the normal "browser closed" error) and, if memory is still over the
+    /// limit 2 s later — or at 125 % of the limit immediately — exits with
+    /// code **75** (`EX_TEMPFAIL`) instead of letting the kernel OOM-killer
+    /// pick a victim. A single pathological page can then never take down
+    /// the host. Only this process is ever affected.
+    #[arg(long, value_name = "MB")]
+    pub mem_limit_mb: Option<u64>,
+
+    /// KYVELIX-W771A: internal watchdog self-check. Allocates `MB` MiB,
+    /// touches every page and waits (bounded by
+    /// `$KYVELIX_MEMGUARD_SELFTEST_MS`, default 20 s) for the guard to end
+    /// the process with exit code 75. Used by the bounded integration test;
+    /// never part of a normal boot.
+    #[arg(long, hide = true, value_name = "MB")]
+    pub memguard_selftest: Option<u64>,
 }
 
 impl Cli {
@@ -328,6 +350,30 @@ mod tests {
         assert_eq!(
             cli.ready_file.as_deref(),
             Some(Path::new("/run/kyvelix.ready"))
+        );
+    }
+
+    #[test]
+    fn w771a_mem_limit_flag_parses_and_defaults_to_off() {
+        // KYVELIX-W771A: the memory watchdog is off by default so every
+        // existing WPT/soak/gate run is unchanged; `--mem-limit-mb 0` is an
+        // explicit "off" and a positive value arms the guard.
+        assert_eq!(parse(&[]).mem_limit_mb, None);
+        assert_eq!(parse(&["--mem-limit-mb", "0"]).mem_limit_mb, Some(0));
+        assert_eq!(parse(&["--mem-limit-mb", "4096"]).mem_limit_mb, Some(4096));
+        assert_eq!(parse(&[]).memguard_selftest, None);
+        assert_eq!(
+            parse(&["--memguard-selftest", "64"]).memguard_selftest,
+            Some(64)
+        );
+        // A non-numeric limit is rejected at parse time.
+        assert!(Cli::try_parse_from(["kyvelix", "--mem-limit-mb", "lots"]).is_err());
+        // The public flag is documented in --help; the self-check is hidden.
+        let help = Cli::command().render_help().to_string();
+        assert!(help.contains("--mem-limit-mb"), "--help missing --mem-limit-mb");
+        assert!(
+            !help.contains("--memguard-selftest"),
+            "the internal self-check must stay out of --help"
         );
     }
 }

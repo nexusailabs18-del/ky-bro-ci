@@ -24,6 +24,7 @@ pub mod observers;
 pub mod microdom;
 pub mod lazy;
 pub mod visibility;
+pub mod inner_text;
 pub mod wrapper;
 pub mod extract;
 pub mod payload;
