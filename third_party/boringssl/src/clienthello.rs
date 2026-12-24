@@ -56,11 +56,11 @@ impl Extension {
             51 => "key_share",
             57 => "quic_transport_parameters",
             65281 => "renegotiation_info",
-            // Chrome 131 sends ALPS on 17513. BoringSSL's *symbol* names are
-            // inverted (its "old" #define is 17513), so both are labelled by
-            // what is on the wire, not by BoringSSL's naming (W769A).
-            17513 => "application_settings (Chrome 131)",
-            17613 => "application_settings (BoringSSL \"new\")",
+            // Chrome 131 sends ALPS on 17613 (0x44cd), which is also what
+            // BoringSSL calls "new" (`TLSEXT_TYPE_application_settings`); its
+            // "old" alias is 17513, the pre-Chrome-131 value (W778A).
+            17513 => "application_settings (BoringSSL \"old\")",
+            17613 => "application_settings (Chrome 131)",
             30032 => "channel_id",
             65037 => "encrypted_client_hello",
             _ if is_grease(self.ext_type) => "GREASE",

@@ -1665,11 +1665,36 @@ pub const TESTDRIVER_JS: &str = r#"(function() {
         }
         return { x: 0, y: 0 };
     }
+    // KYVELIX-WKA5: resolve an engine internal hook by NAME first through the
+    // engine's internal registry (`globalThis[Symbol.for('kyvelix.internal')]`)
+    // and only then through the Window name probe.
+    //
+    // Why: jsrt's engine-extras hook guard (`hookBackstop` / `guardDefine`,
+    // crates/jsrt/src/engine_extras.js:161-199,892-916, landed 59a1fe47 W767A)
+    // deletes `__kyvelix_hit_test` / `__kyTrustedDispatch` from the global AND
+    // from the Window prototype layer and re-routes the definitions into the
+    // registry, so the anti-detection invariant (`0 __ky* via keys/own/in`)
+    // holds. The *same function values* stay callable in the registry (the
+    // prelude sets `__kyInt.__kyTrustedDispatch` at prelude.js:2165 and
+    // `__kyInt.__kyvelix_hit_test` at prelude.js:54320). Probing only the
+    // Window name made every automation path silently degrade to untrusted
+    // `dispatchEvent` and to `document.body` wheel targeting — measured 16
+    // deterministic dom REGs + visibility-hidden-scrolls on every artifact
+    // from 59a1fe47 on, 0 on the frozen 7838e8d4 pin.
+    function __kyHook(name) {
+        try {
+            var I = globalThis[Symbol.for('kyvelix.internal')];
+            if (I && typeof I[name] === 'function') return I[name];
+        } catch (e) {}
+        try { if (typeof window[name] === 'function') return window[name]; } catch (e) {}
+        return null;
+    }
     // KYVELIX-AGENTD: automation-synthesized input events are trusted per
     // spec (isTrusted === true). The dom prelude exposes an internal
     // trusted-dispatch hook; fall back to plain dispatchEvent if absent.
     function __kyTrusted(el, ev) {
-        if (typeof window.__kyTrustedDispatch === 'function') window.__kyTrustedDispatch(el, ev);
+        var f = __kyHook('__kyTrustedDispatch');
+        if (f) f(el, ev);
         else el.dispatchEvent(ev);
     }
     function mouse(el, type, x, y) {
@@ -1854,7 +1879,11 @@ pub const TESTDRIVER_JS: &str = r#"(function() {
                     if (op.op === 'scroll') {
                         var el = null;
                         if (op.origin && typeof op.origin.dispatchEvent === 'function') el = op.origin;
-                        else if (typeof globalThis.__kyvelix_hit_test === 'function') el = globalThis.__kyvelix_hit_test(op.x, op.y);
+                        else {
+                            // KYVELIX-WKA5: registry-first (see __kyHook above).
+                            var __hit = __kyHook('__kyvelix_hit_test');
+                            if (__hit) el = __hit(op.x, op.y);
+                        }
                         if (!el) el = document.body || document.documentElement;
                         // Wheel-transaction fan-out (Chrome parity): a real wheel
                         // scroll fires the standard `wheel` event followed by the

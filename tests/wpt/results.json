@@ -1,3794 +1,1616 @@
 [
   {
-    "test": "dom/observable/tentative/observable-event-target.any.js",
-    "status": "Pass",
-    "duration_ms": 511,
-    "message": null
-  },
-  {
-    "test": "dom/observable/tentative/observable-event-target.window.js",
-    "status": "Pass",
-    "duration_ms": 462,
-    "message": null
-  },
-  {
-    "test": "dom/observable/tentative/observable-constructor.any.js",
-    "status": "Pass",
-    "duration_ms": 531,
-    "message": null
-  },
-  {
-    "test": "dom/observable/tentative/observable-forEach.any.js",
-    "status": "KnownFail",
-    "duration_ms": 1005,
-    "message": "testharness: forEach visitor callback rejection microtask ordering: assert_true: Final: forEach rejection microtask has fired expected true got false"
-  },
-  {
-    "test": "dom/observable/tentative/observable-reduce.any.js",
-    "status": "Pass",
-    "duration_ms": 477,
-    "message": null
-  },
-  {
-    "test": "dom/observable/tentative/observable-from.any.js",
-    "status": "Pass",
-    "duration_ms": 3615,
-    "message": null
-  },
-  {
-    "test": "dom/observable/tentative/idlharness.html",
-    "status": "KnownFail",
-    "duration_ms": 1172,
-    "message": "testharness: Subscriber interface: operation next(any): assert_true: property should be enumerable expected true got false"
-  },
-  {
-    "test": "dom/observable/tentative/observable-drop.any.js",
-    "status": "Pass",
-    "duration_ms": 538,
-    "message": null
-  },
-  {
-    "test": "dom/observable/tentative/observable-map.window.js",
-    "status": "Pass",
-    "duration_ms": 667,
-    "message": null
-  },
-  {
-    "test": "dom/observable/tentative/observable-filter.any.js",
-    "status": "Pass",
-    "duration_ms": 541,
-    "message": null
-  },
-  {
-    "test": "dom/observable/tentative/observable-last.any.js",
-    "status": "Pass",
-    "duration_ms": 717,
-    "message": null
-  },
-  {
-    "test": "dom/observable/tentative/observable-toArray.any.js",
-    "status": "Pass",
-    "duration_ms": 603,
-    "message": null
-  },
-  {
-    "test": "dom/observable/tentative/observable-takeUntil.any.js",
-    "status": "Pass",
-    "duration_ms": 4644,
-    "message": null
-  },
-  {
-    "test": "dom/observable/tentative/observable-inspect.any.js",
-    "status": "Pass",
-    "duration_ms": 533,
-    "message": null
-  },
-  {
-    "test": "dom/observable/tentative/observable-flatMap.any.js",
-    "status": "Pass",
-    "duration_ms": 548,
-    "message": null
-  },
-  {
-    "test": "dom/observable/tentative/observable-map.any.js",
-    "status": "Pass",
-    "duration_ms": 448,
-    "message": null
-  },
-  {
-    "test": "dom/observable/tentative/observable-every.any.js",
-    "status": "Pass",
-    "duration_ms": 470,
-    "message": null
-  },
-  {
-    "test": "dom/observable/tentative/observable-takeUntil.window.js",
-    "status": "Pass",
-    "duration_ms": 713,
-    "message": null
-  },
-  {
-    "test": "dom/observable/tentative/observable-first.any.js",
-    "status": "Pass",
-    "duration_ms": 434,
-    "message": null
-  },
-  {
-    "test": "dom/observable/tentative/crashtests/observable-takeUntil-toArray.any.js",
-    "status": "Pass",
-    "duration_ms": 434,
-    "message": null
-  },
-  {
-    "test": "dom/observable/tentative/crashtests/observable-gc.any.js",
-    "status": "Pass",
-    "duration_ms": 433,
-    "message": null
-  },
-  {
-    "test": "dom/observable/tentative/observable-constructor.window.js",
-    "status": "Pass",
-    "duration_ms": 992,
-    "message": null
-  },
-  {
-    "test": "dom/observable/tentative/observable-forEach.window.js",
-    "status": "Pass",
-    "duration_ms": 642,
-    "message": null
-  },
-  {
-    "test": "dom/observable/tentative/observable-catch.any.js",
-    "status": "Pass",
-    "duration_ms": 412,
-    "message": null
-  },
-  {
-    "test": "dom/observable/tentative/observable-find.any.js",
-    "status": "Pass",
-    "duration_ms": 402,
-    "message": null
-  },
-  {
-    "test": "dom/observable/tentative/observable-switchMap.any.js",
-    "status": "Pass",
-    "duration_ms": 430,
-    "message": null
-  },
-  {
-    "test": "dom/observable/tentative/observable-finally.any.js",
-    "status": "Pass",
-    "duration_ms": 433,
-    "message": null
-  },
-  {
-    "test": "dom/observable/tentative/observable-take.any.js",
-    "status": "Pass",
-    "duration_ms": 530,
-    "message": null
-  },
-  {
-    "test": "dom/observable/tentative/observable-some.any.js",
-    "status": "Pass",
-    "duration_ms": 465,
-    "message": null
-  },
-  {
-    "test": "dom/historical-mutation-events.html",
-    "status": "Pass",
-    "duration_ms": 630,
-    "message": null
-  },
-  {
-    "test": "dom/historical.html",
-    "status": "Pass",
-    "duration_ms": 481,
-    "message": null
-  },
-  {
-    "test": "dom/xpath-evaluation-detached-nodes.html",
-    "status": "Pass",
-    "duration_ms": 1910,
-    "message": null
-  },
-  {
-    "test": "dom/window-extends-event-target.html",
-    "status": "Pass",
-    "duration_ms": 451,
-    "message": null
-  },
-  {
-    "test": "dom/abort/event.any.js",
-    "status": "Pass",
-    "duration_ms": 465,
-    "message": null
-  },
-  {
-    "test": "dom/abort/timeout.any.js",
-    "status": "Pass",
-    "duration_ms": 463,
-    "message": null
-  },
-  {
-    "test": "dom/abort/reason-constructor.html",
-    "status": "Pass",
-    "duration_ms": 525,
-    "message": null
-  },
-  {
-    "test": "dom/abort/abort-signal-timeout.html",
-    "status": "Pass",
-    "duration_ms": 507,
-    "message": null
-  },
-  {
-    "test": "dom/abort/AbortSignal.any.js",
-    "status": "Pass",
-    "duration_ms": 2442,
-    "message": null
-  },
-  {
-    "test": "dom/abort/abort-signal-any.any.js",
-    "status": "Pass",
-    "duration_ms": 429,
-    "message": null
-  },
-  {
-    "test": "dom/abort/crashtests/any-on-abort.html",
-    "status": "Pass",
-    "duration_ms": 415,
-    "message": null
-  },
-  {
-    "test": "dom/abort/crashtests/timeout-close.html",
-    "status": "Pass",
-    "duration_ms": 602,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/ParentNode-querySelectorAll-removed-elements.html",
-    "status": "Pass",
-    "duration_ms": 438,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/DocumentFragment-constructor.html",
-    "status": "Pass",
-    "duration_ms": 433,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/Document-characterSet-normalization-2.html",
-    "status": "Pass",
-    "duration_ms": 78620,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/ParentNode-querySelector-xml-capitalization.window.js",
-    "status": "Pass",
-    "duration_ms": 467,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/Document-characterSet-normalization-1.html",
-    "status": "Pass",
-    "duration_ms": 67297,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/ParentNode-querySelectorAll-namespace.html",
-    "status": "Pass",
-    "duration_ms": 397,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/ParentNode-children.html",
-    "status": "Pass",
-    "duration_ms": 422,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/insertion-removing-steps/Node-appendChild-script-and-style.html",
-    "status": "Pass",
-    "duration_ms": 447,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/insertion-removing-steps/Node-appendChild-script-with-mutation-observer-takeRecords.html",
-    "status": "Pass",
-    "duration_ms": 378,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/insertion-removing-steps/change-event.window.js",
-    "status": "Pass",
-    "duration_ms": 431,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/insertion-removing-steps/Node-appendChild-text-in-script.html",
-    "status": "Pass",
-    "duration_ms": 405,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/insertion-removing-steps/Node-appendChild-script-and-button-from-div.html",
-    "status": "Pass",
-    "duration_ms": 435,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/insertion-removing-steps/Node-append-meta-referrer-and-script-from-fragment.html",
-    "status": "Pass",
-    "duration_ms": 415,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/insertion-removing-steps/Node-appendChild-script-and-iframe.html",
-    "status": "Pass",
-    "duration_ms": 894,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/insertion-removing-steps/Node-appendChild-text-and-script-in-style.html",
-    "status": "Pass",
-    "duration_ms": 438,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/insertion-removing-steps/later-script-removed-by-earlier-script.html",
-    "status": "Pass",
-    "duration_ms": 418,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/insertion-removing-steps/Node-appendChild-script-and-div-from-fragment.html",
-    "status": "Pass",
-    "duration_ms": 434,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/insertion-removing-steps/Node-appendChild-three-scripts.html",
-    "status": "Pass",
-    "duration_ms": 396,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/insertion-removing-steps/insertion-removing-steps-iframe.window.js",
-    "status": "Pass",
-    "duration_ms": 1533,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/insertion-removing-steps/Node-appendChild-script-in-script.html",
-    "status": "Pass",
-    "duration_ms": 431,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/insertion-removing-steps/Node-appendChild-script-and-source-from-fragment.html",
-    "status": "Pass",
-    "duration_ms": 473,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/insertion-removing-steps/Node-appendChild-script-and-default-style-meta-from-fragment.html",
-    "status": "Pass",
-    "duration_ms": 560,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/insertion-removing-steps/Node-append-form-and-script-from-fragment.html",
-    "status": "Pass",
-    "duration_ms": 419,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/insertion-removing-steps/Node-appendChild-three-scripts-from-fragment.html",
-    "status": "Pass",
-    "duration_ms": 407,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/insertion-removing-steps/Node-appendChild-script-and-custom-from-fragment.html",
-    "status": "Pass",
-    "duration_ms": 412,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/insertion-removing-steps/frame-post-connection-steps.html",
-    "status": "Regression",
-    "duration_ms": 1990,
-    "message": "testharness: A script before frame and iframe elements observes post-connection order: assert_equals: expected (object) object \"[object Window]\" but got (undefined) undefined"
-  },
-  {
-    "test": "dom/nodes/insertion-removing-steps/blur-event.window.js",
-    "status": "Pass",
-    "duration_ms": 422,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/insertion-removing-steps/script-does-not-run-on-child-removal.window.js",
-    "status": "Pass",
-    "duration_ms": 398,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/insertion-removing-steps/insertion-removing-steps-script.window.js",
-    "status": "Pass",
-    "duration_ms": 445,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/querySelector-mixed-case.html",
-    "status": "Pass",
-    "duration_ms": 475,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/NodeList-static-length-getter-tampered-indexOf-2.html",
-    "status": "Pass",
-    "duration_ms": 2095,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/Document-cloneNode-base-url.window.js",
-    "status": "Pass",
-    "duration_ms": 560,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/NodeList-static-length-getter-tampered-1.html",
-    "status": "Pass",
-    "duration_ms": 794,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/ParentNode-querySelector-svg-not-root.html",
-    "status": "Pass",
-    "duration_ms": 409,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/MutationObserver-cross-realm-callback-report-exception.html",
-    "status": "Pass",
-    "duration_ms": 749,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/Node-cloneNode-document-with-doctype.html",
-    "status": "Pass",
-    "duration_ms": 401,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/DOMImplementation-hasFeature.html",
-    "status": "Pass",
-    "duration_ms": 418,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/Element-firstElementChild.html",
-    "status": "Pass",
-    "duration_ms": 417,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/NodeList-static-length-getter-tampered-indexOf-3.html",
-    "status": "Pass",
-    "duration_ms": 2056,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/DocumentFragment-querySelectorAll-after-modification.html",
-    "status": "Pass",
-    "duration_ms": 402,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/MutationObserver-textContent.html",
-    "status": "Pass",
-    "duration_ms": 400,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/ParentNode-querySelector-host-pseudo-class.html",
-    "status": "Pass",
-    "duration_ms": 442,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/attributes-namednodemap.html",
-    "status": "Pass",
-    "duration_ms": 399,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/MutationObserver-callback-order.window.js",
-    "status": "Pass",
-    "duration_ms": 466,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/Element-setAttribute-crbug-1138487.html",
-    "status": "Pass",
-    "duration_ms": 382,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/Element-childElementCount-dynamic-remove.html",
-    "status": "Pass",
-    "duration_ms": 388,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/getElementById-namespaced-id.html",
-    "status": "Pass",
-    "duration_ms": 391,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/node-realm-preserved-across-frameless-adoption.html",
-    "status": "Pass",
-    "duration_ms": 545,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/MutationObserver-sanity.html",
-    "status": "Pass",
-    "duration_ms": 392,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/Document-cloneNode-about-base-url-relative.window.js",
-    "status": "Pass",
-    "duration_ms": 1202,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/MutationObserver-callback-arguments.html",
-    "status": "Pass",
-    "duration_ms": 381,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/Document-doctype.html",
-    "status": "Pass",
-    "duration_ms": 390,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/Element-insertAdjacentElement.html",
-    "status": "Pass",
-    "duration_ms": 429,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/NodeList-live-mutations.window.js",
-    "status": "Pass",
-    "duration_ms": 432,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/ParentNode-querySelector-dupe-id.html",
-    "status": "Pass",
-    "duration_ms": 435,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/Element-matches-complex-nth-last-of-type.html",
-    "status": "Pass",
-    "duration_ms": 399,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/Document-createEvent.https.html",
-    "status": "Pass",
-    "duration_ms": 403,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/name-validation.html",
-    "status": "Pass",
-    "duration_ms": 789,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/Element-getElementsByTagName.html",
-    "status": "Pass",
-    "duration_ms": 412,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/Element-getElementsByClassName.html",
-    "status": "Pass",
-    "duration_ms": 393,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/Document-createTreeWalker.html",
-    "status": "Pass",
-    "duration_ms": 412,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/MutationObserver-transient-registered-observers.window.js",
-    "status": "Pass",
-    "duration_ms": 404,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/namespaced-attribute-mutations.html",
-    "status": "Pass",
-    "duration_ms": 544,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/Node-baseURI.html",
-    "status": "Pass",
-    "duration_ms": 409,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/Element-classlist.html",
-    "status": "Pass",
-    "duration_ms": 449,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/ParentNode-querySelectors-exclusive.html",
-    "status": "Pass",
-    "duration_ms": 423,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/Text-splitText.html",
-    "status": "Pass",
-    "duration_ms": 413,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/Element-setAttributeNodeNS.html",
-    "status": "Pass",
-    "duration_ms": 415,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/Element-setAttribute.html",
-    "status": "Pass",
-    "duration_ms": 416,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/Text-constructor.html",
-    "status": "Pass",
-    "duration_ms": 572,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/ParentNode-querySelectorAll-not-descendant.html",
-    "status": "Pass",
-    "duration_ms": 394,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/CharacterData-replaceData.html",
-    "status": "Pass",
-    "duration_ms": 446,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/ParentNode-querySelector-innerHTML.html",
-    "status": "Pass",
-    "duration_ms": 396,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/Document-getElementsByTagName.html",
-    "status": "Pass",
-    "duration_ms": 408,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/Element-closest-null-selectors.html",
-    "status": "Pass",
-    "duration_ms": 435,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/Element-childElement-null.html",
-    "status": "Pass",
-    "duration_ms": 440,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/Element-matches-active-pseudo-class.html",
-    "status": "Pass",
-    "duration_ms": 386,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/ParentNode-querySelector-last-child-combinator.html",
-    "status": "Pass",
-    "duration_ms": 394,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/Node-cloneNode-document-allow-declarative-shadow-roots.window.js",
-    "status": "Pass",
-    "duration_ms": 398,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/Node-isEqualNode.html",
-    "status": "Pass",
-    "duration_ms": 419,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/ParentNode-querySelector-is-nested-pseudo-class.html",
-    "status": "Pass",
-    "duration_ms": 408,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/ParentNode-querySelector-nested.html",
-    "status": "Pass",
-    "duration_ms": 432,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/CharacterData-remove.html",
-    "status": "Pass",
-    "duration_ms": 399,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/ParentNode-querySelector-matches.html",
-    "status": "Pass",
-    "duration_ms": 390,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/Node-appendChild-cereactions-vs-script.window.js",
-    "status": "Pass",
-    "duration_ms": 396,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/Node-mutation-adoptNode.html",
-    "status": "Pass",
-    "duration_ms": 388,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/insert-adjacent.html",
-    "status": "Pass",
-    "duration_ms": 444,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/Element-childElementCount-dynamic-add.html",
-    "status": "Pass",
-    "duration_ms": 407,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/node-realm-mixed-across-adoption.html",
-    "status": "Pass",
-    "duration_ms": 629,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/Document-cloneNode-about-base-url.window.js",
-    "status": "Pass",
-    "duration_ms": 1525,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/Document-createAttribute.html",
-    "status": "Pass",
-    "duration_ms": 411,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/Node-childNodes.html",
-    "status": "Pass",
-    "duration_ms": 422,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/Document-createElement-namespace.html",
-    "status": "Pass",
-    "duration_ms": 12166,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/DOMImplementation-createDocument-no-browsing-context.html",
-    "status": "Pass",
-    "duration_ms": 425,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/CharacterData-appendChild.html",
-    "status": "Pass",
-    "duration_ms": 406,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/ParentNode-querySelector-argument-stringification.html",
-    "status": "Pass",
-    "duration_ms": 388,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/getElementsByClassName-whitespace-class-names.html",
-    "status": "Pass",
-    "duration_ms": 435,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/Document-getElementById.html",
-    "status": "Pass",
-    "duration_ms": 430,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/Document-createElementNS.html",
-    "status": "Pass",
-    "duration_ms": 683,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/Node-contains.html",
-    "status": "Pass",
-    "duration_ms": 421,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/attributes-namednodemap-cross-document.window.js",
-    "status": "Pass",
-    "duration_ms": 423,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/prepend-on-Document.html",
-    "status": "Pass",
-    "duration_ms": 377,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/Document-URL.html",
-    "status": "Pass",
-    "duration_ms": 546,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/DOMImplementation-createDocument.html",
-    "status": "Pass",
-    "duration_ms": 536,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/Node-cloneNode-parser-created-names.html",
-    "status": "Pass",
-    "duration_ms": 405,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/NonDocumentTypeChildNode-sibling-element.html",
-    "status": "Pass",
-    "duration_ms": 451,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/Element-lastElementChild.html",
-    "status": "Pass",
-    "duration_ms": 408,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/Document-createTextNode.html",
-    "status": "Pass",
-    "duration_ms": 408,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/ChildNode-replaceWith.html",
-    "status": "Pass",
-    "duration_ms": 422,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/Node-insertBefore.html",
-    "status": "Pass",
-    "duration_ms": 455,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/Node-compareDocumentPosition.html",
-    "status": "Pass",
-    "duration_ms": 447,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/DocumentFragment-getElementById.html",
-    "status": "Pass",
-    "duration_ms": 411,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/getElementsByClassName-32.html",
-    "status": "Pass",
-    "duration_ms": 417,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/Document-createEvent-touchevent.window.js",
-    "status": "Pass",
-    "duration_ms": 401,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/Element-getElementsByTagNameNS.html",
-    "status": "Pass",
-    "duration_ms": 430,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/Comment-constructor.html",
-    "status": "Pass",
-    "duration_ms": 525,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/svg-template-querySelector.html",
-    "status": "Pass",
-    "duration_ms": 409,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/create-element-realm-after-adoption.html",
-    "status": "Pass",
-    "duration_ms": 546,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/Node-isSameNode.html",
-    "status": "Pass",
-    "duration_ms": 406,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/MutationObserver-attributes.html",
-    "status": "Pass",
-    "duration_ms": 441,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/CharacterData-surrogates.html",
-    "status": "Pass",
-    "duration_ms": 422,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/DOMImplementation-createHTMLDocument.html",
-    "status": "Pass",
-    "duration_ms": 431,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/NodeList-static-length-getter-tampered-3.html",
-    "status": "Pass",
-    "duration_ms": 640,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/NodeList-static-length-getter-tampered-2.html",
-    "status": "Pass",
-    "duration_ms": 699,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/ParentNode-querySelectorAll-scope-change.html",
-    "status": "Pass",
-    "duration_ms": 404,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/Document-createProcessingInstruction.html",
-    "status": "Pass",
-    "duration_ms": 421,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/ParentNode-querySelector-All-scope.html",
-    "status": "Pass",
-    "duration_ms": 449,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/Document-createElement.html",
-    "status": "Pass",
-    "duration_ms": 638,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/ParentNode-querySelector-invalid-comment-like.html",
-    "status": "Pass",
-    "duration_ms": 393,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/MutationObserver-takeRecords.html",
-    "status": "Pass",
-    "duration_ms": 405,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/Element-nextElementSibling.html",
-    "status": "Pass",
-    "duration_ms": 393,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/DocumentType-remove.html",
-    "status": "Pass",
-    "duration_ms": 409,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/ParentNode-querySelector-empty-attribute-value.html",
-    "status": "Pass",
-    "duration_ms": 412,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/Element-tagName-adopt.html",
-    "status": "Pass",
-    "duration_ms": 409,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/ParentNode-querySelectors-namespaces.html",
-    "status": "Pass",
-    "duration_ms": 409,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/Element-webkitMatchesSelector.html",
-    "status": "Pass",
-    "duration_ms": 865,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/ParentNode-querySelector-orphan-scope.html",
-    "status": "Pass",
-    "duration_ms": 411,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/ParentNode-append.html",
-    "status": "Pass",
-    "duration_ms": 450,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/Node-lookupNamespaceURI.html",
-    "status": "Pass",
-    "duration_ms": 459,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/node-realm-preserved-across-adoption.html",
-    "status": "Pass",
-    "duration_ms": 558,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/Element-closest.html",
-    "status": "Pass",
-    "duration_ms": 442,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/Element-removeAttribute.html",
-    "status": "Pass",
-    "duration_ms": 430,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/ParentNode-replaceChildren.html",
-    "status": "Pass",
-    "duration_ms": 449,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/Document-getElementsByTagNameNS.html",
-    "status": "Pass",
-    "duration_ms": 442,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/Element-siblingElement-null.html",
-    "status": "Pass",
-    "duration_ms": 436,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/remove-and-adopt-thcrash.html",
-    "status": "Pass",
-    "duration_ms": 537,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/Element-matches-namespaced-elements.html",
-    "status": "Pass",
-    "duration_ms": 389,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/ParentNode-querySelector-hyphen-prefix.html",
-    "status": "Pass",
-    "duration_ms": 409,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/Element-tagName.html",
-    "status": "Pass",
-    "duration_ms": 413,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/ParentNode-querySelector-nested-nth-child.html",
-    "status": "Pass",
-    "duration_ms": 401,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/ParentNode-querySelectorAll-case-insensitive-attribute-flag.html",
-    "status": "Pass",
-    "duration_ms": 388,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/CharacterData-substringData.html",
-    "status": "Pass",
-    "duration_ms": 418,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/ParentNode-querySelector-nth-of-type-complex.html",
-    "status": "Pass",
-    "duration_ms": 452,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/MutationObserver-inner-outer.html",
-    "status": "Pass",
-    "duration_ms": 423,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/Node-nodeName.html",
-    "status": "Pass",
-    "duration_ms": 408,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/CharacterData-data.html",
-    "status": "Pass",
-    "duration_ms": 408,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/attributes.html",
-    "status": "Pass",
-    "duration_ms": 447,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/ParentNode-querySelector-shadowroot-nth-child.html",
-    "status": "Pass",
-    "duration_ms": 395,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/ParentNode-properties.html",
-    "status": "Pass",
-    "duration_ms": 390,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/Node-cloneNode-external-stylesheet-no-bc.sub.html",
-    "status": "Pass",
-    "duration_ms": 430,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/Element-previousElementSibling.html",
-    "status": "Pass",
-    "duration_ms": 397,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/Node-removeChild.html",
-    "status": "Pass",
-    "duration_ms": 539,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/Document-getElementsByClassName.html",
-    "status": "Pass",
-    "duration_ms": 395,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/Document-createComment.html",
-    "status": "Pass",
-    "duration_ms": 406,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/rootNode.html",
-    "status": "Pass",
-    "duration_ms": 404,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/remove-unscopable.html",
-    "status": "Pass",
-    "duration_ms": 408,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/ParentNode-querySelector-tag-case.html",
-    "status": "Pass",
-    "duration_ms": 409,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/ChildNode-before.html",
-    "status": "Pass",
-    "duration_ms": 439,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/Node-parentNode.html",
-    "status": "Pass",
-    "duration_ms": 557,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/Document-implementation.html",
-    "status": "Pass",
-    "duration_ms": 402,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/processing-instruction-attributes.html",
-    "status": "KnownFail",
-    "duration_ms": 1024,
-    "message": "testharness: Processing instruction in main parser: pi.getAttribute is not a function. (In 'pi.getAttribute(\"a\")', 'pi.getAttribute' is undefined)"
-  },
-  {
-    "test": "dom/nodes/ParentNode-querySelector-attribute-change.html",
-    "status": "Pass",
-    "duration_ms": 441,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/MutationObserver-characterData.html",
-    "status": "Pass",
-    "duration_ms": 443,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/ParentNode-querySelector-escapes.html",
-    "status": "Pass",
-    "duration_ms": 457,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/Element-hasAttributes.html",
-    "status": "Pass",
-    "duration_ms": 402,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/Element-insertAdjacentText.html",
-    "status": "Pass",
-    "duration_ms": 418,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/Node-isConnected.html",
-    "status": "Pass",
-    "duration_ms": 846,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/NodeList-Iterable.html",
-    "status": "Pass",
-    "duration_ms": 436,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/Node-isConnected-shadow-dom.html",
-    "status": "Pass",
-    "duration_ms": 405,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/Node-properties.html",
-    "status": "Pass",
-    "duration_ms": 485,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/Element-matches-disabled-pseudo-class.html",
-    "status": "Pass",
-    "duration_ms": 427,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/ParentNode-querySelector-scope-in-not.html",
-    "status": "Pass",
-    "duration_ms": 399,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/MutationObserver-disconnect.html",
-    "status": "Pass",
-    "duration_ms": 408,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/Element-childElementCount-nochild.html",
-    "status": "Pass",
-    "duration_ms": 429,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/ParentNode-querySelectorAll-svg-append.html",
-    "status": "Pass",
-    "duration_ms": 411,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/remove-next-sibling-during-replace-with.html",
-    "status": "Pass",
-    "duration_ms": 531,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/Node-parentElement.html",
-    "status": "Pass",
-    "duration_ms": 460,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/case.html",
-    "status": "Pass",
-    "duration_ms": 451,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/Document-constructor.html",
-    "status": "Pass",
-    "duration_ms": 425,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/Node-childNodes-cache.html",
-    "status": "Pass",
-    "duration_ms": 464,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/Node-normalize.html",
-    "status": "Pass",
-    "duration_ms": 456,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/MutationObserver-childList.html",
-    "status": "Pass",
-    "duration_ms": 591,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/Text-wholeText.html",
-    "status": "Pass",
-    "duration_ms": 426,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/crashtests/document-replaceChild-input-documentElement.html",
-    "status": "Pass",
-    "duration_ms": 371,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/crashtests/documentElement-remove-descendant-query.html",
-    "status": "Pass",
-    "duration_ms": 386,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/crashtests/replaceChild-host-including-ancestor-crash.html",
-    "status": "Pass",
-    "duration_ms": 390,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/crashtests/attribute-index-when-no-attributes.html",
-    "status": "Pass",
-    "duration_ms": 422,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/crashtests/adopt-shadow-host-with-live-collection.html",
-    "status": "Pass",
-    "duration_ms": 402,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/crashtests/childNodes-last_visited-unwrap-crash.html",
-    "status": "Pass",
-    "duration_ms": 376,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/crashtests/multiple-append-mutated-in-unload.https.html",
-    "status": "Pass",
-    "duration_ms": 463,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/crashtests/multiple-append-mutated-in-unload-document.https.html",
-    "status": "Pass",
-    "duration_ms": 479,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/Document-adoptNode-DocumentFragment-with-host.window.js",
-    "status": "Pass",
-    "duration_ms": 448,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/Document-createCDATASection.html",
-    "status": "Pass",
-    "duration_ms": 432,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/post-connection-steps-shadow-tree.html",
-    "status": "Pass",
-    "duration_ms": 455,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/Node-constants.html",
-    "status": "Pass",
-    "duration_ms": 487,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/ParentNode-querySelector-class-change.html",
-    "status": "Pass",
-    "duration_ms": 414,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/append-on-Document.html",
-    "status": "Pass",
-    "duration_ms": 471,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/Node-normalize-2.html",
-    "status": "Pass",
-    "duration_ms": 422,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/DocumentType-literal.html",
-    "status": "Pass",
-    "duration_ms": 481,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/ParentNode-querySelector-namespace-tagname-attribute.html",
-    "status": "Pass",
-    "duration_ms": 469,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/Element-getElementsByTagName-change-document-HTMLNess.html",
-    "status": "Pass",
-    "duration_ms": 532,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/CharacterData-deleteData.html",
-    "status": "Pass",
-    "duration_ms": 376,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/moveBefore/moveBefore-shadow-root.html",
-    "status": "Pass",
-    "duration_ms": 552,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/moveBefore/fullscreen-preserve.html",
-    "status": "KnownFail",
-    "duration_ms": 917,
-    "message": "testharness: promise_test: assert_equals: fullscreenElement before requestFullscreen() expected (object) null but got (undefined) undefined"
-  },
-  {
-    "test": "dom/nodes/moveBefore/continue-css-transition-transform-pseudo.html",
-    "status": "KnownFail",
-    "duration_ms": 45968,
-    "message": "testharness: promise_test: "
-  },
-  {
-    "test": "dom/nodes/moveBefore/moveBefore-shadow-boundary-id-change.html",
-    "status": "Regression",
-    "duration_ms": 931,
-    "message": "testharness: Changing the id of an element moved out of a shadow root updates the document's id and name maps: assert_equals: expected (object) Element node <div id=\"moved-out-of-shadow\"></div> but got (undefined) undefined"
-  },
-  {
-    "test": "dom/nodes/moveBefore/fieldset-child-blur-event.html",
-    "status": "Pass",
-    "duration_ms": 378,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/moveBefore/continue-css-animation-left.html",
-    "status": "KnownFail",
-    "duration_ms": 45934,
-    "message": "testharness: promise_test: "
-  },
-  {
-    "test": "dom/nodes/moveBefore/moveBefore-name-map.html",
-    "status": "Pass",
-    "duration_ms": 434,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/moveBefore/moveBefore-radio-groups.html",
-    "status": "Pass",
-    "duration_ms": 453,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/moveBefore/css-transition-cross-document.html",
-    "status": "KnownFail",
-    "duration_ms": 46111,
-    "message": "testharness: Moving a transition across documents should reset its state: "
-  },
-  {
-    "test": "dom/nodes/moveBefore/css-transition-trigger.html",
-    "status": "KnownFail",
-    "duration_ms": 45957,
-    "message": "testharness: promise_test: "
-  },
-  {
-    "test": "dom/nodes/moveBefore/Node-moveBefore.html",
-    "status": "Pass",
-    "duration_ms": 844,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/moveBefore/preserve-render-blocking-script.html",
-    "status": "Pass",
-    "duration_ms": 1425,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/moveBefore/continue-css-transition-left-pseudo.html",
-    "status": "KnownFail",
-    "duration_ms": 46017,
-    "message": "testharness: promise_test: "
-  },
-  {
-    "test": "dom/nodes/moveBefore/stylesheet-no-refetch.html",
-    "status": "Pass",
-    "duration_ms": 645,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/moveBefore/style-applies.html",
-    "status": "Pass",
-    "duration_ms": 456,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/moveBefore/moveBefore-shadow-host-id-map.html",
-    "status": "Regression",
-    "duration_ms": 921,
-    "message": "testharness: moveBefore() of a <select> element leaves the document's id and name maps alone: assert_equals: expected (object) Element node <img name=\"shared-name\" data-document=\"\"></img> but got (undefined) undefined"
-  },
-  {
-    "test": "dom/nodes/moveBefore/fieldset-child-date-input-blur-event.html",
-    "status": "Pass",
-    "duration_ms": 394,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/moveBefore/continue-css-animation-transform.html",
-    "status": "KnownFail",
-    "duration_ms": 45963,
-    "message": "testharness: promise_test: "
-  },
-  {
-    "test": "dom/nodes/moveBefore/iframe-document-preserve.window.js",
-    "status": "KnownFail",
-    "duration_ms": 2563,
-    "message": "testharness: window.frames ordering does not change due to moveBefore(): assert_equals: iframe1 comes first in frames after moveBefore expected \"iframe1\" but got \"iframe3\""
-  },
-  {
-    "test": "dom/nodes/moveBefore/focus-within.html",
-    "status": "Pass",
-    "duration_ms": 516,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/moveBefore/continue-css-transition-left.html",
-    "status": "KnownFail",
-    "duration_ms": 46030,
-    "message": "testharness: promise_test: "
-  },
-  {
-    "test": "dom/nodes/moveBefore/moveBefore-child-list-selector-invalidation.html",
-    "status": "Pass",
-    "duration_ms": 1138,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/moveBefore/moveBefore-disconnected-id-map.html",
-    "status": "Regression",
-    "duration_ms": 918,
-    "message": "testharness: moveBefore() of an element with a name in a disconnected tree leaves the document's name maps alone: assert_equals: expected (object) Element node <img name=\"shared-name\" data-document=\"\"></img> but got (undefined) undefined"
-  },
-  {
-    "test": "dom/nodes/moveBefore/modal-dialog.html",
-    "status": "Pass",
-    "duration_ms": 420,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/moveBefore/moveBefore-dir.html",
-    "status": "Pass",
-    "duration_ms": 515,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/moveBefore/moveBefore-image-map.html",
-    "status": "Pass",
-    "duration_ms": 469,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/moveBefore/preserve-render-blocking-style.html",
-    "status": "Pass",
-    "duration_ms": 1432,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/moveBefore/hover-style-update.html",
-    "status": "KnownFail",
-    "duration_ms": 980,
-    "message": "testharness: Element loses hover when moved to different position: assert_true: expected true got false"
-  },
-  {
-    "test": "dom/nodes/moveBefore/moveBefore-nodeiterator.html",
-    "status": "Pass",
-    "duration_ms": 423,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/moveBefore/select-option-optgroup.html",
-    "status": "Pass",
-    "duration_ms": 409,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/moveBefore/moveBefore-shadow-inside.html",
-    "status": "KnownFail",
-    "duration_ms": 909,
-    "message": "testharness: promise_test: assert_equals: expected 300 but got 1920"
-  },
-  {
-    "test": "dom/nodes/moveBefore/nonce.html",
-    "status": "Pass",
-    "duration_ms": 505,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/moveBefore/throws-exception.html",
-    "status": "Pass",
-    "duration_ms": 551,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/moveBefore/slotchange-events.html",
-    "status": "Pass",
-    "duration_ms": 425,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/moveBefore/moveBefore-optgroup.html",
-    "status": "Pass",
-    "duration_ms": 461,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/moveBefore/mutation-observer-moved-subtree.window.js",
-    "status": "Pass",
-    "duration_ms": 408,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/moveBefore/fire-focusin-focusout.html",
+    "test": "css/cssom/CSSKeyframeRule.html",
     "status": "Pass",
     "duration_ms": 489,
     "message": null
   },
   {
-    "test": "dom/nodes/moveBefore/moveBefore-option-recalc-style.html",
-    "status": "Pass",
-    "duration_ms": 392,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/moveBefore/moveBefore-from-light-to-shadow.html",
-    "status": "KnownFail",
-    "duration_ms": 936,
-    "message": "testharness: test: assert_true: expected true got false"
-  },
-  {
-    "test": "dom/nodes/moveBefore/moveBefore-into-display-none.html",
-    "status": "Pass",
-    "duration_ms": 443,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/moveBefore/script-move-before.html",
-    "status": "Pass",
-    "duration_ms": 453,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/moveBefore/css-animation-commit-styles.html",
-    "status": "KnownFail",
-    "duration_ms": 45965,
-    "message": "testharness: promise_test: "
-  },
-  {
-    "test": "dom/nodes/moveBefore/moveBefore-size-query.html",
-    "status": "KnownFail",
-    "duration_ms": 963,
-    "message": "testharness: moveBefore() between different size containers invalidates target: assert_equals: expected \"rgb(0, 128, 0)\" but got \"rgb(0, 0, 0)\""
-  },
-  {
-    "test": "dom/nodes/moveBefore/mutation-observer.html",
-    "status": "Pass",
-    "duration_ms": 419,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/moveBefore/role-updates-after-move.html",
-    "status": "KnownFail",
-    "duration_ms": 893,
-    "message": "testharness: header elements role should become sectionheader when moved into a section: test_driver.get_computed_role is not a function. (In 'test_driver.get_computed_role(element)', 'test_driver.get_computed_role' is undefined)"
-  },
-  {
-    "test": "dom/nodes/moveBefore/live-range-updates.html",
-    "status": "Pass",
-    "duration_ms": 425,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/moveBefore/object-crash-regression.html",
-    "status": "Pass",
-    "duration_ms": 430,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/moveBefore/pointer-events.html",
-    "status": "KnownFail",
-    "duration_ms": 925,
-    "message": "testharness: promise_test: item.setPointerCapture is not a function. (In 'item.setPointerCapture(pointerId)', 'item.setPointerCapture' is undefined)"
-  },
-  {
-    "test": "dom/nodes/moveBefore/css-transition-cross-shadow.html",
-    "status": "KnownFail",
-    "duration_ms": 45997,
-    "message": "testharness: Moving an element with a transition across shadow boundaries preserves the transition: "
-  },
-  {
-    "test": "dom/nodes/moveBefore/stylesheet-cascade-order.html",
-    "status": "Pass",
-    "duration_ms": 467,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/moveBefore/custom-element-move-reactions.html",
-    "status": "Pass",
-    "duration_ms": 495,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/moveBefore/css-transition-to-disconnected-document.html",
-    "status": "KnownFail",
-    "duration_ms": 46077,
-    "message": "testharness: Moving an element with a transition to a disconnected document should reset the transitionm state: "
-  },
-  {
-    "test": "dom/nodes/moveBefore/continue-css-transition-transform.html",
-    "status": "KnownFail",
-    "duration_ms": 45981,
-    "message": "testharness: promise_test: "
-  },
-  {
-    "test": "dom/nodes/moveBefore/moveBefore-lang.html",
-    "status": "Pass",
-    "duration_ms": 451,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/moveBefore/listed-form-element-reset.html",
-    "status": "Pass",
-    "duration_ms": 398,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/moveBefore/focus-preserve.html",
-    "status": "KnownFail",
-    "duration_ms": 1093,
-    "message": "testharness: moveBefore() preserves focus and a backward selection in a text input: input.setSelectionRange is not a function. (In 'input.setSelectionRange(2, 7, \"backward\")', 'input.setSelectionRange' is undefined)"
-  },
-  {
-    "test": "dom/nodes/moveBefore/moveBefore-selector-matching.html",
-    "status": "Pass",
-    "duration_ms": 433,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/moveBefore/moveBefore-id-map.html",
-    "status": "Pass",
-    "duration_ms": 439,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/moveBefore/selection-preserve.html",
-    "status": "KnownFail",
-    "duration_ms": 950,
-    "message": "testharness: moveBefore should not reset selection with preceding text: assert_equals: expected Text node \"This text does not move\" but got null"
-  },
-  {
-    "test": "dom/nodes/moveBefore/child-style-preserve.html",
-    "status": "Pass",
-    "duration_ms": 419,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/moveBefore/popover-preserve.html",
-    "status": "Pass",
-    "duration_ms": 447,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/moveBefore/moveBefore-custom-element-registry.html",
-    "status": "Pass",
-    "duration_ms": 431,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/moveBefore/relevant-mutations.html",
-    "status": "KnownFail",
-    "duration_ms": 45987,
-    "message": "testharness: Moving <source> out of <picture> triggers a relevant mutation on sibling <img>: "
-  },
-  {
-    "test": "dom/nodes/adoption.window.js",
-    "status": "Pass",
-    "duration_ms": 452,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/Element-removeAttributeNS.html",
-    "status": "Pass",
-    "duration_ms": 431,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/Element-children.html",
-    "status": "Pass",
-    "duration_ms": 435,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/CharacterData-appendData.html",
-    "status": "Pass",
-    "duration_ms": 444,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/Document-base-url-not-live.window.js",
-    "status": "Pass",
-    "duration_ms": 1245,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/live-collections-batched-mutations.window.js",
-    "status": "Pass",
-    "duration_ms": 521,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/querySelector-empty-id.html",
+    "test": "css/cssom/StyleSheet-properties.html",
     "status": "Pass",
     "duration_ms": 565,
     "message": null
   },
   {
-    "test": "dom/nodes/Element-hasAttribute.html",
+    "test": "css/cssom/style-set-cssText.html",
     "status": "Pass",
     "duration_ms": 445,
     "message": null
   },
   {
-    "test": "dom/nodes/query-target-in-load-event.html",
+    "test": "css/cssom/getComputedStyle-insets-relative.html",
     "status": "Pass",
-    "duration_ms": 891,
+    "duration_ms": 6161,
     "message": null
   },
   {
-    "test": "dom/nodes/MutationObserver-document.html",
-    "status": "KnownFail",
-    "duration_ms": 963,
-    "message": "testharness: parser insertion mutations: assert_unreached: document observer did not trigger Reached unreachable code"
-  },
-  {
-    "test": "dom/nodes/ParentNode-querySelector-case-insensitive.html",
-    "status": "Pass",
-    "duration_ms": 468,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/Element-remove.html",
-    "status": "Pass",
-    "duration_ms": 429,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/ParentNode-querySelector-scope.html",
-    "status": "Pass",
-    "duration_ms": 460,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/ParentNode-querySelector-is-not.html",
-    "status": "Pass",
-    "duration_ms": 432,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/MutationObserver-overlapping-registrations.html",
-    "status": "Pass",
-    "duration_ms": 479,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/ParentNode-prepend.html",
-    "status": "Pass",
-    "duration_ms": 455,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/Document-cloneNode-base-url-xml.window.js",
-    "status": "Pass",
-    "duration_ms": 536,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/Node-appendChild.html",
-    "status": "Pass",
-    "duration_ms": 689,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/getElementsByClassName-empty-set.html",
-    "status": "Pass",
-    "duration_ms": 541,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/ParentNode-querySelector-basic-has.html",
-    "status": "Pass",
-    "duration_ms": 455,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/ChildNode-after.html",
-    "status": "Pass",
-    "duration_ms": 449,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/Node-cloneNode.html",
-    "status": "Pass",
-    "duration_ms": 485,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/CharacterData-insertData.html",
-    "status": "Pass",
-    "duration_ms": 421,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/Node-cloneNode-svg.html",
-    "status": "Pass",
-    "duration_ms": 459,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/ParentNode-querySelector-All-multiple-not.html",
-    "status": "Pass",
-    "duration_ms": 408,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/ParentNode-querySelector-parent-context.html",
-    "status": "Pass",
-    "duration_ms": 429,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/NodeList-static-length-getter-tampered-indexOf-1.html",
-    "status": "Pass",
-    "duration_ms": 2016,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/node-realm-adoption-after-frame-removal.html",
-    "status": "Pass",
-    "duration_ms": 791,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/Element-matches.html",
-    "status": "Pass",
-    "duration_ms": 892,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/ParentNode-querySelectorAll-scope-colon-id-class.html",
-    "status": "Pass",
-    "duration_ms": 486,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/ParentNode-querySelectorAll-nested-not-has.html",
-    "status": "Pass",
-    "duration_ms": 454,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/Node-cloneNode-XMLDocument.html",
-    "status": "Pass",
-    "duration_ms": 469,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/Document-importNode.html",
-    "status": "Pass",
-    "duration_ms": 490,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/ParentNode-querySelector-All-comma-selector.html",
-    "status": "Pass",
-    "duration_ms": 411,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/MutationObserver-callback-tricky.html",
-    "status": "Pass",
-    "duration_ms": 454,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/ParentNode-querySelector-All.html",
-    "status": "Pass",
-    "duration_ms": 1429,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/Element-querySelectorAll-context-element.html",
-    "status": "Pass",
-    "duration_ms": 516,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/ParentNode-querySelectors-space-and-dash-attribute-value.html",
-    "status": "Pass",
-    "duration_ms": 493,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/Document-adoptNode.html",
-    "status": "Pass",
-    "duration_ms": 445,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/attach-shadow-realm-after-adoption.html",
-    "status": "Pass",
-    "duration_ms": 595,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/Document-contentType/contentType/contenttype_png.html",
-    "status": "Pass",
-    "duration_ms": 631,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/Document-contentType/contentType/contenttype_css.html",
-    "status": "Pass",
-    "duration_ms": 639,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/Document-contentType/contentType/contenttype_mimeheader_03.html",
-    "status": "Pass",
-    "duration_ms": 561,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/Document-contentType/contentType/contenttype_datauri_02.html",
-    "status": "Pass",
-    "duration_ms": 555,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/Document-contentType/contentType/contenttype_txt.html",
-    "status": "Pass",
-    "duration_ms": 597,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/Document-contentType/contentType/createDocument.html",
-    "status": "Pass",
-    "duration_ms": 434,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/Document-contentType/contentType/xhr_responseType_document.html",
-    "status": "Pass",
-    "duration_ms": 554,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/Document-contentType/contentType/contenttype_mimeheader_01.html",
-    "status": "Pass",
-    "duration_ms": 619,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/Document-contentType/contentType/contenttype_bmp.html",
-    "status": "Pass",
-    "duration_ms": 585,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/Document-contentType/contentType/contenttype_jpg.html",
-    "status": "Pass",
-    "duration_ms": 557,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/Document-contentType/contentType/contenttype_xml.html",
-    "status": "Pass",
-    "duration_ms": 536,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/Document-contentType/contentType/contenttype_gif.html",
-    "status": "Pass",
-    "duration_ms": 548,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/Document-contentType/contentType/createHTMLDocument.html",
-    "status": "Pass",
-    "duration_ms": 453,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/Document-contentType/contentType/contenttype_mimeheader_02.html",
-    "status": "Pass",
-    "duration_ms": 558,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/Document-contentType/contentType/contenttype_html.html",
-    "status": "Pass",
-    "duration_ms": 541,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/Document-contentType/contentType/contenttype_javascripturi.html",
-    "status": "Pass",
-    "duration_ms": 566,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/node-creation-realm.html",
-    "status": "Pass",
-    "duration_ms": 560,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/Element-childElementCount.html",
-    "status": "Pass",
-    "duration_ms": 437,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/Document-cloneNode-srcdoc-base-url.window.js",
-    "status": "Pass",
-    "duration_ms": 1329,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/Element-firstElementChild-namespace.html",
-    "status": "Pass",
-    "duration_ms": 422,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/Node-replaceChild.html",
-    "status": "Pass",
-    "duration_ms": 466,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/Node-nodeValue.html",
-    "status": "Pass",
-    "duration_ms": 426,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/DOMImplementation-createDocumentType.html",
-    "status": "Pass",
-    "duration_ms": 496,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/Attr-prefix.html",
-    "status": "Pass",
-    "duration_ms": 471,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/DOMImplementation-createHTMLDocument-with-saved-implementation.html",
-    "status": "Pass",
-    "duration_ms": 626,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/Node-textContent.html",
-    "status": "Pass",
-    "duration_ms": 449,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/querySelector-id-nth-child.html",
-    "status": "Pass",
-    "duration_ms": 461,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/Node-childNodes-cache-2.html",
-    "status": "Pass",
-    "duration_ms": 444,
-    "message": null
-  },
-  {
-    "test": "dom/nodes/ParentNode-querySelectorAll-svg-class.html",
-    "status": "Pass",
-    "duration_ms": 421,
-    "message": null
-  },
-  {
-    "test": "dom/traversal/TreeWalker-previousNodeLastChildReject.html",
-    "status": "Pass",
-    "duration_ms": 431,
-    "message": null
-  },
-  {
-    "test": "dom/traversal/TreeWalker-traversal-reject.html",
-    "status": "Pass",
-    "duration_ms": 459,
-    "message": null
-  },
-  {
-    "test": "dom/traversal/TreeWalker-traversal-skip-most.html",
-    "status": "Pass",
-    "duration_ms": 442,
-    "message": null
-  },
-  {
-    "test": "dom/traversal/TreeWalker-walking-outside-a-tree.html",
-    "status": "Pass",
-    "duration_ms": 496,
-    "message": null
-  },
-  {
-    "test": "dom/traversal/TreeWalker-previousSiblingLastChildSkip.html",
-    "status": "Pass",
-    "duration_ms": 446,
-    "message": null
-  },
-  {
-    "test": "dom/traversal/TreeWalker-nextNode-detached-currentNode.window.js",
-    "status": "Pass",
-    "duration_ms": 532,
-    "message": null
-  },
-  {
-    "test": "dom/traversal/NodeIterator.html",
-    "status": "Pass",
-    "duration_ms": 587,
-    "message": null
-  },
-  {
-    "test": "dom/traversal/TreeWalker-acceptNode-filter-cross-realm-null-browsing-context.html",
-    "status": "KnownFail",
-    "duration_ms": 1053,
-    "message": "testharness: undefined: assert_true: expected true got false"
-  },
-  {
-    "test": "dom/traversal/TreeWalker-basic.html",
-    "status": "Pass",
-    "duration_ms": 438,
-    "message": null
-  },
-  {
-    "test": "dom/traversal/NodeIterator-removal-during-filtering.html",
-    "status": "Pass",
-    "duration_ms": 547,
-    "message": null
-  },
-  {
-    "test": "dom/traversal/TreeWalker-realm.html",
-    "status": "Pass",
-    "duration_ms": 619,
-    "message": null
-  },
-  {
-    "test": "dom/traversal/TreeWalker.html",
-    "status": "Pass",
-    "duration_ms": 549,
-    "message": null
-  },
-  {
-    "test": "dom/traversal/TreeWalker-acceptNode-filter.html",
-    "status": "Pass",
-    "duration_ms": 486,
-    "message": null
-  },
-  {
-    "test": "dom/traversal/TreeWalker-traversal-skip.html",
-    "status": "Pass",
-    "duration_ms": 428,
-    "message": null
-  },
-  {
-    "test": "dom/traversal/TreeWalker-currentNode.html",
-    "status": "Pass",
-    "duration_ms": 421,
-    "message": null
-  },
-  {
-    "test": "dom/traversal/NodeIterator-removal.html",
-    "status": "Pass",
-    "duration_ms": 576,
-    "message": null
-  },
-  {
-    "test": "dom/traversal/TreeWalker-acceptNode-filter-cross-realm.html",
-    "status": "Pass",
-    "duration_ms": 580,
-    "message": null
-  },
-  {
-    "test": "dom/traversal/NodeFilter-constants.html",
-    "status": "Pass",
-    "duration_ms": 466,
-    "message": null
-  },
-  {
-    "test": "dom/ranges/Range-deleteContents-in-ShadowRoot.html",
-    "status": "Pass",
-    "duration_ms": 487,
-    "message": null
-  },
-  {
-    "test": "dom/ranges/Range-deleteContents-around-shadow.html",
-    "status": "Pass",
-    "duration_ms": 466,
-    "message": null
-  },
-  {
-    "test": "dom/ranges/Range-mutations-appendData.html",
-    "status": "Pass",
-    "duration_ms": 1408,
-    "message": null
-  },
-  {
-    "test": "dom/ranges/Range-extractContents.html",
-    "status": "Pass",
-    "duration_ms": 1811,
-    "message": null
-  },
-  {
-    "test": "dom/ranges/Range-mutations-insertData.html",
-    "status": "Pass",
-    "duration_ms": 1469,
-    "message": null
-  },
-  {
-    "test": "dom/ranges/Range-collapse.html",
-    "status": "Pass",
-    "duration_ms": 510,
-    "message": null
-  },
-  {
-    "test": "dom/ranges/Range-constructor.html",
-    "status": "Pass",
-    "duration_ms": 463,
-    "message": null
-  },
-  {
-    "test": "dom/ranges/Range-mutations-splitText.html",
-    "status": "Pass",
-    "duration_ms": 825,
-    "message": null
-  },
-  {
-    "test": "dom/ranges/Range-surroundContents.html",
-    "status": "Pass",
-    "duration_ms": 9320,
-    "message": null
-  },
-  {
-    "test": "dom/ranges/Range-mutations-appendChild.html",
-    "status": "Pass",
-    "duration_ms": 806,
-    "message": null
-  },
-  {
-    "test": "dom/ranges/Range-compareBoundaryPoints.html",
-    "status": "Pass",
-    "duration_ms": 748,
-    "message": null
-  },
-  {
-    "test": "dom/ranges/Range-mutations-dataChange.html",
-    "status": "Pass",
-    "duration_ms": 8812,
-    "message": null
-  },
-  {
-    "test": "dom/ranges/Range-mutations-replaceData.html",
-    "status": "Pass",
-    "duration_ms": 3385,
-    "message": null
-  },
-  {
-    "test": "dom/ranges/Range-attributes.html",
-    "status": "Pass",
-    "duration_ms": 463,
-    "message": null
-  },
-  {
-    "test": "dom/ranges/Range-deleteContents-around-shadow.tentative.html",
-    "status": "Pass",
-    "duration_ms": 442,
-    "message": null
-  },
-  {
-    "test": "dom/ranges/Range-extractContents-in-ShadowRoot.html",
-    "status": "Pass",
-    "duration_ms": 410,
-    "message": null
-  },
-  {
-    "test": "dom/ranges/Range-isPointInRange.html",
-    "status": "Pass",
-    "duration_ms": 541,
-    "message": null
-  },
-  {
-    "test": "dom/ranges/Range-comparePoint.html",
-    "status": "Pass",
-    "duration_ms": 574,
-    "message": null
-  },
-  {
-    "test": "dom/ranges/tentative/OpaqueRange-geometry-multiline.html",
-    "status": "KnownFail",
-    "duration_ms": 913,
-    "message": "testharness: OpaqueRange on first line of multiline textarea: assert_greater_than: First line range should have non-zero width expected a number greater than 0 but got 0"
-  },
-  {
-    "test": "dom/ranges/tentative/OpaqueRange-update-event-order.html",
-    "status": "KnownFail",
-    "duration_ms": 942,
-    "message": "testharness: Event order: OpaqueRange updates between beforeinput and input (input).: element.setSelectionRange is not a function. (In 'element.setSelectionRange(0, 0)', 'element.setSelectionRange' is undefined)"
-  },
-  {
-    "test": "dom/ranges/tentative/OpaqueRange-interactive-basic.html",
-    "status": "KnownFail",
-    "duration_ms": 921,
-    "message": "testharness: Insertion: at start boundary keeps start; end extends (multi-char) (input).: element.setSelectionRange is not a function. (In 'element.setSelectionRange(init.caret, init.caret)', 'element.setSelectionRange' is undefined)"
-  },
-  {
-    "test": "dom/ranges/tentative/OpaqueRange-validation.html",
-    "status": "Pass",
-    "duration_ms": 398,
-    "message": null
-  },
-  {
-    "test": "dom/ranges/tentative/OpaqueRange-geometry-basic.html",
-    "status": "KnownFail",
-    "duration_ms": 939,
-    "message": "testharness: Collapsed caret geometry (input): assert_greater_than: caret height greater than 0 expected a number greater than 0 but got 0"
-  },
-  {
-    "test": "dom/ranges/tentative/OpaqueRange-supported-elements.html",
-    "status": "Pass",
-    "duration_ms": 413,
-    "message": null
-  },
-  {
-    "test": "dom/ranges/tentative/OpaqueRange-auto-disconnect.html",
-    "status": "Pass",
-    "duration_ms": 399,
-    "message": null
-  },
-  {
-    "test": "dom/ranges/tentative/OpaqueRange-display-none.html",
-    "status": "KnownFail",
-    "duration_ms": 974,
-    "message": "testharness: Geometry empty during display:none, restored after (input): assert_greater_than: width before display:none expected a number greater than 0 but got 0"
-  },
-  {
-    "test": "dom/ranges/tentative/OpaqueRange-offset.html",
-    "status": "Pass",
-    "duration_ms": 529,
-    "message": null
-  },
-  {
-    "test": "dom/ranges/tentative/OpaqueRange-geometry-complexity-and-visibility.html",
-    "status": "KnownFail",
-    "duration_ms": 1008,
-    "message": "testharness: Bidirectional mixed text full selection geometry (input): assert_greater_than_equal: Bidirectional text full selection inside: left inside expected a number greater than or equal to 8 but got 0.5"
-  },
-  {
-    "test": "dom/ranges/tentative/OpaqueRange-geometry-mutations.html",
-    "status": "KnownFail",
-    "duration_ms": 960,
-    "message": "testharness: Input live insertion/deletion adjustments: element.setSelectionRange is not a function. (In 'element.setSelectionRange(0, 0)', 'element.setSelectionRange' is undefined)"
-  },
-  {
-    "test": "dom/ranges/tentative/OpaqueRange-disconnect.html",
-    "status": "Pass",
-    "duration_ms": 491,
-    "message": null
-  },
-  {
-    "test": "dom/ranges/tentative/OpaqueRange-programmatic-updates.html",
-    "status": "Pass",
-    "duration_ms": 559,
-    "message": null
-  },
-  {
-    "test": "dom/ranges/tentative/OpaqueRange-interactive-overlap-and-selection.html",
-    "status": "KnownFail",
-    "duration_ms": 952,
-    "message": "testharness: Overlap: partial overlap at start (delete selection) (input).: element.setSelectionRange is not a function. (In 'element.setSelectionRange(tc.init.selA, tc.init.selB)', 'element.setSelectionRange' is undefined)"
-  },
-  {
-    "test": "dom/ranges/tentative/OpaqueRange-basic.html",
-    "status": "Pass",
-    "duration_ms": 449,
-    "message": null
-  },
-  {
-    "test": "dom/ranges/tentative/OpaqueRange-unsupported-elements.html",
-    "status": "KnownFail",
-    "duration_ms": 935,
-    "message": "testharness: createValueRange throws NotSupportedError for unsupported input types.: Can't find variable: HTML5_INPUT_TYPES"
-  },
-  {
-    "test": "dom/ranges/tentative/OpaqueRange-highlight.html",
-    "status": "Pass",
-    "duration_ms": 419,
-    "message": null
-  },
-  {
-    "test": "dom/ranges/tentative/OpaqueRange-highlightsFromPoint.html",
-    "status": "KnownFail",
-    "duration_ms": 951,
-    "message": "testharness: highlightsFromPoint returns OpaqueRange highlight (input): assert_not_equals: OpaqueRange has non-zero width got disallowed value 0"
-  },
-  {
-    "test": "dom/ranges/tentative/OpaqueRange-range-updates.html",
-    "status": "Pass",
-    "duration_ms": 465,
-    "message": null
-  },
-  {
-    "test": "dom/ranges/Range-insertNode.html",
-    "status": "Pass",
-    "duration_ms": 8955,
-    "message": null
-  },
-  {
-    "test": "dom/ranges/Range-cloneContents-around-shadow.tentative.html",
-    "status": "Pass",
-    "duration_ms": 402,
-    "message": null
-  },
-  {
-    "test": "dom/ranges/StaticRange-constructor.html",
-    "status": "Pass",
-    "duration_ms": 413,
-    "message": null
-  },
-  {
-    "test": "dom/ranges/Range-extractContents-around-shadow.html",
-    "status": "Pass",
-    "duration_ms": 445,
-    "message": null
-  },
-  {
-    "test": "dom/ranges/Range-deleteContents.html",
-    "status": "Pass",
-    "duration_ms": 1555,
-    "message": null
-  },
-  {
-    "test": "dom/ranges/Range-mutations-deleteData.html",
-    "status": "Pass",
-    "duration_ms": 1867,
-    "message": null
-  },
-  {
-    "test": "dom/ranges/Range-cloneRange.html",
-    "status": "Pass",
-    "duration_ms": 415,
-    "message": null
-  },
-  {
-    "test": "dom/ranges/Range-cloneContents.html",
-    "status": "Pass",
-    "duration_ms": 1525,
-    "message": null
-  },
-  {
-    "test": "dom/ranges/Range-commonAncestorContainer.html",
-    "status": "Pass",
-    "duration_ms": 424,
-    "message": null
-  },
-  {
-    "test": "dom/ranges/Range-intersectsNode-2.html",
-    "status": "Pass",
-    "duration_ms": 413,
-    "message": null
-  },
-  {
-    "test": "dom/ranges/Range-mutations-normalize.html",
-    "status": "Pass",
-    "duration_ms": 393,
-    "message": null
-  },
-  {
-    "test": "dom/ranges/Range-adopt-test.html",
-    "status": "Pass",
-    "duration_ms": 388,
-    "message": null
-  },
-  {
-    "test": "dom/ranges/Range-cloneContents-around-shadow.html",
+    "test": "css/cssom/getComputedStyle-insets-static.html",
     "status": "Pass",
-    "duration_ms": 448,
+    "duration_ms": 5409,
     "message": null
   },
   {
-    "test": "dom/ranges/Range-stringifier.html",
+    "test": "css/cssom/getComputedStyle-inset-inline-containing-block-vertical.html",
     "status": "Pass",
-    "duration_ms": 434,
+    "duration_ms": 517,
     "message": null
   },
   {
-    "test": "dom/ranges/Range-commonAncestorContainer-2.html",
+    "test": "css/cssom/CSSKeyframesRule-indexed-getter.html",
     "status": "Pass",
-    "duration_ms": 403,
+    "duration_ms": 404,
     "message": null
   },
   {
-    "test": "dom/ranges/Range-mutations-removeChild.html",
+    "test": "css/cssom/cssstyledeclaration-registered-custom-properties.html",
     "status": "Pass",
     "duration_ms": 551,
     "message": null
   },
   {
-    "test": "dom/ranges/Range-comparePoint-2.html",
+    "test": "css/cssom/stylesheet-cross-origin-redirect-quirks.sub.html",
     "status": "Pass",
-    "duration_ms": 412,
+    "duration_ms": 821,
     "message": null
   },
   {
-    "test": "dom/ranges/Range-detach.html",
+    "test": "css/cssom/getComputedStyle-insets-nobox.html",
     "status": "Pass",
-    "duration_ms": 402,
+    "duration_ms": 6863,
     "message": null
   },
   {
-    "test": "dom/ranges/crashtests/Range-deleteContents-when-selecting-shadow-root-all-children.html",
+    "test": "css/cssom/getComputedStyle-layout-dependent-replaced-into-ib-split.html",
     "status": "Pass",
-    "duration_ms": 394,
+    "duration_ms": 660,
     "message": null
   },
   {
-    "test": "dom/ranges/crashtests/Range-setEnd-to-node-removed-by-extractContents.html",
+    "test": "css/cssom/cssstyledeclaration-setter-attr.html",
     "status": "Pass",
-    "duration_ms": 452,
+    "duration_ms": 568,
     "message": null
   },
   {
-    "test": "dom/ranges/Range-attribute-nodes.html",
+    "test": "css/cssom/computed-style-005.html",
     "status": "Pass",
-    "duration_ms": 422,
+    "duration_ms": 803,
     "message": null
   },
   {
-    "test": "dom/ranges/Range-expand-shadow.tentative.html",
+    "test": "css/cssom/getComputedStyle-pseudo-checkmark.html",
     "status": "Pass",
-    "duration_ms": 435,
+    "duration_ms": 741,
     "message": null
   },
   {
-    "test": "dom/ranges/Range-set.html",
+    "test": "css/cssom/rule-restrictions.html",
     "status": "Pass",
-    "duration_ms": 668,
+    "duration_ms": 612,
     "message": null
   },
   {
-    "test": "dom/ranges/Range-intersectsNode.html",
+    "test": "css/cssom/MediaList-parsing.html",
     "status": "Pass",
-    "duration_ms": 487,
+    "duration_ms": 634,
     "message": null
   },
   {
-    "test": "dom/ranges/Range-extractContents-around-shadow.tentative.html",
+    "test": "css/cssom/getComputedStyle-sticky-pos-percent.html",
     "status": "Pass",
-    "duration_ms": 442,
+    "duration_ms": 649,
     "message": null
   },
   {
-    "test": "dom/ranges/Range-cloneContents-in-ShadowRoot.html",
+    "test": "css/cssom/CSSStyleRule-set-selectorText.html",
+    "status": "KnownFail",
+    "duration_ms": 1160,
+    "message": "testharness: CSSStyleRule: Invalid CSS selector: -: assert_equals: expected \".style0\" but got \"-\""
+  },
+  {
+    "test": "css/cssom/insertRule-syntax-error-01.html",
     "status": "Pass",
-    "duration_ms": 412,
+    "duration_ms": 489,
     "message": null
   },
   {
-    "test": "dom/ranges/Range-mutations-insertBefore.html",
-    "status": "Pass",
-    "duration_ms": 678,
-    "message": null
-  },
-  {
-    "test": "dom/ranges/Range-intersectsNode-binding.html",
-    "status": "Pass",
-    "duration_ms": 394,
-    "message": null
-  },
-  {
-    "test": "dom/ranges/Range-mutations-replaceChild.html",
-    "status": "Pass",
-    "duration_ms": 669,
-    "message": null
-  },
-  {
-    "test": "dom/ranges/Range-in-shadow-after-the-shadow-removed.html",
-    "status": "Pass",
-    "duration_ms": 1043,
-    "message": null
-  },
-  {
-    "test": "dom/ranges/Range-intersectsNode-shadow.html",
-    "status": "Pass",
-    "duration_ms": 395,
-    "message": null
-  },
-  {
-    "test": "dom/ranges/Range-extractContents-dynamic-end.html",
+    "test": "css/cssom/cssstyledeclaration-mutationrecord-003.html",
     "status": "Pass",
     "duration_ms": 523,
     "message": null
   },
   {
-    "test": "dom/ranges/Range-selectNode.html",
-    "status": "Pass",
-    "duration_ms": 434,
-    "message": null
-  },
-  {
-    "test": "dom/attributes-are-nodes.html",
+    "test": "css/cssom/CSSFontFaceRule.html",
     "status": "Pass",
     "duration_ms": 465,
     "message": null
   },
   {
-    "test": "dom/interface-objects.html",
+    "test": "css/cssom/getComputedStyle-insets-absolute-roundtrip.html",
     "status": "Pass",
-    "duration_ms": 45459,
+    "duration_ms": 569,
     "message": null
   },
   {
-    "test": "dom/lists/DOMTokenList-stringifier.html",
+    "test": "css/cssom/style-color-values.html",
     "status": "Pass",
-    "duration_ms": 446,
+    "duration_ms": 569,
     "message": null
   },
   {
-    "test": "dom/lists/DOMTokenList-Iterable.html",
+    "test": "css/cssom/preferred-stylesheet-order.html",
     "status": "Pass",
-    "duration_ms": 429,
+    "duration_ms": 474,
     "message": null
   },
   {
-    "test": "dom/lists/DOMTokenList-coverage-for-attributes.html",
+    "test": "css/cssom/getComputedStyle-mutations.html",
     "status": "Pass",
-    "duration_ms": 374,
+    "duration_ms": 634,
     "message": null
   },
   {
-    "test": "dom/lists/DOMTokenList-iteration.html",
+    "test": "css/cssom/getComputedStyle-margins-roundtrip.html",
     "status": "Pass",
-    "duration_ms": 384,
+    "duration_ms": 557,
     "message": null
   },
   {
-    "test": "dom/lists/DOMTokenList-value.html",
+    "test": "css/cssom/serialize-values.html",
     "status": "Pass",
-    "duration_ms": 382,
+    "duration_ms": 865,
     "message": null
   },
   {
-    "test": "dom/eventPathRemoved.html",
+    "test": "css/cssom/cssom-fontfacerule.html",
     "status": "Pass",
-    "duration_ms": 385,
+    "duration_ms": 584,
     "message": null
   },
   {
-    "test": "dom/idlharness.window.js",
-    "status": "KnownFail",
-    "duration_ms": 40987,
-    "message": "domContentEventFired not received"
-  },
-  {
-    "test": "dom/crashtests/normalize-crash.html",
-    "status": "Pass",
-    "duration_ms": 445,
-    "message": null
-  },
-  {
-    "test": "dom/crashtests/append-child-recurse.html",
-    "status": "Pass",
-    "duration_ms": 418,
-    "message": null
-  },
-  {
-    "test": "dom/crashtests/adoptNode-reparenting.html",
-    "status": "Pass",
-    "duration_ms": 520,
-    "message": null
-  },
-  {
-    "test": "dom/crashtests/appendChild-document.html",
-    "status": "Pass",
-    "duration_ms": 408,
-    "message": null
-  },
-  {
-    "test": "dom/svg-insert-crash.html",
-    "status": "Pass",
-    "duration_ms": 423,
-    "message": null
-  },
-  {
-    "test": "dom/events/Event-dispatch-multiple-stopPropagation.html",
-    "status": "Pass",
-    "duration_ms": 425,
-    "message": null
-  },
-  {
-    "test": "dom/events/Event-initEvent.html",
-    "status": "Pass",
-    "duration_ms": 463,
-    "message": null
-  },
-  {
-    "test": "dom/events/Event-dispatch-single-activation-behavior.html",
-    "status": "Pass",
-    "duration_ms": 3626,
-    "message": null
-  },
-  {
-    "test": "dom/events/Event-dispatch-handlers-changed.html",
-    "status": "Pass",
-    "duration_ms": 585,
-    "message": null
-  },
-  {
-    "test": "dom/events/click-on-absolute-pseudo.html",
-    "status": "KnownFail",
-    "duration_ms": 1070,
-    "message": "testharness: Click on pseudo-element that disappears on mousedown: assert_equals: pseudoTarget should be null since the pseudo-element was removed before click dispatch expected (object) null but got (undefined) undefined"
-  },
-  {
-    "test": "dom/events/Event-dispatch-bubble-canceled.html",
-    "status": "Pass",
-    "duration_ms": 573,
-    "message": null
-  },
-  {
-    "test": "dom/events/Event-stopImmediatePropagation.html",
-    "status": "Pass",
-    "duration_ms": 563,
-    "message": null
-  },
-  {
-    "test": "dom/events/webkit-animation-iteration-event.html",
-    "status": "KnownFail",
-    "duration_ms": 46451,
-    "message": "testharness: onwebkitanimationiteration event handler should trigger for an animation: "
-  },
-  {
-    "test": "dom/events/EventTarget-removeEventListener.any.js",
-    "status": "Pass",
-    "duration_ms": 444,
-    "message": null
-  },
-  {
-    "test": "dom/events/event-global.html",
-    "status": "Pass",
-    "duration_ms": 517,
-    "message": null
-  },
-  {
-    "test": "dom/events/Event-dispatch-order.html",
-    "status": "Pass",
-    "duration_ms": 450,
-    "message": null
-  },
-  {
-    "test": "dom/events/passive-by-default-non-node.html",
-    "status": "Pass",
-    "duration_ms": 471,
-    "message": null
-  },
-  {
-    "test": "dom/events/webkit-animation-start-event.html",
-    "status": "Pass",
-    "duration_ms": 1111,
-    "message": null
-  },
-  {
-    "test": "dom/events/EventListener-handleEvent.html",
-    "status": "Pass",
-    "duration_ms": 636,
-    "message": null
-  },
-  {
-    "test": "dom/events/AddEventListenerOptions-passive.any.js",
-    "status": "Pass",
-    "duration_ms": 595,
-    "message": null
-  },
-  {
-    "test": "dom/events/event-global-set-before-handleEvent-lookup.window.js",
-    "status": "Pass",
-    "duration_ms": 591,
-    "message": null
-  },
-  {
-    "test": "dom/events/Event-dispatch-target-removed.html",
-    "status": "Pass",
-    "duration_ms": 517,
-    "message": null
-  },
-  {
-    "test": "dom/events/Event-dispatch-omitted-capture.html",
-    "status": "Pass",
-    "duration_ms": 455,
-    "message": null
-  },
-  {
-    "test": "dom/events/Event-dispatch-throwing.html",
-    "status": "Pass",
-    "duration_ms": 512,
-    "message": null
-  },
-  {
-    "test": "dom/events/Event-dispatch-detached-input-and-change.html",
-    "status": "Pass",
-    "duration_ms": 457,
-    "message": null
-  },
-  {
-    "test": "dom/events/Event-dispatch-click.tentative.html",
-    "status": "Pass",
-    "duration_ms": 472,
-    "message": null
-  },
-  {
-    "test": "dom/events/Event-constants.html",
-    "status": "Pass",
-    "duration_ms": 464,
-    "message": null
-  },
-  {
-    "test": "dom/events/EventTarget-constructible.any.js",
-    "status": "Pass",
-    "duration_ms": 451,
-    "message": null
-  },
-  {
-    "test": "dom/events/mouse-event-retarget.html",
-    "status": "Pass",
-    "duration_ms": 439,
-    "message": null
-  },
-  {
-    "test": "dom/events/event-global-is-still-set-when-coercing-beforeunload-result.html",
-    "status": "Pass",
-    "duration_ms": 901,
-    "message": null
-  },
-  {
-    "test": "dom/events/Event-dispatch-throwing-multiple-globals.html",
-    "status": "KnownFail",
-    "duration_ms": 2199,
-    "message": "testharness: exception thrown in event listener function should result in error event on listener's global: undefined is not an object (evaluating 'event.currentTarget')"
-  },
-  {
-    "test": "dom/events/event-global-event-targets.html",
-    "status": "Pass",
-    "duration_ms": 470,
-    "message": null
-  },
-  {
-    "test": "dom/events/Event-dispatch-click.html",
-    "status": "Pass",
-    "duration_ms": 521,
-    "message": null
-  },
-  {
-    "test": "dom/events/EventTarget-window-constructor.html",
-    "status": "Pass",
-    "duration_ms": 613,
-    "message": null
-  },
-  {
-    "test": "dom/events/Event-stopPropagation-cancel-bubbling.html",
-    "status": "Pass",
-    "duration_ms": 608,
-    "message": null
-  },
-  {
-    "test": "dom/events/EventTarget-dispatchEvent.html",
-    "status": "Pass",
-    "duration_ms": 560,
-    "message": null
-  },
-  {
-    "test": "dom/events/scrolling/scrollend-event-fired-to-document.html",
-    "status": "Pass",
-    "duration_ms": 751,
-    "message": null
-  },
-  {
-    "test": "dom/events/scrolling/scrollend-event-fired-for-scroll-attr-change.html",
-    "status": "Pass",
-    "duration_ms": 4690,
-    "message": null
-  },
-  {
-    "test": "dom/events/scrolling/wheel-event-transactions-basic.html",
-    "status": "Regression",
-    "duration_ms": 2658,
-    "message": "2 of 3 variants failed: [?include=target-basic] testharness: Wheel events should be captured to one target #1: assert_equals: Wheel event at index `0` does not have the expected target expected Element node <div id=\"firstRootSpacer\" class=\"spacer\" style=\"backgroun... but got Element node <body onload=\"runTest()\">\n<div id=\"firstRootSpacer\" class...; [?include=scroll-over-scrollable-child] testharness: Wheel events should be captured to one target #2: assert_equals: Wheel event at index `0` does not have the expected target expected Element node <div id=\"secondRootSpacer\" class=\"spacer\" style=\"backgrou... but got Element node <body onload=\"runTest()\">\n<div id=\"firstRootSpacer\" class..."
-  },
-  {
-    "test": "dom/events/scrolling/scrollend-event-fired-after-snap.html",
-    "status": "Pass",
-    "duration_ms": 564,
-    "message": null
-  },
-  {
-    "test": "dom/events/scrolling/scrollend-event-fired-to-window.html",
-    "status": "Pass",
-    "duration_ms": 494,
-    "message": null
-  },
-  {
-    "test": "dom/events/scrolling/wheel-event-transactions-target-display-change.html",
-    "status": "Regression",
-    "duration_ms": 2736,
-    "message": "2 of 2 variants failed: [?include=none] testharness: Modify the initial wheel event target to display:none: assert_equals: Initial wheel event is has the modified element as the target expected Element node <div id=\"initialTarget\" class=\"spacer\" style=\"background:... but got Element node <body onload=\"runTest()\" style=\"display: none;\">\n<div id=...; [?include=contents] testharness: Modify the initial wheel event target to display:contents: assert_equals: Initial wheel event is has the modified element as the target expected Element node <div id=\"initialTarget\" class=\"spacer\" style=\"background:... but got Element node <body onload=\"runTest()\" style=\"display: contents;\">\n<div..."
-  },
-  {
-    "test": "dom/events/scrolling/input-text-scroll-event-when-using-arrow-keys.html",
-    "status": "Pass",
-    "duration_ms": 590,
-    "message": null
-  },
-  {
-    "test": "dom/events/scrolling/visibility-hidden-scrolls.html",
-    "status": "Fail",
-    "duration_ms": 46174,
-    "message": "testharness: Scrolling should chain to a visibility: hidden element.: "
-  },
-  {
-    "test": "dom/events/scrolling/scrollIntoView-in-onscroll-to-sticky.html",
-    "status": "Pass",
-    "duration_ms": 659,
-    "message": null
-  },
-  {
-    "test": "dom/events/scrolling/scrollend-event-fired-for-scrollIntoView.html",
-    "status": "Pass",
-    "duration_ms": 3560,
-    "message": null
-  },
-  {
-    "test": "dom/events/scrolling/scrollend-event-not-fired-on-no-scroll.html",
-    "status": "Pass",
-    "duration_ms": 3241,
-    "message": null
-  },
-  {
-    "test": "dom/events/scrolling/scrollend-event-not-fired-after-removing-scroller.tentative.html",
-    "status": "Pass",
-    "duration_ms": 764,
-    "message": null
-  },
-  {
-    "test": "dom/events/scrolling/wheel-event-transactions-target-resize.html",
-    "status": "Regression",
-    "duration_ms": 2661,
-    "message": "2 of 2 variants failed: [?include=passive-false] testharness: Resize the initial target and use a passive:false listener: assert_equals: Wheel event at `0` does not match the expected target expected Element node <div id=\"initialTarget\" class=\"spacer\" style=\"background:... but got Element node <body onload=\"runTest()\" style=\"height: 10px;\">\n<div id=\"...; [?include=passive-true] testharness: Resize the initial target and use a passive:true listener: assert_equals: Wheel event at `0` does not match the expected target expected Element node <div id=\"initialTarget\" class=\"spacer\" style=\"background:... but got Element node <body onload=\"runTest()\" style=\"height: 10px;\">\n<div id=\"..."
-  },
-  {
-    "test": "dom/events/scrolling/wheel-event-transactions-multiple-action-chains.html",
-    "status": "Regression",
-    "duration_ms": 1301,
-    "message": "testharness: Two separate webdriver action chains should have different wheel event transactions: assert_equals: Wheel event at index `0` did not target the initial element expected Element node <div id=\"initial\"></div> but got Element node <body>\n<div id=\"initial\"></div>\n<div id=\"second\"></div>\n\n..."
-  },
-  {
-    "test": "dom/events/scrolling/scrollend-event-fired-to-element-with-overscroll-behavior.html",
-    "status": "Pass",
-    "duration_ms": 725,
-    "message": null
-  },
-  {
-    "test": "dom/events/scrolling/scrollend-event-for-user-scroll.html",
-    "status": "Pass",
-    "duration_ms": 1190,
-    "message": null
-  },
-  {
-    "test": "dom/events/scrolling/scrollend-event-fired-for-mandatory-snap-point-after-load.html",
-    "status": "KnownFail",
-    "duration_ms": 1644,
-    "message": "testharness: scrollend event fired after load for mandatory snap point: No scrollend event received for target [object HTMLDivElement]"
-  },
-  {
-    "test": "dom/events/scrolling/save-iframe-scroll-offset-when-display-none.html",
-    "status": "KnownFail",
-    "duration_ms": 46244,
-    "message": "testharness: Ensure that the scroll position is not lost when the local iframe is set to display:none and shown again.: "
-  },
-  {
-    "test": "dom/events/scrolling/scrollend-event-fires-for-repeat-key-ending-after-scroll-container-end-is-reached.html",
-    "status": "Pass",
-    "duration_ms": 850,
-    "message": null
-  },
-  {
-    "test": "dom/events/scrolling/scroll-event-fired-to-element.html",
-    "status": "Pass",
-    "duration_ms": 796,
-    "message": null
-  },
-  {
-    "test": "dom/events/scrolling/scrollend-event-fired-after-sequence-of-scrolls.tentative.html",
-    "status": "Pass",
-    "duration_ms": 1164,
-    "message": null
-  },
-  {
-    "test": "dom/events/scrolling/scrollend-event-fired-after-instant-scroll-in-microtask.html",
-    "status": "Pass",
-    "duration_ms": 503,
-    "message": null
-  },
-  {
-    "test": "dom/events/scrolling/wheel-event-composed.html",
-    "status": "Pass",
-    "duration_ms": 516,
-    "message": null
-  },
-  {
-    "test": "dom/events/scrolling/wheel-event-no-scroll-after-prevent-default.html",
-    "status": "Regression",
-    "duration_ms": 1076,
-    "message": "testharness: When `preventDefault` is called on a WheelEvent, scrolling should be prevented.: assert_true: expected true got false"
-  },
-  {
-    "test": "dom/events/scrolling/scrollend-event-fires-to-iframe-window.html",
-    "status": "KnownFail",
-    "duration_ms": 46315,
-    "message": "testharness: Tests that the target_div within iframe gets scrollend event when clicking scrollbar.: "
-  },
-  {
-    "test": "dom/events/scrolling/scrollend-event-fired-for-programmatic-scroll.html",
-    "status": "Pass",
-    "duration_ms": 4245,
-    "message": null
-  },
-  {
-    "test": "dom/events/scrolling/scroll-event-fired-to-iframe.html",
-    "status": "Pass",
-    "duration_ms": 1303,
-    "message": null
-  },
-  {
-    "test": "dom/events/scrolling/wheel-event-transactions-target-move.html",
-    "status": "Regression",
-    "duration_ms": 1253,
-    "message": "testharness: Move the initial wheel event target.: assert_equals: Initial wheel event has the moved element as the target expected Element node <div id=\"initialTarget\" class=\"spacer\" style=\"background:... but got Element node <body>\n<div id=\"initialTarget\" class=\"spacer\" style=\"back..."
-  },
-  {
-    "test": "dom/events/scrolling/scrollend-event-fires-on-visual-viewport.html",
-    "status": "KnownFail",
-    "duration_ms": 1074,
-    "message": "testharness ran zero sub-tests (missing resources or harness gap)"
-  },
-  {
-    "test": "dom/events/scrolling/scroll-cross-origin-iframes.html",
-    "status": "KnownFail",
-    "duration_ms": 46479,
-    "message": "testharness: Verify sibling cross-origin iframes can wheel-scroll.: "
-  },
-  {
-    "test": "dom/events/scrolling/wheel-event-transactions-target-elements.html",
-    "status": "Regression",
-    "duration_ms": 1146,
-    "message": "testharness: Wheel event transactions target elements: assert_equals: Wheel event at index `0` does not have the expected target expected Element node <div id=\"firstRootSpacer\" class=\"spacer\" style=\"backgroun... but got Element node <body>\n<div id=\"firstRootSpacer\" class=\"spacer\" style=\"ba..."
-  },
-  {
-    "test": "dom/events/scrolling/scrollend-event-fired-after-layout-clamping.html",
-    "status": "Pass",
-    "duration_ms": 659,
-    "message": null
-  },
-  {
-    "test": "dom/events/scrolling/scrollend-fires-to-text-input.html",
-    "status": "Pass",
-    "duration_ms": 743,
-    "message": null
-  },
-  {
-    "test": "dom/events/scrolling/scrollend-event-handler-content-attributes.html",
-    "status": "Pass",
-    "duration_ms": 943,
-    "message": null
-  },
-  {
-    "test": "dom/events/scrolling/iframe-chains.html",
-    "status": "Regression",
-    "duration_ms": 46339,
-    "message": "testharness: Wheel scroll in iframe chains to containing element.: "
-  },
-  {
-    "test": "dom/events/scrolling/scroll-events-fired-once-per-frame-across-display-none.html",
-    "status": "Pass",
-    "duration_ms": 667,
-    "message": null
-  },
-  {
-    "test": "dom/events/scrolling/wheel-event-transactions-target-removal.html",
-    "status": "Regression",
-    "duration_ms": 1230,
-    "message": "testharness: Remove the initial wheel event target.: assert_greater_than: The document has scrolled expected a number greater than 0 but got 0"
-  },
-  {
-    "test": "dom/events/scrolling/scroll-event-not-fired-on-ancestor-style-change.html",
-    "status": "Pass",
-    "duration_ms": 457,
-    "message": null
-  },
-  {
-    "test": "dom/events/scrolling/scrollend-with-snap-on-fractional-offset.html",
-    "status": "KnownFail",
-    "duration_ms": 995,
-    "message": "testharness: snap to fractional offset fires scrollend exactly once.: assert_approx_equals: scroller snaps to the left edge of box 2 expected 700.5 +/- 1 but got 900.5"
-  },
-  {
-    "test": "dom/events/element-click.html",
-    "status": "Pass",
-    "duration_ms": 423,
-    "message": null
-  },
-  {
-    "test": "dom/events/EventListener-invoke-legacy.html",
-    "status": "Pass",
-    "duration_ms": 742,
-    "message": null
-  },
-  {
-    "test": "dom/events/Event-defaultPrevented.html",
-    "status": "Pass",
-    "duration_ms": 478,
-    "message": null
-  },
-  {
-    "test": "dom/events/Event-dispatch-bubbles-false.html",
-    "status": "Pass",
-    "duration_ms": 464,
-    "message": null
-  },
-  {
-    "test": "dom/events/EventListener-incumbent-global-2.sub.html",
-    "status": "Pass",
-    "duration_ms": 857,
-    "message": null
-  },
-  {
-    "test": "dom/events/EventListenerOptions-capture.html",
-    "status": "Pass",
-    "duration_ms": 415,
-    "message": null
-  },
-  {
-    "test": "dom/events/Event-timestamp-high-resolution.html",
-    "status": "Pass",
-    "duration_ms": 429,
-    "message": null
-  },
-  {
-    "test": "dom/events/Event-dispatch-other-document.html",
-    "status": "Pass",
-    "duration_ms": 446,
-    "message": null
-  },
-  {
-    "test": "dom/events/Event-timestamp-high-resolution.https.html",
-    "status": "Pass",
-    "duration_ms": 476,
-    "message": null
-  },
-  {
-    "test": "dom/events/EventTarget-add-remove-listener.any.js",
-    "status": "Pass",
-    "duration_ms": 421,
-    "message": null
-  },
-  {
-    "test": "dom/events/no-focus-events-at-clicking-editable-content-in-link.html",
-    "status": "Regression",
-    "duration_ms": 984,
-    "message": "testharness: Click editable element in link: assert_array_equals: Click event shouldn't cause redundant focus events lengths differ, expected array [\"type: focus, target: SPAN\", \"type: focusin, target: SPAN\"] length 2, got [] length 0"
-  },
-  {
-    "test": "dom/events/Event-dispatch-redispatch.html",
-    "status": "Regression",
-    "duration_ms": 1003,
-    "message": "testharness: Redispatching mouseup event whose default action dispatches a click event: assert_true: First mouseup event should be trusted expected true got false"
-  },
-  {
-    "test": "dom/events/Event-returnValue.html",
-    "status": "Pass",
-    "duration_ms": 555,
-    "message": null
-  },
-  {
-    "test": "dom/events/EventTarget-add-listener-platform-object.html",
-    "status": "Pass",
-    "duration_ms": 495,
-    "message": null
-  },
-  {
-    "test": "dom/events/CustomEvent.html",
-    "status": "Pass",
-    "duration_ms": 450,
-    "message": null
-  },
-  {
-    "test": "dom/events/relatedTarget.window.js",
-    "status": "Pass",
-    "duration_ms": 488,
-    "message": null
-  },
-  {
-    "test": "dom/events/event-disabled-dynamic.html",
-    "status": "Pass",
-    "duration_ms": 463,
-    "message": null
-  },
-  {
-    "test": "dom/events/focus-event-document-move.html",
-    "status": "Pass",
-    "duration_ms": 542,
-    "message": null
-  },
-  {
-    "test": "dom/events/Body-FrameSet-Event-Handlers.html",
-    "status": "Pass",
-    "duration_ms": 466,
-    "message": null
-  },
-  {
-    "test": "dom/events/EventListener-addEventListener.sub.window.js",
-    "status": "Pass",
-    "duration_ms": 607,
-    "message": null
-  },
-  {
-    "test": "dom/events/event-global-replaceable.html",
-    "status": "Pass",
-    "duration_ms": 405,
-    "message": null
-  },
-  {
-    "test": "dom/events/event-listener-not-fully-active-adopted-node.html",
-    "status": "Pass",
-    "duration_ms": 1172,
-    "message": null
-  },
-  {
-    "test": "dom/events/handler-count.html",
-    "status": "Pass",
-    "duration_ms": 2528,
-    "message": null
-  },
-  {
-    "test": "dom/events/passive-by-default.html",
-    "status": "Pass",
-    "duration_ms": 415,
-    "message": null
-  },
-  {
-    "test": "dom/events/event-listener-not-fully-active-navigated.html",
-    "status": "Pass",
-    "duration_ms": 1307,
-    "message": null
-  },
-  {
-    "test": "dom/events/Event-cancelBubble.html",
-    "status": "Pass",
-    "duration_ms": 431,
-    "message": null
-  },
-  {
-    "test": "dom/events/AddEventListenerOptions-once.any.js",
-    "status": "Pass",
-    "duration_ms": 461,
-    "message": null
-  },
-  {
-    "test": "dom/events/Event-init-while-dispatching.html",
-    "status": "Pass",
-    "duration_ms": 445,
-    "message": null
-  },
-  {
-    "test": "dom/events/Event-dispatch-multiple-cancelBubble.html",
-    "status": "Pass",
-    "duration_ms": 469,
-    "message": null
-  },
-  {
-    "test": "dom/events/KeyEvent-initKeyEvent.html",
-    "status": "Pass",
-    "duration_ms": 418,
-    "message": null
-  },
-  {
-    "test": "dom/events/legacy-pre-activation-behavior.window.js",
-    "status": "Pass",
-    "duration_ms": 508,
-    "message": null
-  },
-  {
-    "test": "dom/events/Event-dispatch-on-disabled-elements.html",
-    "status": "KnownFail",
-    "duration_ms": 46004,
-    "message": "testharness: CSS Transitions transitioncancel event fires on disabled form elements: "
-  },
-  {
-    "test": "dom/events/Event-dispatch-target-moved.html",
-    "status": "Pass",
-    "duration_ms": 546,
-    "message": null
-  },
-  {
-    "test": "dom/events/label-default-action.html",
-    "status": "Pass",
-    "duration_ms": 637,
-    "message": null
-  },
-  {
-    "test": "dom/events/Event-defaultPrevented-after-dispatch.html",
-    "status": "Pass",
-    "duration_ms": 685,
-    "message": null
-  },
-  {
-    "test": "dom/events/pointer-event-document-move.html",
-    "status": "Pass",
-    "duration_ms": 553,
-    "message": null
-  },
-  {
-    "test": "dom/events/AddEventListenerOptions-signal.any.js",
-    "status": "Pass",
-    "duration_ms": 551,
-    "message": null
-  },
-  {
-    "test": "dom/events/EventTarget-this-of-listener.html",
-    "status": "Pass",
-    "duration_ms": 518,
-    "message": null
-  },
-  {
-    "test": "dom/events/event-global-extra.window.js",
-    "status": "Pass",
-    "duration_ms": 1020,
-    "message": null
-  },
-  {
-    "test": "dom/events/window-composed-path.html",
-    "status": "Pass",
-    "duration_ms": 582,
-    "message": null
-  },
-  {
-    "test": "dom/events/Event-dispatch-order-at-target.html",
-    "status": "Pass",
-    "duration_ms": 629,
-    "message": null
-  },
-  {
-    "test": "dom/events/event-handler-attribute-replace-preserves-passive.html",
-    "status": "Pass",
-    "duration_ms": 659,
-    "message": null
-  },
-  {
-    "test": "dom/events/EventListener-incumbent-global-1.sub.html",
-    "status": "Pass",
-    "duration_ms": 1380,
-    "message": null
-  },
-  {
-    "test": "dom/events/Event-dispatch-propagation-stopped.html",
-    "status": "Pass",
-    "duration_ms": 750,
-    "message": null
-  },
-  {
-    "test": "dom/events/webkit-animation-end-event.html",
-    "status": "Pass",
-    "duration_ms": 1790,
-    "message": null
-  },
-  {
-    "test": "dom/events/Event-type.html",
-    "status": "Pass",
-    "duration_ms": 693,
-    "message": null
-  },
-  {
-    "test": "dom/events/Event-dispatch-detached-click.html",
-    "status": "Pass",
-    "duration_ms": 573,
-    "message": null
-  },
-  {
-    "test": "dom/events/non-cancelable-when-passive/non-passive-mousewheel-event-listener-on-document.html",
-    "status": "Pass",
-    "duration_ms": 609,
-    "message": null
-  },
-  {
-    "test": "dom/events/non-cancelable-when-passive/passive-touchstart-event-listener-on-body.html",
-    "status": "Pass",
-    "duration_ms": 597,
-    "message": null
-  },
-  {
-    "test": "dom/events/non-cancelable-when-passive/passive-wheel-event-listener-on-div.html",
-    "status": "Regression",
-    "duration_ms": 46602,
-    "message": "testharness: promise_test: "
-  },
-  {
-    "test": "dom/events/non-cancelable-when-passive/passive-touchmove-event-listener-on-root.html",
-    "status": "Pass",
-    "duration_ms": 508,
-    "message": null
-  },
-  {
-    "test": "dom/events/non-cancelable-when-passive/non-passive-touchmove-event-listener-on-root.html",
-    "status": "Pass",
-    "duration_ms": 579,
-    "message": null
-  },
-  {
-    "test": "dom/events/non-cancelable-when-passive/passive-wheel-event-listener-on-body.html",
-    "status": "Pass",
-    "duration_ms": 619,
-    "message": null
-  },
-  {
-    "test": "dom/events/non-cancelable-when-passive/passive-mousewheel-event-listener-on-body.html",
-    "status": "Pass",
-    "duration_ms": 581,
-    "message": null
-  },
-  {
-    "test": "dom/events/non-cancelable-when-passive/synthetic-events-cancelable.html",
-    "status": "Pass",
-    "duration_ms": 516,
-    "message": null
-  },
-  {
-    "test": "dom/events/non-cancelable-when-passive/non-passive-touchstart-event-listener-on-div.html",
-    "status": "Pass",
-    "duration_ms": 504,
-    "message": null
-  },
-  {
-    "test": "dom/events/non-cancelable-when-passive/generic-events-stay-cancelable.html",
-    "status": "Pass",
-    "duration_ms": 542,
-    "message": null
-  },
-  {
-    "test": "dom/events/non-cancelable-when-passive/passive-touchmove-event-listener-on-div.html",
-    "status": "Pass",
-    "duration_ms": 549,
-    "message": null
-  },
-  {
-    "test": "dom/events/non-cancelable-when-passive/non-passive-wheel-event-listener-on-document.html",
-    "status": "Pass",
-    "duration_ms": 556,
-    "message": null
-  },
-  {
-    "test": "dom/events/non-cancelable-when-passive/non-passive-touchmove-event-listener-on-window.html",
-    "status": "Pass",
-    "duration_ms": 548,
-    "message": null
-  },
-  {
-    "test": "dom/events/non-cancelable-when-passive/non-passive-mousewheel-event-listener-on-body.html",
-    "status": "Pass",
-    "duration_ms": 583,
-    "message": null
-  },
-  {
-    "test": "dom/events/non-cancelable-when-passive/non-passive-wheel-event-listener-on-div.html",
-    "status": "Regression",
-    "duration_ms": 46429,
-    "message": "testharness: promise_test: "
-  },
-  {
-    "test": "dom/events/non-cancelable-when-passive/non-passive-mousewheel-event-listener-on-window.html",
-    "status": "Pass",
-    "duration_ms": 612,
-    "message": null
-  },
-  {
-    "test": "dom/events/non-cancelable-when-passive/non-passive-touchmove-event-listener-on-body.html",
-    "status": "Pass",
-    "duration_ms": 579,
-    "message": null
-  },
-  {
-    "test": "dom/events/non-cancelable-when-passive/passive-touchmove-event-listener-on-window.html",
-    "status": "Pass",
-    "duration_ms": 541,
-    "message": null
-  },
-  {
-    "test": "dom/events/non-cancelable-when-passive/non-passive-wheel-event-listener-on-body.html",
-    "status": "Pass",
-    "duration_ms": 503,
-    "message": null
-  },
-  {
-    "test": "dom/events/non-cancelable-when-passive/passive-mousewheel-event-listener-on-document.html",
-    "status": "Pass",
-    "duration_ms": 580,
-    "message": null
-  },
-  {
-    "test": "dom/events/non-cancelable-when-passive/passive-touchstart-event-listener-on-root.html",
+    "test": "css/cssom/caretPositionFromPoint-audioVideo.html",
     "status": "Pass",
     "duration_ms": 533,
     "message": null
   },
   {
-    "test": "dom/events/non-cancelable-when-passive/non-passive-mousewheel-event-listener-on-root.html",
+    "test": "css/cssom/ttwf-cssom-doc-ext-load-count.html",
     "status": "Pass",
-    "duration_ms": 447,
+    "duration_ms": 488,
     "message": null
   },
   {
-    "test": "dom/events/non-cancelable-when-passive/passive-wheel-event-listener-on-root.html",
+    "test": "css/cssom/CSSStyleSheet-constructable-baseURL.html",
     "status": "Pass",
-    "duration_ms": 612,
+    "duration_ms": 691,
     "message": null
   },
   {
-    "test": "dom/events/non-cancelable-when-passive/passive-touchstart-event-listener-on-window.html",
+    "test": "css/cssom/getComputedStyle-pointerEvents.html",
+    "status": "Pass",
+    "duration_ms": 700,
+    "message": null
+  },
+  {
+    "test": "css/cssom/CSSStyleSheet-constructable-replace-thenable.html",
+    "status": "Pass",
+    "duration_ms": 501,
+    "message": null
+  },
+  {
+    "test": "css/cssom/insertRule-namespace-after-import.html",
+    "status": "Pass",
+    "duration_ms": 590,
+    "message": null
+  },
+  {
+    "test": "css/cssom/computed-style-002.html",
+    "status": "Pass",
+    "duration_ms": 719,
+    "message": null
+  },
+  {
+    "test": "css/cssom/historical.html",
+    "status": "Pass",
+    "duration_ms": 596,
+    "message": null
+  },
+  {
+    "test": "css/cssom/getComputedStyle-insets-sticky.html",
+    "status": "Pass",
+    "duration_ms": 7256,
+    "message": null
+  },
+  {
+    "test": "css/cssom/CSSKeyframeRule-keyText.html",
+    "status": "Pass",
+    "duration_ms": 594,
+    "message": null
+  },
+  {
+    "test": "css/cssom/serialize-namespaced-type-selectors.html",
+    "status": "Pass",
+    "duration_ms": 809,
+    "message": null
+  },
+  {
+    "test": "css/cssom/cssom-fontfacerule-constructors.html",
+    "status": "Pass",
+    "duration_ms": 631,
+    "message": null
+  },
+  {
+    "test": "css/cssom/css-style-attr-decl-block.html",
+    "status": "Pass",
+    "duration_ms": 642,
+    "message": null
+  },
+  {
+    "test": "css/cssom/font-variant-shorthand-serialization.html",
+    "status": "Pass",
+    "duration_ms": 530,
+    "message": null
+  },
+  {
+    "test": "css/cssom/overflow-serialization.html",
+    "status": "Pass",
+    "duration_ms": 551,
+    "message": null
+  },
+  {
+    "test": "css/cssom/getComputedStyle-insets-sticky-container-for-abspos.html",
+    "status": "Pass",
+    "duration_ms": 6568,
+    "message": null
+  },
+  {
+    "test": "css/cssom/getComputedStyle-insets-fixed.html",
+    "status": "Pass",
+    "duration_ms": 8517,
+    "message": null
+  },
+  {
+    "test": "css/cssom/medialist-interfaces-001.html",
+    "status": "Pass",
+    "duration_ms": 544,
+    "message": null
+  },
+  {
+    "test": "css/cssom/cssstyledeclaration-setter-form-controls.html",
+    "status": "Pass",
+    "duration_ms": 836,
+    "message": null
+  },
+  {
+    "test": "css/cssom/getComputedStyle-shadow-host.html",
+    "status": "Pass",
+    "duration_ms": 624,
+    "message": null
+  },
+  {
+    "test": "css/cssom/style-color.html",
+    "status": "Pass",
+    "duration_ms": 488,
+    "message": null
+  },
+  {
+    "test": "css/cssom/style-global-variable.html",
+    "status": "Pass",
+    "duration_ms": 580,
+    "message": null
+  },
+  {
+    "test": "css/cssom/getComputedStyle-visibility-override.html",
+    "status": "Pass",
+    "duration_ms": 605,
+    "message": null
+  },
+  {
+    "test": "css/cssom/cssstyledeclaration-custom-properties.html",
+    "status": "Pass",
+    "duration_ms": 671,
+    "message": null
+  },
+  {
+    "test": "css/cssom/stylesheet-title.html",
+    "status": "Pass",
+    "duration_ms": 620,
+    "message": null
+  },
+  {
+    "test": "css/cssom/CSSImportRule-layer-false-positive.html",
+    "status": "Pass",
+    "duration_ms": 1049,
+    "message": null
+  },
+  {
+    "test": "css/cssom/system-color-inherit.html",
+    "status": "Pass",
+    "duration_ms": 727,
+    "message": null
+  },
+  {
+    "test": "css/cssom/cssstyledeclaration-setter-logical.html",
+    "status": "Pass",
+    "duration_ms": 547,
+    "message": null
+  },
+  {
+    "test": "css/cssom/adoptedstylesheets-observablearray.html",
+    "status": "KnownFail",
+    "duration_ms": 1316,
+    "message": "testharness: document.adoptedStyleSheets should allow mutation in-place: assert_throws_js: function \"() => { document.adoptedStyleSheets.push(\"foo\"); }\" threw object \"NotAllowedError: Failed to set adoptedStyleSheets: the value is not a constructed CSSStyleSheet from this document.\" (\"NotAllowedError\") expected instance of function \"function TypeError() { [native code] }\" (\"TypeError\")"
+  },
+  {
+    "test": "css/cssom/font-shorthand-serialization.html",
+    "status": "Pass",
+    "duration_ms": 657,
+    "message": null
+  },
+  {
+    "test": "css/cssom/cssstyledeclaration-all-shorthand.html",
+    "status": "Pass",
+    "duration_ms": 564,
+    "message": null
+  },
+  {
+    "test": "css/cssom/cssom-cssText-serialize.html",
+    "status": "Pass",
+    "duration_ms": 600,
+    "message": null
+  },
+  {
+    "test": "css/cssom/StyleSheetList-constructable-with-style-recalc.html",
+    "status": "Pass",
+    "duration_ms": 611,
+    "message": null
+  },
+  {
+    "test": "css/cssom/MutationObserver-style.html",
+    "status": "Pass",
+    "duration_ms": 494,
+    "message": null
+  },
+  {
+    "test": "css/cssom/cssom-pagerule.html",
+    "status": "Pass",
+    "duration_ms": 546,
+    "message": null
+  },
+  {
+    "test": "css/cssom/style-backgroundcolor-oklch.html",
+    "status": "Pass",
+    "duration_ms": 452,
+    "message": null
+  },
+  {
+    "test": "css/cssom/computed-style-003.html",
+    "status": "Pass",
+    "duration_ms": 815,
+    "message": null
+  },
+  {
+    "test": "css/cssom/getComputedStyle-resolved-colors.html",
+    "status": "Pass",
+    "duration_ms": 861,
+    "message": null
+  },
+  {
+    "test": "css/cssom/cssstyledeclaration-csstext-all-shorthand.html",
+    "status": "Pass",
+    "duration_ms": 571,
+    "message": null
+  },
+  {
+    "test": "css/cssom/MediaList.html",
+    "status": "Pass",
+    "duration_ms": 527,
+    "message": null
+  },
+  {
+    "test": "css/cssom/style-set-property.html",
+    "status": "Pass",
+    "duration_ms": 559,
+    "message": null
+  },
+  {
+    "test": "css/cssom/CSSStyleSheet-template-adoption.html",
+    "status": "Pass",
+    "duration_ms": 656,
+    "message": null
+  },
+  {
+    "test": "css/cssom/grouping-rule-no-nested-declarations.html",
+    "status": "Pass",
+    "duration_ms": 574,
+    "message": null
+  },
+  {
+    "test": "css/cssom/CSSRuleList.html",
+    "status": "Pass",
+    "duration_ms": 559,
+    "message": null
+  },
+  {
+    "test": "css/cssom/getComputedStyle-visibility-nominal-case.html",
+    "status": "Pass",
+    "duration_ms": 627,
+    "message": null
+  },
+  {
+    "test": "css/cssom/idlharness.html",
+    "status": "KnownFail",
+    "duration_ms": 1825,
+    "message": "testharness: MediaList interface: existence and properties of interface object: assert_throws_js: interface object didn't throw TypeError when called as a constructor function \"function() {\n                new interface_object();\n            }\" did not throw"
+  },
+  {
+    "test": "css/cssom/selectorSerialize.html",
+    "status": "Pass",
+    "duration_ms": 666,
+    "message": null
+  },
+  {
+    "test": "css/cssom/css-rule-selector-text.html",
+    "status": "Pass",
+    "duration_ms": 577,
+    "message": null
+  },
+  {
+    "test": "css/cssom/cssom-getPropertyValue-common-checks.html",
+    "status": "Pass",
+    "duration_ms": 544,
+    "message": null
+  },
+  {
+    "test": "css/cssom/cssstyledeclaration-mutationrecord-005.html",
+    "status": "Pass",
+    "duration_ms": 576,
+    "message": null
+  },
+  {
+    "test": "css/cssom/CSS-escape-numeric-id.html",
+    "status": "Pass",
+    "duration_ms": 499,
+    "message": null
+  },
+  {
+    "test": "css/cssom/insertRule-font-face.html",
+    "status": "Pass",
+    "duration_ms": 549,
+    "message": null
+  },
+  {
+    "test": "css/cssom/computed-style-004.html",
+    "status": "Pass",
+    "duration_ms": 869,
+    "message": null
+  },
+  {
+    "test": "css/cssom/getComputedStyle-root-variables.html",
+    "status": "Pass",
+    "duration_ms": 610,
+    "message": null
+  },
+  {
+    "test": "css/cssom/medialist-appendmedium-parse-single-and-dedup.html",
+    "status": "Pass",
+    "duration_ms": 593,
+    "message": null
+  },
+  {
+    "test": "css/cssom/caretRangeFromPoint-textarea-transform.tentative.html",
+    "status": "Pass",
+    "duration_ms": 657,
+    "message": null
+  },
+  {
+    "test": "css/cssom/CSSStyleSheet-insertRule-computed.html",
+    "status": "Pass",
+    "duration_ms": 711,
+    "message": null
+  },
+  {
+    "test": "css/cssom/css-style-attribute-modifications.html",
+    "status": "Pass",
+    "duration_ms": 592,
+    "message": null
+  },
+  {
+    "test": "css/cssom/shorthand-values.html",
+    "status": "KnownFail",
+    "duration_ms": 1265,
+    "message": "testharness: The serialization of border: 1px; border-top: 1px; should be canonical.: assert_equals: expected \"border: 1px;\" but got \"border: 1px; border-top: 1px;\""
+  },
+  {
+    "test": "css/cssom/style-font-shorthand.html",
+    "status": "Pass",
+    "duration_ms": 577,
+    "message": null
+  },
+  {
+    "test": "css/cssom/getComputedStyle-pseudo-picker.html",
+    "status": "Pass",
+    "duration_ms": 628,
+    "message": null
+  },
+  {
+    "test": "css/cssom/CSSFontFeatureValuesRule.html",
+    "status": "Pass",
+    "duration_ms": 540,
+    "message": null
+  },
+  {
+    "test": "css/cssom/getComputedStyle-pseudo-picker-icon.html",
+    "status": "Pass",
+    "duration_ms": 625,
+    "message": null
+  },
+  {
+    "test": "css/cssom/getComputedStyle-insets-relpos-inline-002.html",
+    "status": "Pass",
+    "duration_ms": 566,
+    "message": null
+  },
+  {
+    "test": "css/cssom/CSSStyleSheet-replace-parse-errors.html",
+    "status": "Pass",
+    "duration_ms": 538,
+    "message": null
+  },
+  {
+    "test": "css/cssom/variable-names.html",
+    "status": "Pass",
+    "duration_ms": 500,
+    "message": null
+  },
+  {
+    "test": "css/cssom/insertRule-import-no-index.html",
+    "status": "Pass",
+    "duration_ms": 568,
+    "message": null
+  },
+  {
+    "test": "css/cssom/shadow-dom-style-sheet.html",
+    "status": "Pass",
+    "duration_ms": 592,
+    "message": null
+  },
+  {
+    "test": "css/cssom/CSSStyleSheet.html",
+    "status": "Pass",
+    "duration_ms": 583,
+    "message": null
+  },
+  {
+    "test": "css/cssom/CSSCounterStyleRule.html",
+    "status": "Pass",
+    "duration_ms": 445,
+    "message": null
+  },
+  {
+    "test": "css/cssom/getComputedStyle-shadow-inherit.html",
+    "status": "Pass",
+    "duration_ms": 690,
+    "message": null
+  },
+  {
+    "test": "css/cssom/setproperty-custom-property-override-important.html",
+    "status": "Pass",
+    "duration_ms": 593,
+    "message": null
+  },
+  {
+    "test": "css/cssom/HTMLLinkElement-disabled-004.html",
+    "status": "Pass",
+    "duration_ms": 708,
+    "message": null
+  },
+  {
+    "test": "css/cssom/CSSKeyframeRule-keyText-edge-cases.html",
+    "status": "Pass",
+    "duration_ms": 756,
+    "message": null
+  },
+  {
+    "test": "css/cssom/getComputedStyle-getter-v-properties.tentative.html",
+    "status": "Pass",
+    "duration_ms": 617,
+    "message": null
+  },
+  {
+    "test": "css/cssom/caretRangeFromPoint.tentative.html",
+    "status": "Pass",
+    "duration_ms": 556,
+    "message": null
+  },
+  {
+    "test": "css/cssom/cssstyledeclaration-mutationrecord-002.html",
+    "status": "Pass",
+    "duration_ms": 533,
+    "message": null
+  },
+  {
+    "test": "css/cssom/caretPositionFromPoint-textarea.html",
+    "status": "Pass",
+    "duration_ms": 520,
+    "message": null
+  },
+  {
+    "test": "css/cssom/getComputedStyle-display-none-shadow-invalidation.html",
+    "status": "Pass",
+    "duration_ms": 720,
+    "message": null
+  },
+  {
+    "test": "css/cssom/CSSKeyframesRule-deleteRule-detach.html",
+    "status": "Pass",
+    "duration_ms": 546,
+    "message": null
+  },
+  {
+    "test": "css/cssom/getComputedStyle-property-order.html",
+    "status": "Pass",
+    "duration_ms": 481,
+    "message": null
+  },
+  {
+    "test": "css/cssom/css-style-reparse.html",
+    "status": "Pass",
+    "duration_ms": 824,
+    "message": null
+  },
+  {
+    "test": "css/cssom/getComputedStyle-calc.html",
+    "status": "Pass",
+    "duration_ms": 708,
+    "message": null
+  },
+  {
+    "test": "css/cssom/HTMLLinkElement-disabled-003.html",
+    "status": "Pass",
+    "duration_ms": 664,
+    "message": null
+  },
+  {
+    "test": "css/cssom/getComputedStyle-dynamic-subdoc.html",
+    "status": "Pass",
+    "duration_ms": 872,
+    "message": null
+  },
+  {
+    "test": "css/cssom/CSSConditionRule-conditionText.html",
+    "status": "Pass",
+    "duration_ms": 637,
+    "message": null
+  },
+  {
+    "test": "css/cssom/inline-style-001.html",
+    "status": "Pass",
+    "duration_ms": 746,
+    "message": null
+  },
+  {
+    "test": "css/cssom/getComputedStyle-width-scroll.tentative.html",
+    "status": "Pass",
+    "duration_ms": 515,
+    "message": null
+  },
+  {
+    "test": "css/cssom/getComputedStyle-pseudo-class.html",
+    "status": "Pass",
+    "duration_ms": 531,
+    "message": null
+  },
+  {
+    "test": "css/cssom/resolved-border-width.html",
+    "status": "Pass",
+    "duration_ms": 536,
+    "message": null
+  },
+  {
+    "test": "css/cssom/preferred-stylesheet-reversed-order.html",
+    "status": "Pass",
+    "duration_ms": 529,
+    "message": null
+  },
+  {
+    "test": "css/cssom/font-family-serialization-001.html",
+    "status": "Pass",
+    "duration_ms": 1256,
+    "message": null
+  },
+  {
+    "test": "css/cssom/CSSStyleSheet-replace-detach-old-rules.html",
+    "status": "Pass",
+    "duration_ms": 537,
+    "message": null
+  },
+  {
+    "test": "css/cssom/CSSKeyframesRule-appendRule-invalid.html",
+    "status": "Pass",
+    "duration_ms": 471,
+    "message": null
+  },
+  {
+    "test": "css/cssom/getComputedStyle-layout-dependent-removed-ib-sibling.html",
+    "status": "Pass",
+    "duration_ms": 715,
+    "message": null
+  },
+  {
+    "test": "css/cssom/style-background-shorthand-overwrite.html",
+    "status": "Pass",
+    "duration_ms": 586,
+    "message": null
+  },
+  {
+    "test": "css/cssom/serialize-media-rule.html",
+    "status": "Pass",
+    "duration_ms": 577,
+    "message": null
+  },
+  {
+    "test": "css/cssom/CSSStyleDeclaration-indexed-properties.html",
+    "status": "Pass",
+    "duration_ms": 529,
+    "message": null
+  },
+  {
+    "test": "css/cssom/style-cssText-mutations.html",
+    "status": "Pass",
+    "duration_ms": 584,
+    "message": null
+  },
+  {
+    "test": "css/cssom/caretPositionFromPoint-with-transformation.html",
+    "status": "Pass",
+    "duration_ms": 1150,
+    "message": null
+  },
+  {
+    "test": "css/cssom/invalid-pseudo-elements.html",
+    "status": "Pass",
+    "duration_ms": 529,
+    "message": null
+  },
+  {
+    "test": "css/cssom/cssstyledeclaration-properties.html",
+    "status": "Pass",
+    "duration_ms": 602,
+    "message": null
+  },
+  {
+    "test": "css/cssom/at-namespace.html",
+    "status": "Pass",
+    "duration_ms": 645,
+    "message": null
+  },
+  {
+    "test": "css/cssom/serialize-whitespace.html",
+    "status": "Pass",
+    "duration_ms": 668,
+    "message": null
+  },
+  {
+    "test": "css/cssom/style-backgroundcolor-table-row.html",
+    "status": "Pass",
+    "duration_ms": 594,
+    "message": null
+  },
+  {
+    "test": "css/cssom/insertRule-no-index.html",
+    "status": "Pass",
+    "duration_ms": 593,
+    "message": null
+  },
+  {
+    "test": "css/cssom/style-border-shorthand-var.html",
+    "status": "Pass",
+    "duration_ms": 558,
+    "message": null
+  },
+  {
+    "test": "css/cssom/CSSGroupingRule-insertRule.html",
+    "status": "Pass",
+    "duration_ms": 604,
+    "message": null
+  },
+  {
+    "test": "css/cssom/border-shorthand-serialization.html",
+    "status": "Pass",
+    "duration_ms": 513,
+    "message": null
+  },
+  {
+    "test": "css/cssom/getComputedStyle-detached-subtree.html",
     "status": "Pass",
     "duration_ms": 681,
     "message": null
   },
   {
-    "test": "dom/events/non-cancelable-when-passive/passive-touchmove-event-listener-on-body.html",
+    "test": "css/cssom/style-sheet-interfaces-001.html",
     "status": "Pass",
-    "duration_ms": 532,
+    "duration_ms": 718,
     "message": null
   },
   {
-    "test": "dom/events/non-cancelable-when-passive/passive-mousewheel-event-listener-on-div.html",
-    "status": "Regression",
-    "duration_ms": 46495,
-    "message": "testharness: promise_test: "
+    "test": "css/cssom/mediaquery-sort-dedup.html",
+    "status": "Pass",
+    "duration_ms": 609,
+    "message": null
   },
   {
-    "test": "dom/events/non-cancelable-when-passive/passive-touchstart-event-listener-on-div.html",
+    "test": "css/cssom/adoptedstylesheets-cascade-order.html",
+    "status": "Pass",
+    "duration_ms": 1111,
+    "message": null
+  },
+  {
+    "test": "css/cssom/style-set-custom-property.html",
+    "status": "Pass",
+    "duration_ms": 599,
+    "message": null
+  },
+  {
+    "test": "css/cssom/getComputedStyle-root.html",
+    "status": "Pass",
+    "duration_ms": 683,
+    "message": null
+  },
+  {
+    "test": "css/cssom/HTMLLinkElement-disabled-001.html",
+    "status": "Pass",
+    "duration_ms": 626,
+    "message": null
+  },
+  {
+    "test": "css/cssom/HTMLLinkElement-disabled-005.html",
+    "status": "Pass",
+    "duration_ms": 493,
+    "message": null
+  },
+  {
+    "test": "css/cssom/getComputedStyle-resolved-min-max-clamping.html",
+    "status": "Pass",
+    "duration_ms": 1184,
+    "message": null
+  },
+  {
+    "test": "css/cssom/CSSStyleSheet-constructable.html",
+    "status": "Fail",
+    "duration_ms": 50710,
+    "message": "testharness: Stylesheet constructed on iframe cannot be used in the main Document: assert_equals: expected \"rgb(255, 0, 0)\" but got \"rgb(0, 0, 0)\""
+  },
+  {
+    "test": "css/cssom/ttwf-cssom-doc-ext-load-tree-order.html",
+    "status": "Pass",
+    "duration_ms": 510,
+    "message": null
+  },
+  {
+    "test": "css/cssom/caretRangeFromPoint-replace-document.tentative.html",
+    "status": "Pass",
+    "duration_ms": 486,
+    "message": null
+  },
+  {
+    "test": "css/cssom/style-background-repeat.html",
+    "status": "Pass",
+    "duration_ms": 538,
+    "message": null
+  },
+  {
+    "test": "css/cssom/getComputedStyle-insets-grid.html",
+    "status": "Pass",
+    "duration_ms": 742,
+    "message": null
+  },
+  {
+    "test": "css/cssom/style-sheet-interfaces-002.html",
+    "status": "Pass",
+    "duration_ms": 499,
+    "message": null
+  },
+  {
+    "test": "css/cssom/CSSStyleSheet-constructable-replace-on-regular-sheet.html",
+    "status": "Pass",
+    "duration_ms": 582,
+    "message": null
+  },
+  {
+    "test": "css/cssom/serialize-custom-props.html",
+    "status": "Pass",
+    "duration_ms": 677,
+    "message": null
+  },
+  {
+    "test": "css/cssom/setproperty-null-undefined.html",
+    "status": "Pass",
+    "duration_ms": 434,
+    "message": null
+  },
+  {
+    "test": "css/cssom/style-backgroundimage-lineargradient.html",
+    "status": "Pass",
+    "duration_ms": 410,
+    "message": null
+  },
+  {
+    "test": "css/cssom/getComputedStyle-insets-relpos-inline.html",
+    "status": "KnownFail",
+    "duration_ms": 1158,
+    "message": "testharness: OOF with left fixed right auto in relpos inline container: assert_equals: expected \"140px\" but got \"1920px\""
+  },
+  {
+    "test": "css/cssom/medialist-interfaces-004.html",
+    "status": "Pass",
+    "duration_ms": 514,
+    "message": null
+  },
+  {
+    "test": "css/cssom/getComputedStyle-resolved-min-size-auto.html",
+    "status": "Pass",
+    "duration_ms": 1747,
+    "message": null
+  },
+  {
+    "test": "css/cssom/property-accessors.html",
+    "status": "Pass",
+    "duration_ms": 645,
+    "message": null
+  },
+  {
+    "test": "css/cssom/functional-values-comma.html",
+    "status": "Pass",
+    "duration_ms": 471,
+    "message": null
+  },
+  {
+    "test": "css/cssom/CSSStyleSheet-constructable-replace-cssRules.html",
+    "status": "Pass",
+    "duration_ms": 595,
+    "message": null
+  },
+  {
+    "test": "css/cssom/import-namespace-invalid-prelude.html",
+    "status": "Pass",
+    "duration_ms": 574,
+    "message": null
+  },
+  {
+    "test": "css/cssom/HTMLLinkElement-load-event-002.html",
+    "status": "Pass",
+    "duration_ms": 575,
+    "message": null
+  },
+  {
+    "test": "css/cssom/escape.html",
+    "status": "Pass",
+    "duration_ms": 455,
+    "message": null
+  },
+  {
+    "test": "css/cssom/HTMLLinkElement-disabled-002.html",
+    "status": "Pass",
+    "duration_ms": 489,
+    "message": null
+  },
+  {
+    "test": "css/cssom/CSS-supports.html",
+    "status": "Pass",
+    "duration_ms": 511,
+    "message": null
+  },
+  {
+    "test": "css/cssom/CSSStyleSheet-constructable-disabled-regular-sheet-insertion.html",
     "status": "Pass",
     "duration_ms": 526,
     "message": null
   },
   {
-    "test": "dom/events/non-cancelable-when-passive/non-passive-touchstart-event-listener-on-root.html",
+    "test": "css/cssom/CSSImportRule-media-identity.html",
     "status": "Pass",
-    "duration_ms": 495,
+    "duration_ms": 533,
+    "message": null
+  },
+  {
+    "test": "css/cssom/getComputedStyle-style-element-updates.html",
+    "status": "Pass",
+    "duration_ms": 619,
+    "message": null
+  },
+  {
+    "test": "css/cssom/style-background-position.html",
+    "status": "Pass",
+    "duration_ms": 500,
+    "message": null
+  },
+  {
+    "test": "css/cssom/cssstyledeclaration-removeProperty-all.html",
+    "status": "Pass",
+    "duration_ms": 507,
+    "message": null
+  },
+  {
+    "test": "css/cssom/adoptedstylesheets-modify-array-and-sheet.html",
+    "status": "Pass",
+    "duration_ms": 518,
+    "message": null
+  },
+  {
+    "test": "css/cssom/cssstyledeclaration-csstext.html",
+    "status": "Pass",
+    "duration_ms": 583,
+    "message": null
+  },
+  {
+    "test": "css/cssom/StyleSheetList-constructable-shadow-with-style-recalc.html",
+    "status": "Pass",
+    "duration_ms": 543,
+    "message": null
+  },
+  {
+    "test": "css/cssom/stylesheets-in-non-rendered-document.html",
+    "status": "Pass",
+    "duration_ms": 671,
+    "message": null
+  },
+  {
+    "test": "css/cssom/cssom-setProperty-shorthand.html",
+    "status": "Pass",
+    "duration_ms": 602,
+    "message": null
+  },
+  {
+    "test": "css/cssom/getComputedStyle-pseudo-with-argument.html",
+    "status": "Pass",
+    "duration_ms": 910,
+    "message": null
+  },
+  {
+    "test": "css/cssom/flex-serialization.html",
+    "status": "KnownFail",
+    "duration_ms": 1076,
+    "message": "testharness: Single value flex with non-CSS-wide value should serialize correctly.: assert_in_array: value \"flex: 0;\" not in array [\"flex: 0px;\", \"flex: 0 1 0px;\"]"
+  },
+  {
+    "test": "css/cssom/medialist-mutation-after-owner-gc.html",
+    "status": "Pass",
+    "duration_ms": 548,
+    "message": null
+  },
+  {
+    "test": "css/cssom/StyleSheetList-constructable-shadow.html",
+    "status": "Pass",
+    "duration_ms": 666,
+    "message": null
+  },
+  {
+    "test": "css/cssom/style-element-inline-important.html",
+    "status": "Pass",
+    "duration_ms": 588,
+    "message": null
+  },
+  {
+    "test": "css/cssom/getComputedStyle-pseudo-shadow.html",
+    "status": "Pass",
+    "duration_ms": 577,
+    "message": null
+  },
+  {
+    "test": "css/cssom/page-descriptors.html",
+    "status": "Pass",
+    "duration_ms": 556,
+    "message": null
+  },
+  {
+    "test": "css/cssom/cssstyledeclaration-mutability.html",
+    "status": "Pass",
+    "duration_ms": 564,
+    "message": null
+  },
+  {
+    "test": "css/cssom/insertRule-charset-no-index.html",
+    "status": "Pass",
+    "duration_ms": 705,
+    "message": null
+  },
+  {
+    "test": "css/cssom/StyleSheetList.html",
+    "status": "Pass",
+    "duration_ms": 627,
+    "message": null
+  },
+  {
+    "test": "css/cssom/CSSStyleRule.html",
+    "status": "Pass",
+    "duration_ms": 757,
+    "message": null
+  },
+  {
+    "test": "css/cssom/adoptedstylesheets-observablearray-removal.html",
+    "status": "Pass",
+    "duration_ms": 1149,
+    "message": null
+  },
+  {
+    "test": "css/cssom/serialize-variable-reference.html",
+    "status": "Pass",
+    "duration_ms": 568,
+    "message": null
+  },
+  {
+    "test": "css/cssom/CSSStyleRule-selectorText-setter.html",
+    "status": "Pass",
+    "duration_ms": 597,
+    "message": null
+  },
+  {
+    "test": "css/cssom/style-attr-stray-braces.tentative.html",
+    "status": "Pass",
+    "duration_ms": 570,
+    "message": null
+  },
+  {
+    "test": "css/cssom/HTMLLinkElement-load-event.html",
+    "status": "Fail",
+    "duration_ms": 1091,
+    "message": "testharness: Link element load event doesn't block the parser.: assert_equals: Should expose both sheets to the OM before running second script expected 2 but got 1"
+  },
+  {
+    "test": "css/cssom/style-background-position-longhands.html",
+    "status": "Pass",
+    "duration_ms": 649,
+    "message": null
+  },
+  {
+    "test": "css/cssom/CSS-namespace-object-class-string.html",
+    "status": "Pass",
+    "duration_ms": 647,
+    "message": null
+  },
+  {
+    "test": "css/cssom/cssom-ruleTypeAndOrder.html",
+    "status": "Pass",
+    "duration_ms": 693,
+    "message": null
+  },
+  {
+    "test": "css/cssom/cssimportrule-parent.html",
+    "status": "Pass",
+    "duration_ms": 657,
+    "message": null
+  },
+  {
+    "test": "css/cssom/CSSGroupingRule-cssRules.html",
+    "status": "Pass",
+    "duration_ms": 695,
+    "message": null
+  },
+  {
+    "test": "css/cssom/getComputedStyle-visibility-unset.html",
+    "status": "Pass",
+    "duration_ms": 868,
+    "message": null
+  },
+  {
+    "test": "css/cssom/medialist-deletemedium-parse-and-remove-all.html",
+    "status": "Pass",
+    "duration_ms": 665,
+    "message": null
+  },
+  {
+    "test": "css/cssom/style-element-insertion-removal-computed.html",
+    "status": "Pass",
+    "duration_ms": 778,
+    "message": null
+  },
+  {
+    "test": "css/cssom/CSSStyleRule-set-selectorText-namespace.html",
+    "status": "KnownFail",
+    "duration_ms": 1260,
+    "message": "testharness: CSSStyleRule: selectorText value: |.style1| isMatch: false: assert_equals: expected \"rgb(255, 0, 255)\" but got \"rgba(0, 0, 0, 0)\""
+  },
+  {
+    "test": "css/cssom/computed-style-001.html",
+    "status": "Pass",
+    "duration_ms": 741,
+    "message": null
+  },
+  {
+    "test": "css/cssom/style-set-custom-property-priority.html",
+    "status": "Pass",
+    "duration_ms": 944,
+    "message": null
+  },
+  {
+    "test": "css/cssom/style-attr-update-across-documents.html",
+    "status": "Pass",
+    "duration_ms": 807,
+    "message": null
+  },
+  {
+    "test": "css/cssom/style-width-calc-vh-vw.html",
+    "status": "Pass",
+    "duration_ms": 665,
+    "message": null
+  },
+  {
+    "test": "css/cssom/cssstyledeclaration-mutationrecord-001.html",
+    "status": "Pass",
+    "duration_ms": 700,
+    "message": null
+  },
+  {
+    "test": "css/cssom/serialization-CSSDeclaration-with-important.html",
+    "status": "Pass",
+    "duration_ms": 772,
+    "message": null
+  },
+  {
+    "test": "css/cssom/cssstyledeclaration-csstext-important.html",
+    "status": "Pass",
+    "duration_ms": 716,
+    "message": null
+  },
+  {
+    "test": "css/cssom/getComputedStyle-display-none-003.html",
+    "status": "Pass",
+    "duration_ms": 848,
+    "message": null
+  },
+  {
+    "test": "css/cssom/system-color-lowercase.html",
+    "status": "Pass",
+    "duration_ms": 1092,
+    "message": null
+  },
+  {
+    "test": "css/cssom/StyleSheetList-constructable.html",
+    "status": "Pass",
+    "duration_ms": 730,
+    "message": null
+  },
+  {
+    "test": "css/cssom/cssstyledeclaration-cssfontrule.tentative.html",
+    "status": "Pass",
+    "duration_ms": 741,
+    "message": null
+  },
+  {
+    "test": "css/cssom/getComputedStyle-basic.html",
+    "status": "Pass",
+    "duration_ms": 696,
+    "message": null
+  },
+  {
+    "test": "css/cssom/computed-style-set-property.html",
+    "status": "Pass",
+    "duration_ms": 778,
+    "message": null
+  },
+  {
+    "test": "css/cssom/insertRule-across-context.html",
+    "status": "Pass",
+    "duration_ms": 829,
+    "message": null
+  },
+  {
+    "test": "css/cssom/getComputedStyle-animations-replaced-into-ib-split.html",
+    "status": "Pass",
+    "duration_ms": 1017,
+    "message": null
+  },
+  {
+    "test": "css/cssom/CSSContainerRule.tentative.html",
+    "status": "Pass",
+    "duration_ms": 706,
+    "message": null
+  },
+  {
+    "test": "css/cssom/cssstyledeclaration-mutationrecord-004.html",
+    "status": "Pass",
+    "duration_ms": 672,
+    "message": null
+  },
+  {
+    "test": "css/cssom/HTMLLinkElement-disabled-006.html",
+    "status": "Pass",
+    "duration_ms": 640,
+    "message": null
+  },
+  {
+    "test": "css/cssom/getComputedStyle-live.html",
+    "status": "Pass",
+    "duration_ms": 739,
+    "message": null
+  },
+  {
+    "test": "css/cssom/cssimportrule.html",
+    "status": "Pass",
+    "duration_ms": 828,
+    "message": null
+  },
+  {
+    "test": "css/cssom/getComputedStyle-display-none-001.html",
+    "status": "Pass",
+    "duration_ms": 956,
+    "message": null
+  },
+  {
+    "test": "css/cssom/getComputedStyle-important.html",
+    "status": "Pass",
+    "duration_ms": 710,
+    "message": null
+  },
+  {
+    "test": "css/cssom/getComputedStyle-display-none-002.html",
+    "status": "Pass",
+    "duration_ms": 659,
+    "message": null
+  },
+  {
+    "test": "css/cssom/serialize-variable-reference-whitespace.html",
+    "status": "Pass",
+    "duration_ms": 644,
+    "message": null
+  },
+  {
+    "test": "css/cssom/CSSStyleSheet-constructable-invalidation.html",
+    "status": "Pass",
+    "duration_ms": 869,
+    "message": null
+  },
+  {
+    "test": "css/cssom/getComputedStyle-logical-enumeration.html",
+    "status": "Pass",
+    "duration_ms": 600,
+    "message": null
+  },
+  {
+    "test": "css/cssom/CSSStyleSheet-constructable-cssRules.html",
+    "status": "Pass",
+    "duration_ms": 685,
+    "message": null
+  },
+  {
+    "test": "css/cssom/getComputedStyle-insets-absolute.html",
+    "status": "Pass",
+    "duration_ms": 10037,
+    "message": null
+  },
+  {
+    "test": "css/cssom/nested-import-namespace-invalid.html",
+    "status": "Pass",
+    "duration_ms": 511,
+    "message": null
+  },
+  {
+    "test": "css/cssom/caretPositionFromPoint-in-flex-container.html",
+    "status": "Pass",
+    "duration_ms": 606,
+    "message": null
+  },
+  {
+    "test": "css/cssom/ttwf-cssom-document-extension.html",
+    "status": "Pass",
+    "duration_ms": 563,
+    "message": null
+  },
+  {
+    "test": "css/cssom/cssimportrule-sheet-identity.html",
+    "status": "Fail",
+    "duration_ms": 30731,
+    "message": "domContentEventFired not received — page state: {\"readyState\":\"complete\",\"href\":\"http://localhost:9444/css/cssom/cssimportrule-sheet-identity.html\",\"harness\":\"object\",\"tests\":1,\"scripts\":3,\"title\":\"CSSImportRule has different sheets even if referencing the same URL\",\"htmlLen\":1094,\"tags\":\"HTML,HEAD,TITLE,LINK,SCRIPT,SCRIPT,LINK,LINK,LINK,SCRIPT,BODY\",\"html\":\"<html><head><title>CSSImportRule has different sheets even if referencing the same URL</title>\\n<link rel=\\\"author\\\" title=\\\"Emilio Cobos Álvarez\\\" href=\\\"mailto:emilio@crisal.io\\\">\\n<script src=\\\"/resources/testharness.js\\\"></script>\\n<script src=\\\"/resources/testharnessreport.js\\\"></script>\\n<link rel=\\\"help\\\" href=\\\"https://drafts.csswg.org/cssom/#the-cssimportrule-interface\\\">\\n<link rel=\\\"stylesheet\\\" href=\\\"support/import-rule.css\\\">\\n<link rel=\\\"stylesheet\\\" href=\\\"support/import-rule.css\\\">\\n<script>\\nlet t = async_test(\\\"CSSImportRule has different sheets even if referencing the same URL\\\");\\nwindow.onload = t.step_func_done(function() {\\n  let sheet1 = document.styleSheets[0];\\n  let sheet2 = document.styleSheets[1];\\n\\n  assert_not_equals(sheet1, sheet2);\\n\\n  let childSheet1 = sheet1.cssRules[0].styleSheet;\\n  let childSheet2 = sheet2.cssRules[0].styleSheet;\\n\\n  assert_not_equals(childSheet1, null);\\n  assert_not_equals(childSheet2, null);\\n  assert_not_equals(childSheet1, childSheet2, \\\"@import pointing to the same URL shouldn't point to the same StyleSheet object\\\");\\n});\\n</script>\\n</head><body></body></html>\"} — engine stderr: [W716A] script-eval budget exceeded — engine call interrupted (load-document (1583 B)); override with KYVELIX_JOB_PUMP_BUDGET_MS / KYVELIX_SCRIPT_BUDGET_MS (0 = off)"
+  },
+  {
+    "test": "css/cssom/selectorText-modification-restyle-002.html",
+    "status": "Pass",
+    "duration_ms": 645,
+    "message": null
+  },
+  {
+    "test": "css/cssom/CSSStyleSheet-modify-after-removal.html",
+    "status": "Pass",
+    "duration_ms": 758,
+    "message": null
+  },
+  {
+    "test": "css/cssom/getComputedStyle-pseudo.html",
+    "status": "Pass",
+    "duration_ms": 2051,
+    "message": null
+  },
+  {
+    "test": "css/cssom/CSSStyleSheet-constructable-duplicate.html",
+    "status": "Pass",
+    "duration_ms": 861,
+    "message": null
+  },
+  {
+    "test": "css/cssom/serialize-all-longhands.html",
+    "status": "Pass",
+    "duration_ms": 707,
+    "message": null
+  },
+  {
+    "test": "css/cssom/CSSGroupingRule-insertRule-computed.html",
+    "status": "Pass",
+    "duration_ms": 642,
+    "message": null
+  },
+  {
+    "test": "css/cssom/CSSImportRule-insertRule-styleSheet-parentStyleSheet.html",
+    "status": "Pass",
+    "duration_ms": 612,
+    "message": null
+  },
+  {
+    "test": "css/cssom/css-style-declaration-modifications.html",
+    "status": "Pass",
+    "duration_ms": 621,
+    "message": null
+  },
+  {
+    "test": "css/cssom/CSSStyleSheet-constructable-replaceSync-detached.html",
+    "status": "Pass",
+    "duration_ms": 462,
+    "message": null
+  },
+  {
+    "test": "css/cssom/CSSNamespaceRule.html",
+    "status": "Pass",
+    "duration_ms": 458,
+    "message": null
+  },
+  {
+    "test": "css/cssom/CSSKeyframesRule-appendRule-multiple.html",
+    "status": "Pass",
+    "duration_ms": 539,
+    "message": null
+  },
+  {
+    "test": "css/cssom/delete-namespace-rule-when-child-rule-exists.html",
+    "status": "Pass",
+    "duration_ms": 479,
+    "message": null
+  },
+  {
+    "test": "css/cssom/set-selector-text-attachment.html",
+    "status": "Pass",
+    "duration_ms": 570,
+    "message": null
+  },
+  {
+    "test": "css/cssom/CSSImportRule-layer-media.html",
+    "status": "Pass",
+    "duration_ms": 826,
+    "message": null
+  },
+  {
+    "test": "css/cssom/CSSStyleDeclaration-iterator.html",
+    "status": "Pass",
+    "duration_ms": 576,
+    "message": null
+  },
+  {
+    "test": "css/cssom/stylesheet-same-origin.sub.html",
+    "status": "Fail",
+    "duration_ms": 31231,
+    "message": "domContentEventFired not received — page state: {\"readyState\":\"complete\",\"href\":\"http://localhost:9444/css/cssom/stylesheet-same-origin.sub.html\",\"harness\":\"object\",\"tests\":0,\"scripts\":3,\"title\":\"CSSOM - CSSStylesheet should support origins\",\"htmlLen\":4311,\"tags\":\"HTML,HEAD,META,TITLE,LINK,SCRIPT,SCRIPT,LINK,LINK,LINK,LINK,LINK,LINK,LINK,SCRIPT,BODY\",\"html\":\"<html><head>\\n    <meta charset=\\\"utf-8\\\">\\n    <title>CSSOM - CSSStylesheet should support origins</title>\\n    <link rel=\\\"help\\\" href=\\\"https://drafts.csswg.org/cssom/#the-cssstylesheet-interface\\\">\\n    <script src=\\\"/resources/testharness.js\\\"></script>\\n    <script src=\\\"/resources/testharnessreport.js\\\"></script>\\n\\n    <link id=\\\"crossorigin\\\" href=\\\"http://www1.localhost:9445/css/cssom/stylesheet-same-origin.css\\\" rel=\\\"stylesheet\\\">\\n    <link id=\\\"crossorigin-clone\\\" href=\\\"http://www1.localhost:9445/css/cssom/stylesheet-same-origin.css\\\" rel=\\\"stylesheet\\\">\\n    <link id=\\\"sameorigin\\\" href=\\\"stylesheet-same-origin.css\\\" rel=\\\"stylesheet\\\">\\n    <link id=\\\"sameorigindata\\\" href=\\\"data:text/css,.green-text{color:rgb(0, 255, 0)}\\\" rel=\\\"stylesheet\\\">\\n    <link id=\\\"redirect-sameorigin-to-crossorigin\\\" href=\\\"/common/redirect.py?location=http://www1.localhost:9445/css/cssom/stylesheet-same-origin.css\\\" rel=\\\"stylesheet\\\">\\n    <link id=\\\"redirect-crossorigin-to-sameorigin\\\" href=\\\"http://www1.localhost:9445/common/redirect.py?location=http://localhost:9444/css/cssom/stylesheet-same-origin.css\\\" rel=\\\"stylesheet\\\">\\n    <link id=\\\"loaderror\\\" href=\\\"support/malformed-http-response.asis\\\" rel=\\\"stylesheet\\\">\\n\\n    <script>\\n        var crossorigin = document.getElementById(\\\"crossorigin\\\").sheet;\\n        var crossoriginClone = document.getElementById(\\\"crossorigin-clone\\\").sheet;\\n        var redirectSameOriginToCrossOrigin = document.getElementById(\\\"redirect-sameorigin-to-crossorigin\\\").sheet;\\n        var redirectCrossOriginToSameOrigin = document.getElementById(\\\"redirect-crossorigin-to-sameorigin\\\").sheet;\\n        var loadError = document.getElementById(\\\"loaderror\\\").sheet;\\n        var sameorigin = document.getElementById(\\\"sameorigin\\\").sheet;\\n        var sameorigindata = document.getElementById(\\\"sameorigindata\\\").sheet;\\n\\n        function doOriginCleanCheck(sheet, name) {\\n            assert_equals(sheet.cssRules.length, 1, name + \\\" stylesheet.cssRules should be accessible.\\\");\\n            sheet.insertRule(\\\"#test { margin: 10px; }\\\", 1);\\n            assert_equals(sheet.cssRules.length, 2, name + \\\" stylesheet.insertRule should be accessible.\\\");\\n            sheet.deleteRule(0);\\n            assert_equals(sheet.cssRules.length, 1, name + \\\" stylesheet.deleteRule should be accessible.\\\");\\n        }\\n\\n        function doOriginDirtyCheck(sheet) {\\n            assert_throws_dom(\\\"SecurityError\\\",\\n                function () {\\n                    sheet.cssRules;\\n                },\\n                'stylesheet.cssRules should throw SecurityError.');\\n            assert_throws_dom(\\\"SecurityError\\\",\\n                function () {\\n                    sheet.insertRule(\\\"#test { margin: 10px; }\\\", 1);\\n                },\\n                'stylesheet.insertRule should throw SecurityError.');\\n\\n            assert_throws_dom(\\\"SecurityError\\\",\\n                function () {\\n                    sheet.deleteRule(0);\\n                },\\n                'stylesheet.deleteRule should throw SecurityError.');\\n        }\\n\\n        test(function() {\\n            doOriginDirtyCheck(crossorigin);\\n        }, \\\"Origin-clean check in cross-origin CSSOM Stylesheets\\\");\\n\\n        test(function() {\\n            doOriginDirtyCheck(redirectSameOriginToCrossOrigin);\\n        }, \\\"Origin-clean check in cross-origin CSSOM Stylesheets (redirect from same-origin to cross-origin)\\\");\\n\\n        test(function() {\\n            doOriginDirtyCheck(redirectCrossOriginToSameOrigin);\\n        }, \\\"Origin-clean check in cross-origin CSSOM Stylesheets (redirect from cross-origin to same-origin)\\\");\\n\\n       test(function() {\\n            doOriginDirtyCheck(loadError);\\n        }, \\\"Origin-clean check in loading error CSSOM Stylesheets\\\");\\n\\n        test(function() {\\n            doOriginCleanCheck(sameorigin, \\\"Same-origin\\\");\\n        }, \\\"Origin-clean check in same-origin CSSOM Stylesheets\\\");\\n\\n        test(function() {\\n            doOriginCleanCheck(sameorigindata, \\\"data:css\\\");\\n        }, \\\"Origin-clean check in data:css CSSOM Stylesheets\\\");\\n\\n        test(function() {\\n            doOriginDirtyCheck(crossoriginClone, \\\"cross-origin clone\\\");\\n            crossoriginClone.media.appendMedium(\\\"screen\\\");\\n            doOriginDirtyCheck(crossoriginClone, \\\"cross-origin clone after mutation\\\");\\n        }, \\\"Origin-clean check in copied cross-origin CSSOM Stylesheets\\\");\\n    </script></head><body></body></html>\"}"
+  },
+  {
+    "test": "css/cssom/HTMLLinkElement-disabled-007.html",
+    "status": "Pass",
+    "duration_ms": 523,
+    "message": null
+  },
+  {
+    "test": "css/cssom/caretPositionFromPoint.html",
+    "status": "Pass",
+    "duration_ms": 607,
+    "message": null
+  },
+  {
+    "test": "css/cssom/cssstyledeclaration-csstext-final-delimiter.html",
+    "status": "Pass",
+    "duration_ms": 482,
+    "message": null
+  },
+  {
+    "test": "css/cssom/cssstyledeclaration-setter-declarations.html",
+    "status": "Pass",
+    "duration_ms": 566,
+    "message": null
+  },
+  {
+    "test": "css/cssom/base-uri.html",
+    "status": "Pass",
+    "duration_ms": 675,
+    "message": null
+  },
+  {
+    "test": "css/cssom/getComputedStyle-math-function-percentage.html",
+    "status": "Pass",
+    "duration_ms": 692,
+    "message": null
+  },
+  {
+    "test": "css/cssom/getComputedStyle-line-height.html",
+    "status": "Pass",
+    "duration_ms": 591,
+    "message": null
+  },
+  {
+    "test": "css/cssom/cssstyledeclaration-nested.html",
+    "status": "Pass",
+    "duration_ms": 475,
+    "message": null
+  },
+  {
+    "test": "css/cssom/getComputedStyle-insets-relpos-block-in-inline.html",
+    "status": "Pass",
+    "duration_ms": 516,
+    "message": null
+  },
+  {
+    "test": "css/cssom/medialist-interfaces-002.html",
+    "status": "Pass",
+    "duration_ms": 447,
+    "message": null
+  },
+  {
+    "test": "css/cssom/cssom-cssstyledeclaration-set.html",
+    "status": "Pass",
+    "duration_ms": 472,
+    "message": null
+  },
+  {
+    "test": "css/cssom/insertRule-namespace-no-index.html",
+    "status": "Pass",
+    "duration_ms": 457,
+    "message": null
+  },
+  {
+    "test": "css/cssom/cssstyledeclaration-csstext-setter.window.js",
+    "status": "Pass",
+    "duration_ms": 461,
+    "message": null
+  },
+  {
+    "test": "css/cssom/link-element-stylesheet-title.html",
+    "status": "Fail",
+    "duration_ms": 30458,
+    "message": "domContentEventFired not received — page state: {\"readyState\":\"complete\",\"href\":\"http://localhost:9444/css/cssom/link-element-stylesheet-title.html\",\"harness\":\"object\",\"tests\":2,\"scripts\":3,\"title\":\"Link Element StyleSheet's title attribute\",\"htmlLen\":1787,\"tags\":\"HTML,HEAD,META,TITLE,LINK,LINK,SCRIPT,SCRIPT,LINK,LINK,LINK,LINK,SCRIPT,BODY\",\"html\":\"<html><head><meta charset=\\\"utf-8\\\">\\n<title>Link Element StyleSheet's title attribute</title>\\n<link rel=\\\"author\\\" title=\\\"Takuya Kurimoto\\\" href=\\\"mailto:takuya004869@gmail.com\\\">\\n<link rel=\\\"help\\\" href=\\\"https://drafts.csswg.org/cssom/#dom-stylesheet-title\\\">\\n<script src=\\\"/resources/testharness.js\\\"></script>\\n<script src=\\\"/resources/testharnessreport.js\\\"></script>\\n\\n<link id=\\\"set_title\\\" rel=\\\"stylesheet\\\" href=\\\"null.css\\\" type=\\\"text/css\\\">\\n<link id=\\\"set_title\\\" rel=\\\"stylesheet\\\" title=\\\"\\\" href=\\\"empty.css\\\" type=\\\"text/css\\\">\\n<link id=\\\"set_title\\\" rel=\\\"stylesheet\\\" title=\\\"title\\\" href=\\\"set.css\\\" type=\\\"text/css\\\">\\n<link id=\\\"change_title_to_empty_string\\\" rel=\\\"stylesheet\\\" title=\\\"\\\" href=\\\"set.css\\\" type=\\\"text/css\\\">\\n\\n<script>\\ntest(function() {\\n  const sheetCount = 3;\\n  const sheets = Array.from(document.styleSheets).filter(sheet => sheet.ownerNode.id == 'set_title');\\n  const linkStylesheets = Array.from(document.querySelectorAll('#set_title'));\\n  assert_equals(sheets.length, sheetCount);\\n  assert_equals(linkStylesheets.length, sheetCount);\\n  for (let i = 0; i < sheets.length; ++i) {\\n    let titleAttr = linkStylesheets[i].getAttribute(\\\"title\\\");\\n    if (titleAttr === null || titleAttr === \\\"\\\")\\n      assert_equals(sheets[i].title, null, \\\"Empty title returns null\\\");\\n    else\\n      assert_equals(sheets[i].title, titleAttr, \\\"Selected title is properly reflected\\\");\\n  }\\n}, \\\"StyleSheet.title\\\");\\n\\ntest(() => {\\n  const linkStylesheet = document.getElementById('change_title_to_empty_string');\\n  linkStylesheet.setAttribute(\\\"title\\\", \\\"\\\")\\n  const sheet = Array.from(document.styleSheets).find(sheet => sheet.ownerNode.id == 'change_title_to_empty_string');\\n  assert_equals(sheet.title, null);\\n}, \\\"Executing setAttribute('title', '') results in the title being set to null\\\");\\n\\n</script>\\n</head><body></body></html>\"} — engine stderr: [W716A] script-eval budget exceeded — engine call interrupted (load-document (2338 B)); override with KYVELIX_JOB_PUMP_BUDGET_MS / KYVELIX_SCRIPT_BUDGET_MS (0 = off)"
+  },
+  {
+    "test": "css/cssom/shorthand-serialization.html",
+    "status": "Pass",
+    "duration_ms": 492,
+    "message": null
+  },
+  {
+    "test": "css/cssom/CSSRule-type.html",
+    "status": "Pass",
+    "duration_ms": 469,
+    "message": null
+  },
+  {
+    "test": "css/cssom/CSSStyleSheet-constructable-disallow-import.tentative.html",
+    "status": "Pass",
+    "duration_ms": 753,
+    "message": null
+  },
+  {
+    "test": "css/cssom/CSSKeyframesRule.html",
+    "status": "Pass",
+    "duration_ms": 549,
+    "message": null
+  },
+  {
+    "test": "css/cssom/HTMLStyleElement-load-event.html",
+    "status": "Pass",
+    "duration_ms": 574,
     "message": null
   }
 ]
