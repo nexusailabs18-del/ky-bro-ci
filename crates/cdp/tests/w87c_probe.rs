@@ -306,17 +306,36 @@ body { margin: 0; padding: 0; height: 200vh; }
     println!("PROBE4 after pump: {}", v.as_str().unwrap());
 
     // ---- KYVELIX-W87C regression assertions ----
-    // (a) the testdriver shim must resolve the hit test through the window
-    // prototype chain (globalThis own props stay clean per W82B).
+    // (a) the testdriver shim must resolve the hit test. KYVELIX-W767A: the
+    // hook is no longer published by NAME on the window (that was a one-line
+    // engine tell — `'__kyvelix_hit_test' in window`); jsrt's engine-extras
+    // guard redirects the publication into the internal symbol registry, so
+    // the supported lookup is the registry (the WPT shim's path).
     let v = eval_value(&mut ws, &session, id, r#"(function(){
       var f = globalThis.__kyvelix_hit_test;
+      if (typeof f !== 'function') {
+        var I = globalThis[Symbol.for('kyvelix.internal')];
+        f = I && I.__kyvelix_hit_test;
+      }
       if (typeof f !== 'function') return 'MISSING';
       var e = f(40, 2);
       return e ? (e.id || e.localName) : 'null';
     })()"#).await;
     id += 1;
     assert_eq!(v.as_str().unwrap(), "firstRootSpacer",
-        "W87C: globalThis.__kyvelix_hit_test must resolve via the Window proto chain and hit firstRootSpacer at (40,2)");
+        "W87C: __kyvelix_hit_test must resolve (registry, W767A) and hit firstRootSpacer at (40,2)");
+    // (a2) W763A `globals-no-leak`: the hook must not be reachable by name at
+    // all — not via `in`, not via a property lookup.
+    let v = eval_value(&mut ws, &session, id, r#"(function(){
+      var byName = (typeof globalThis.__kyvelix_hit_test === 'function') ||
+                   ('__kyvelix_hit_test' in globalThis) ||
+                   (typeof globalThis.__kyTrustedDispatch === 'function') ||
+                   ('__kyTrustedDispatch' in globalThis);
+      return byName ? 'LEAKED' : 'clean';
+    })()"#).await;
+    id += 1;
+    assert_eq!(v.as_str().unwrap(), "clean",
+        "W763A globals-no-leak: the trusted-input hooks must not be reachable by name");
     // (b) window own props must NOT contain __kyvelix_hit_test (W82B invariant).
     let v = eval_value(&mut ws, &session, id,
         "Object.getOwnPropertyNames(globalThis).indexOf('__kyvelix_hit_test') >= 0 ? 'LEAKED' : 'clean'").await;
