@@ -505,6 +505,11 @@
     "reason": "innerText getter requires CSS layout (whitespace collapsing per display, text-transform, ::first-line)"
   },
   {
+    "test": "html/dom/historical.html",
+    "expected": "KnownFail",
+    "reason": "KYVELIX-W759A: document.all is Chrome's [[IsHTMLDDA]] object \u2014 typeof \"undefined\", falsy, == null \u2014 which no JS value can express (QuickJS/JSC have no IsHTMLDDA slot, V8 hard-wires it), so the prelude returns undefined exactly like the native DOM lane has since W549A (Next.js/React feature-detect it). The one subtest that READS the collection (assert_equals(document.all.war, undefined)) therefore throws; Chrome's typeof/falsy/==null trio \u2014 the detection-relevant surface \u2014 matches. Re-enable if jsrt gains a native IsHTMLDDA object."
+  },
+  {
     "test": "html/dom/idlharness.any.js",
     "expected": "KnownFail",
     "reason": "WebIDL prototype-chain gap: the HTMLAllCollection prototype property resolves to the HTMLCollection function, not Function.prototype (idlharness.js is now served)"
