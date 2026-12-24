@@ -94,7 +94,13 @@ pub fn resolve_path(cli: &Cli) -> Option<PathBuf> {
 
 /// The ready-file payload. Small, self-describing, and stable: a launcher
 /// only needs `ready == true` plus the endpoint coordinates.
+///
+/// KYVELIX-W771A: also carries the memory watchdog's limit and the current
+/// RSS (`mem_limit_mb`, `mem_rss_mb`; both 0 when the guard is off), so a
+/// launcher/scraper watching this file can see the guard without a CDP
+/// round trip.
 pub fn payload(port: u16) -> Value {
+    let (mem_limit_mb, mem_rss_mb) = mem_fields();
     json!({
         "ready": true,
         "transport": "tcp",
@@ -103,18 +109,32 @@ pub fn payload(port: u16) -> Value {
         "ws_base": format!("ws://127.0.0.1:{port}"),
         "pid": std::process::id(),
         "epoch_us": now_us(),
+        "mem_limit_mb": mem_limit_mb,
+        "mem_rss_mb": mem_rss_mb,
     })
 }
 
 /// Pipe transport has no port to probe: the FD 3/4 pipe is usable as soon as
 /// `cdp::pipe::start` returns, so the signal is written immediately.
 pub fn pipe_payload() -> Value {
+    let (mem_limit_mb, mem_rss_mb) = mem_fields();
     json!({
         "ready": true,
         "transport": "pipe",
         "pid": std::process::id(),
         "epoch_us": now_us(),
+        "mem_limit_mb": mem_limit_mb,
+        "mem_rss_mb": mem_rss_mb,
     })
+}
+
+/// KYVELIX-W771A: (limit MiB, current RSS MiB) from the memory watchdog.
+fn mem_fields() -> (u64, u64) {
+    const MIB: u64 = 1024 * 1024;
+    (
+        crate::memguard::limit_bytes() / MIB,
+        crate::memguard::current_rss_bytes() / MIB,
+    )
 }
 
 /// Atomic publish: write `<path>.tmp.<pid>` then rename over `<path>`, so a
@@ -257,6 +277,9 @@ mod tests {
         assert_eq!(v["ws_base"], json!("ws://127.0.0.1:9333"));
         assert!(v["pid"].is_number());
         assert!(v["epoch_us"].is_number());
+        // KYVELIX-W771A: the watchdog's limit and RSS ride along (0 = off).
+        assert!(v["mem_limit_mb"].is_number());
+        assert!(v["mem_rss_mb"].is_number());
     }
 
     #[test]
@@ -265,6 +288,9 @@ mod tests {
         assert_eq!(v["ready"], json!(true));
         assert_eq!(v["transport"], json!("pipe"));
         assert!(v.get("port").is_none());
+        // KYVELIX-W771A: the watchdog fields are on both transports.
+        assert!(v["mem_limit_mb"].is_number());
+        assert!(v["mem_rss_mb"].is_number());
     }
 
     #[test]
