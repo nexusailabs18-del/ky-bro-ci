@@ -2222,6 +2222,20 @@ pub fn stub_geometry_for_node_env(
 /// W531A: legacy owned-return adapter — clones the cached tree on a warm hit.
 /// Prefer [`stub_box_tree_arc`] or [`with_stub_box_tree`] for zero-clone hot
 /// paths.
+/// KYVELIX-W768A: publish this config's persona viewport as the extraction-lane
+/// stub container proxy used by `@container` evaluation in `crates/css`.
+///
+/// The stub is what a container query sees when no layout geometry is
+/// available (no-render extraction lane, and pass 1 of the full-compat
+/// two-pass). It must follow the persona's viewport rather than a hard-coded
+/// 1280×720, and it must be identical for every world — the css side stores it
+/// once (idempotent atomic store), so repeated worlds cannot drift.
+#[inline]
+fn publish_container_stub_viewport(cfg: &StubGeometryConfig) {
+    let (w, h) = cfg.effective_viewport();
+    css::set_container_stub_viewport(w, h);
+}
+
 pub fn stub_box_tree(doc: &Document, viewport_width: f32, viewport_height: f32) -> BoxTree {
     let cfg = StubGeometryConfig::from_env().with_viewport(viewport_width, viewport_height);
     stub_box_tree_with_config(doc, &cfg)
@@ -2237,12 +2251,14 @@ pub fn stub_box_tree(doc: &Document, viewport_width: f32, viewport_height: f32) 
 /// Prefer [`stub_box_tree_arc`] or [`with_stub_box_tree`] for zero-clone hot
 /// paths.
 pub fn stub_box_tree_with_config(doc: &Document, cfg: &StubGeometryConfig) -> BoxTree {
+    publish_container_stub_viewport(cfg);
     FAST_CACHE.with(|c| c.borrow_mut().access(doc, |cache| cache.box_tree(doc, cfg)))
 }
 
 /// W506A: shared stub `BoxTree` (O(1) Arc clone on a warm hit; no full tree
 /// clone, no whole-document hash walk).
 pub fn stub_box_tree_arc(doc: &Document, cfg: &StubGeometryConfig) -> Arc<BoxTree> {
+    publish_container_stub_viewport(cfg);
     FAST_CACHE.with(|c| c.borrow_mut().access(doc, |cache| cache.box_tree_arc(doc, cfg)))
 }
 
@@ -2252,6 +2268,7 @@ pub fn with_stub_box_tree<R>(
     cfg: &StubGeometryConfig,
     f: impl FnOnce(&BoxTree) -> R,
 ) -> R {
+    publish_container_stub_viewport(cfg);
     FAST_CACHE.with(|c| {
         let mut caches = c.borrow_mut();
         caches.access(doc, |cache| {
