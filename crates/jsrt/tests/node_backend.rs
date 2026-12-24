@@ -474,13 +474,17 @@ fn fs_roundtrip() {
         "ok"
     );
     assert_eq!(eval_str(&mut ctx, &format!("String(require('fs').existsSync({d:?} + '/x/y'))")), "true");
+    // WKA13: `readdirSync` order is filesystem-dependent (the CI runner
+    // returned the directory at index 2, the local ext4 at 0). Assert
+    // membership, not position — the old `.indexOf('adir') == 0` was a
+    // directory-order assumption, not a contract.
     assert_eq!(
-        eval_json(&mut ctx, &format!("require('fs').readdirSync({base_dir:?}).indexOf('adir')", base_dir = base.to_string_lossy())),
-        serde_json::json!(0)
+        eval_json(&mut ctx, &format!("require('fs').readdirSync({base_dir:?}).indexOf('adir') >= 0", base_dir = base.to_string_lossy())),
+        serde_json::json!(true)
     );
-    // readdir withFileTypes
+    // readdir withFileTypes (same ordering caveat: find the entry by name)
     assert_eq!(
-        eval_str(&mut ctx, &format!("String(require('fs').readdirSync({base_dir:?}, {{ withFileTypes: true }})[0].isDirectory())", base_dir = base.to_string_lossy())),
+        eval_str(&mut ctx, &format!("String(require('fs').readdirSync({base_dir:?}, {{ withFileTypes: true }}).filter(function(e){{ return e.name === 'adir'; }})[0].isDirectory())", base_dir = base.to_string_lossy())),
         "true"
     );
     // copy + rename
