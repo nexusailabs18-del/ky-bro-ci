@@ -915,7 +915,12 @@ impl Document {
                         count += 1;
                     }
                 }
-                NodeData::Element(_) => {
+                NodeData::Element(elem) => {
+                    // KYVELIX-W758A: `script`/`style`/`template`/`noscript`/…
+                    // never render, so their text is not visible text.
+                    if crate::inner_text::is_non_rendered_tag(elem.tag_name.as_str()) {
+                        continue;
+                    }
                     let (dn, own_vis) = self.arena.inline_visibility_own_state(cur);
                     // display:none / hidden attr prunes the whole subtree.
                     if dn {
@@ -1141,6 +1146,16 @@ impl Document {
                         .unwrap_or(false)
                     {
                         res.excluded_nodes_skipped += 1;
+                        continue;
+                    }
+                    // KYVELIX-W758A: an element that generates no box
+                    // (`script`/`style`/`template`/`noscript`/`head`/`title`/
+                    // `meta`/`link`/…) contributes NO visible text. This was
+                    // the "61 KB of script text" half of the extraction text
+                    // bug (YouTube/BBC reported their bundle source as page
+                    // text, example.com reported its `<style>` block).
+                    if crate::inner_text::is_non_rendered_tag(elem.tag_name.as_str()) {
+                        res.hidden_nodes_skipped += 1;
                         continue;
                     }
                     let (dn, own_vis) = if opts.only_visible {
