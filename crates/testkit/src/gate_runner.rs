@@ -207,7 +207,12 @@ Subcommands:
                          engine-only) and frame-realm perf (20-iframe install
                          cost). See `verify --help`.
   probe-gates [options]  W763A regression gates only (fingerprint + frame
-                         realms) — the fast CI pre-check. Same options.";
+                         realms) — the fast CI pre-check. Same options.
+  w434 [options]         WKA15 extraction-resource-policy gate (W434/W442A),
+                         artifact-runnable: clean / external-resource page ×
+                         extraction / extraction+visual-block / render
+                         (negative control), per-type table + violations +
+                         exit code. Alias: `policy`. See `w434 --help`.";
 
 fn parse_args() -> Result<GateRunnerConfig> {
     let mut cfg = GateRunnerConfig::default();
@@ -716,6 +721,15 @@ fn main() {
     // (fingerprint + frame realms) against the same prebuilt bins.
     if argv.get(1).map(|s| s.as_str()) == Some("probe-gates") {
         std::process::exit(testkit::verify::gates_main(&argv[2..]));
+    }
+    // KYVELIX-WKA15: `w434` / `policy` is the W434 extraction-resource-policy
+    // gate. It embeds its own fixture corpus and drives the shipped engine, so
+    // the "0 violations" claim is verifiable from a release artifact instead
+    // of only from the unshipped `kyvelix-w434` testkit binary.
+    if let Some(sub) = argv.get(1).map(|s| s.as_str()) {
+        if sub == "w434" || sub == "policy" {
+            std::process::exit(testkit::policy_gate::policy_main(&argv[2..]));
+        }
     }
     let cfg = match parse_args() {
         Ok(c) => c,
