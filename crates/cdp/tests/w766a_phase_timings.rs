@@ -183,7 +183,12 @@ async fn w766a_phase_ring_records_the_navigation_ladder() {
     }
     assert_eq!(ready["ready"], serde_json::json!(true), "document never settled: {ready}");
 
-    // (2) The ladder.
+    // (2) The ladder. `realm_prelude`/`world_build` are WORLD-CREATION phases
+    // (they fire when a JS world is (re)built — first world, or an engine
+    // switch such as the W728A heavy-JS QuickJS→JSC rebuild), NOT once per
+    // navigation: a same-engine navigation REUSES the target's world, so
+    // `realmsCreated` can be 0 here. The phases that are guaranteed on every
+    // committed navigation are the ladder below.
     id += 1;
     let t = call(
         &mut ws,
@@ -202,8 +207,6 @@ async fn w766a_phase_ring_records_the_navigation_ladder() {
         "nav_start",
         "html_done",
         "parse_done",
-        "realm_prelude",
-        "script_eval",
         "dcl",
         "load",
         "commit_done",
@@ -219,19 +222,28 @@ async fn w766a_phase_ring_records_the_navigation_ladder() {
         last = t_ms;
         assert!(p["durMs"].as_f64().unwrap_or(-1.0) >= 0.0, "negative durMs at {p}");
     }
-    // The main world's prelude install is flagged `first`.
-    let rp = phase(r, "realm_prelude").unwrap();
-    assert_eq!(rp["first"], serde_json::json!(true), "main realm not flagged first: {rp}");
-    assert_eq!(rp["frame"], serde_json::json!(false), "{rp}");
-    // The document really parsed and ran its script.
+    // `realm_prelude` and `KyRealmsCreated` are consistent: a (re)built world
+    // records exactly one `first` main-realm prelude; a reused world records
+    // none and counts 0 realms.
+    let realms = r["realmsCreated"].as_u64().unwrap_or(0);
+    match phase(r, "realm_prelude") {
+        Some(rp) => {
+            assert!(realms >= 1, "realm_prelude present but realmsCreated=0: {r}");
+            assert_eq!(rp["first"], serde_json::json!(true), "main realm not flagged first: {rp}");
+            assert_eq!(rp["frame"], serde_json::json!(false), "{rp}");
+        }
+        None => assert_eq!(realms, 0, "no realm_prelude but realmsCreated={realms}: {r}"),
+    }
+    // The document really parsed and ran its script. A MAIN-document inline
+    // script runs through the parser hook (`parser_script_eval`); the
+    // deferred-entries lane is `script_eval`. Either accounts for it.
     assert!(
         phase(r, "parse_done").unwrap()["count"].as_u64().unwrap_or(0) > 0,
         "parse produced no nodes: {r}"
     );
-    assert!(
-        phase(r, "script_eval").unwrap()["count"].as_u64().unwrap_or(0) >= 1,
-        "inline script not accounted: {r}"
-    );
+    let ran = phase(r, "parser_script_eval").map(|p| p["count"].as_u64().unwrap_or(0)).unwrap_or(0)
+        + phase(r, "script_eval").map(|p| p["count"].as_u64().unwrap_or(0)).unwrap_or(0);
+    assert!(ran >= 1, "inline script not accounted (parser_script_eval+script_eval=0): {r}");
 
     // (3) Extraction appends its own phase with the text length.
     id += 1;
@@ -261,9 +273,15 @@ async fn w766a_phase_ring_records_the_navigation_ladder() {
     for key in ["KyPhaseNavMs", "KyPhasePreludeMs", "KyPhaseScriptEvalMs", "KyRealmsCreated"] {
         assert!(metrics.get(key).is_some(), "missing metric {key}: {metrics}");
     }
-    assert!(
-        metrics["KyRealmsCreated"].as_f64().unwrap_or(0.0) >= 1.0,
-        "no realm counted: {metrics}"
+    // `KyRealmsCreated` is the world-creation count for this navigation: 0 on a
+    // same-engine navigation that reused the target's world, ≥1 when a world
+    // was (re)built. It must agree with the ring.
+    let m_realms = metrics["KyRealmsCreated"].as_f64().unwrap_or(-1.0);
+    assert!(m_realms >= 0.0, "bad KyRealmsCreated: {metrics}");
+    assert_eq!(
+        m_realms as u64,
+        r2["realmsCreated"].as_u64().unwrap_or(0),
+        "KyRealmsCreated disagrees with the ring: {metrics} vs {r2}"
     );
 
     restore_env(saved);

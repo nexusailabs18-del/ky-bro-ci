@@ -265,6 +265,79 @@ fn w767a_window_namespace_has_no_junk_identifiers() {
     );
 }
 
+/// KYVELIX-WKA2 — a non-identifier global name is a legal Window property.
+///
+/// Two families are installed by the dom prelude through
+/// `Object.defineProperty(globalThis, …)` and both are observable in Chrome:
+///
+/// * **array indices** — the window's own indexed properties are its child
+///   browsing contexts (`window[0] === frames[0]`, `0 in window` is true;
+///   `__kyDefineNamedProp`). The W767A guard refused them, so `window[0]` /
+///   `window[1]` were `undefined` on every page with frames and
+///   `__kyBadGlobalNames` recorded `["0","1"]` (measured on the `08539618`
+///   artifact, extras ON vs OFF). WPT
+///   `dom/nodes/insertion-removing-steps/frame-post-connection-steps` failed
+///   on `assert_equals(win[0], frame.contentWindow)` because of it.
+/// * **named access** — `window['a-b']` / `window['x.y']` / `window['n:m']`
+///   resolve to the element with that `id`/`name` (`'a-b' in window` is true
+///   in Chrome). The same guard refused them too (measured: extras ON
+///   answered `'a-b' in window` = false and recorded `["a-b","x.y","n:m"]`,
+///   extras OFF answered true/true/true).
+///
+/// Only the W763A lost-separator signature (a `~` in the name) stays refused
+/// — see `w767a_window_namespace_has_no_junk_identifiers`.
+#[test]
+fn wka2_indexed_and_named_access_globals_are_not_refused() {
+    let mut ctx = world();
+    assert_extras_live(&mut ctx);
+
+    // An array index lands as a real own property and reads back.
+    assert_eq!(
+        probe(
+            &mut ctx,
+            "(function(){Object.defineProperty(globalThis,'0',{configurable:true,enumerable:true,\
+             get:function(){return 7;}});\
+             var d=Object.getOwnPropertyDescriptor(globalThis,'0');\
+             return ('0' in globalThis)+'/'+globalThis[0]+'/'+(typeof d.get==='function')+'/'+d.enumerable;})()"
+        ),
+        "\"true/7/true/true\"",
+        "an array-index global must be installed like any other own property"
+    );
+    // ...and `delete` still works, so the dom prelude can retire it when the
+    // frame goes away (`assert_false(0 in win)` in the WPT test).
+    assert_eq!(
+        probe(
+            &mut ctx,
+            "(function(){var ok=delete globalThis[0];return ok+'/'+('0' in globalThis);})()"
+        ),
+        "\"true/false\"",
+        "an array-index global must be deletable (frame removal retires it)"
+    );
+    // Named-access names (hyphen / dot / colon / leading zero) are legal too.
+    assert_eq!(
+        probe(
+            &mut ctx,
+            "(function(){['a-b','x.y','n:m','01','4294967295'].forEach(function(n){\
+             Object.defineProperty(globalThis,n,{configurable:true,enumerable:true,\
+             get:function(){return n;},set:function(v){}});});\
+             return ['a-b','x.y','n:m','01','4294967295'].filter(function(n){return n in globalThis;}).length;})()"
+        ),
+        "\"5\"",
+        "named-access global names must not be refused"
+    );
+    // The `~` signature is still refused and recorded.
+    assert_eq!(
+        probe(
+            &mut ctx,
+            "(function(){Object.defineProperty(globalThis,'Evil~Name',{value:1,configurable:true});\
+             return ('Evil~Name' in globalThis)+'/'+\
+             String((globalThis[Symbol.for('kyvelix.internal')].__kyBadGlobalNames||[]).indexOf('Evil~Name') >= 0);})()"
+        ),
+        "\"false/true\"",
+        "the W763A lost-separator signature must stay refused and recorded"
+    );
+}
+
 /// The 31 junk names come from one cdp-owned defect (see the ignored test
 /// below): the prelude's Tier-2 name table lost the `|` at every line
 /// boundary, so `NodeIt~erator` + `Nod~eList` becomes one token and
