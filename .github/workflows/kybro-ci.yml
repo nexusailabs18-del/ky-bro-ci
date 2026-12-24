@@ -32,7 +32,70 @@ jobs:
       - name: Restore conformance corpora
         run: tar -xzf third_party/conformance-corpora.tar.gz -C third_party
       - name: Test package
-        run: timeout --kill-after=15s 3600s cargo test --locked -p "${{ matrix.package }}" --tests -- --test-threads=1
+        run: timeout --kill-after=15s 3600s cargo test --locked -p "${{ matrix.package }}" --tests --no-fail-fast -- --test-threads=1
+      # WKA12: the matrix line above runs DEFAULT features only, so every
+      # `#[cfg(feature = ...)]` test in the crate was compiled out. For jsrt
+      # that hid the whole JSC backend (the shipped compute-heavy engine:
+      # `backends/jsc/**`, tests/jsc_backend.rs, the JSC arms of
+      # w281a/w334a/w345a/w356a/w377a/w394a/w404a/w408a/w420a/w424a/w461a/
+      # w488a/w500a/w541a/w755a/w761a/w767a). `--tests` already includes the
+      # lib unit-test target (verified on cargo 1.100.1), so no `--lib` needed.
+      # `--no-fail-fast` so one red binary cannot hide the remaining targets.
+      - name: Test jsrt with backend-jsc (the shipped default engine)
+        if: always() && matrix.package == 'jsrt'
+        run: timeout --kill-after=15s 3600s cargo test --locked -p jsrt --tests
+          --features backend-jsc --no-fail-fast -- --test-threads=1
+      # WKA12: Node / Bun / V8-skeleton / AOT suites are gated on features that
+      # no CI job compiled. Run them WITHOUT `backend-jsc`: their selector
+      # tests assert the pre-W295A "default backend is QuickJS" expectation,
+      # which is false once `backend-jsc` is compiled in (see WKA12 finding 1).
+      # `always()` so a JSC-only failure in the step above cannot hide these
+      # results (the job still fails; both verdicts stay visible in one log).
+      - name: Test jsrt optional backends (Node/Bun/V8-skeleton/AOT)
+        if: always() && matrix.package == 'jsrt'
+        run: timeout --kill-after=15s 3600s cargo test --locked -p jsrt --tests
+          --features backend-node,backend-bun,backend-v8,backend-aot
+          --no-fail-fast -- --test-threads=1
+      # WKA12: fp's real-engine fingerprint probe harness (W413A DIFF-0
+      # identity: personas x eager/lazy x QuickJS + JSC) is behind
+      # `probe-engine`/`backend-jsc` and was never built in CI.
+      - name: Test fp probe harness (probe-engine + JSC arm)
+        if: always() && matrix.package == 'fp'
+        run: timeout --kill-after=15s 3600s cargo test --locked -p fp --tests
+          --features probe-engine,backend-jsc --no-fail-fast -- --test-threads=1
+      # WKA12: ipc's `shmem` ring-buffer path (hard constraint #2) is off in
+      # every default build and was never compiled.
+      - name: Test ipc shmem ring
+        if: always() && matrix.package == 'ipc'
+        run: timeout --kill-after=15s 3600s cargo test --locked -p ipc --tests
+          --features shmem --no-fail-fast -- --test-threads=1
+  # WKA12: `wasm-wasmtime` is the only JS feature that no CI job ever
+  # compiled, so `crates/jsrt/src/wasm.rs` + tests/wasm_wasmtime.rs could rot
+  # silently. Separate job (not a step in `test / jsrt`) because wasmtime is a
+  # heavy optional dep and it must not lengthen the JSC critical path.
+  jsrt-wasm:
+    name: test / jsrt-wasm
+    if: ${{ !inputs.build_only }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      CARGO_BUILD_JOBS: 2
+      CARGO_PROFILE_TEST_DEBUG: 0
+      CARGO_INCREMENTAL: 0
+    steps:
+      - uses: actions/checkout@v6
+      - name: Install system libraries
+        run: sudo apt-get update -qq && sudo apt-get install -y lld pkg-config libjavascriptcoregtk-4.1-dev cmake
+      - name: Restore conformance corpora
+        run: tar -xzf third_party/conformance-corpora.tar.gz -C third_party
+      - name: Test jsrt wasm-wasmtime
+        run: timeout --kill-after=15s 3600s cargo test --locked -p jsrt --tests
+          --features wasm-wasmtime --no-fail-fast -- --test-threads=1
+      # Same job so the already-built wasmtime is reused for cdp's wasm host
+      # bridge (dispatch.rs `#[cfg(feature = "wasm-wasmtime")]`), which no
+      # other job compiles.
+      - name: Check cdp wasm host bridge
+        run: cargo check --locked -p cdp --all-targets --features wasm-wasmtime
   check:
     if: ${{ !inputs.build_only }}
     runs-on: ubuntu-latest
@@ -46,6 +109,20 @@ jobs:
       - run: sudo apt-get update -qq && sudo apt-get install -y lld pkg-config libjavascriptcoregtk-4.1-dev cmake
       - run: tar -xzf third_party/conformance-corpora.tar.gz -C third_party
       - run: cargo check --locked --workspace --all-targets
+      # WKA12: the workspace check above also runs DEFAULT features only, so
+      # every `required-features` example/bench (`crates/jsrt`: the 7 JSC
+      # measurement examples + the AOT cost probe; `crates/fp`: the probe
+      # examples) and every feature-gated `#[cfg(feature)]` path was never
+      # even type-checked. Check the optional-backend surface explicitly.
+      - name: Check jsrt optional backends + gated examples/benches
+        run: cargo check --locked -p jsrt --all-targets
+          --features backend-jsc,backend-node,backend-bun,backend-v8,backend-aot
+      - name: Check cdp optional backends
+        run: cargo check --locked -p cdp --all-targets --features backend-jsc,backend-aot
+      - name: Check kyvelix optional backends
+        run: cargo check --locked -p kyvelix --all-targets --features backend-aot
+      - name: Check ipc shmem
+        run: cargo check --locked -p ipc --all-targets --features shmem
   build:
     # W632A: build on the oldest supported LTS (glibc 2.35) so the artifact
     # runs on Ubuntu 22.04/24.04 hosts. Tests stay on ubuntu-latest.
