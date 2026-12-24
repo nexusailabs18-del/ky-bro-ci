@@ -95,7 +95,9 @@ pub use crate::persona_store::{
 };
 pub use crate::throttle_fabric::{ThrottleFabric, ThrottleDecision};
 pub use crate::shadow_replay::ShadowReplay;
-pub use crate::quota::{QuotaManager, StorageMask, StorageType};
+pub use crate::quota::{
+    chrome_quota_from_disk, default_quota_bytes, QuotaManager, StorageMask, StorageType,
+};
 pub use crate::storage_access::StorageAccessStore;
 
 /// Storage context implementing the StorageContext trait from readme.md §3.7.
