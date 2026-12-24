@@ -36,6 +36,7 @@
 
 use dom::node::NodeId;
 use dom::Document;
+use smallvec::SmallVec;
 use std::cell::RefCell;
 use std::collections::HashMap;
 
@@ -74,6 +75,212 @@ struct VisRule {
     visibility_important: bool,
     specificity: (u32, u32, u32),
     order: usize,
+    /// KYVELIX-W775A: compiled match filter — see [`CompiledFilter`].
+    filter: CompiledFilter,
+}
+
+/// KYVELIX-W775A: an interned, per-rule pre-filter for the visibility matcher.
+///
+/// WHY: the cold `innerText`/extraction read on a large page spent ~7 s of a
+/// 9.6 s read inside `Selector::matches` — 8,192 indexed rules × every element
+/// meant ~4 M full matches (each one an attribute lookup + `split_whitespace`
+/// per compound, plus the descendant walk). The selector language gives a
+/// cheap *necessary* condition for any match, so it can prune almost all of
+/// them before the real matcher runs:
+///
+/// * every compound left of the subject must match an **ancestor** of the
+///   element (descendant / child combinators) → its tag / id / class /
+///   attribute names must occur somewhere on the ancestor chain;
+/// * the subject compound's own tokens must occur on the element itself
+///   (the class/id/tag/attr bucket proves one of them, not all of them).
+///
+/// Tokens are interned to `u32` on a single namespace, so a tag named `a` and
+/// a class named `a` are indistinguishable — that only *over*-approximates
+/// (a rule may survive the filter and then fail the real match), never
+/// under-approximates, so results are byte-identical.
+///
+/// Combinators that need facts this filter does not model (previous-sibling
+/// runs for `+`/`~`, descendants for `:has`) mark the rule `opaque`: it is
+/// always handed to the real matcher.
+#[derive(Debug, Clone, Default)]
+struct CompiledFilter {
+    /// Subject-compound tokens (must be on the element itself).
+    self_req: SmallVec<[u32; 4]>,
+    /// Tokens of the compounds left of the subject (must be on an ancestor).
+    ctx_req: SmallVec<[u32; 4]>,
+    /// Skip pruning entirely (`:has`, `+`, `~`).
+    opaque: bool,
+}
+
+impl CompiledFilter {
+    /// True when the element's own tokens satisfy the subject compound.
+    #[inline]
+    fn self_ok(&self, own: &[u32]) -> bool {
+        self.self_req.iter().all(|t| own.contains(t))
+    }
+    /// True when the ancestor chain may satisfy the left-hand compounds.
+    #[inline]
+    fn ctx_ok(&self, ctx: &[u32]) -> bool {
+        self.ctx_req.iter().all(|t| ctx.binary_search(t).is_ok())
+    }
+}
+
+/// KYVELIX-W775A: per-element scratch for [`VisibilityIndex::resolve_with`].
+///
+/// One instance serves a whole `apply_to_document` pass, so the extraction hot
+/// path performs no allocation per element once the buffers have grown (the
+/// pre-W775A resolver allocated a `Vec` of candidates plus a `Vec<&str>` class
+/// list for every element).
+#[derive(Default)]
+struct ResolveScratch {
+    /// Bucket candidates for the current element (indices into `rules`).
+    cands: Vec<u32>,
+    /// Interned tokens of the element itself (subject-compound requirements).
+    own: Vec<u32>,
+    /// Sorted, deduped interned tokens of the ancestor chain.
+    ctx: Vec<u32>,
+    /// Rules dropped by the compiled filter (profile counter).
+    pruned: u64,
+    /// Rules still handed to the real selector matcher (profile counter).
+    matched: u64,
+}
+
+/// KYVELIX-W775A: `KYVELIX_VIS_PROFILE=1` logs the visibility-index cost
+/// breakdown to stderr (build vs apply, candidates, pruned, real matches).
+fn vis_profile_on() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| {
+        std::env::var("KYVELIX_VIS_PROFILE")
+            .map(|v| !matches!(v.trim(), "" | "0" | "false" | "off"))
+            .unwrap_or(false)
+    })
+}
+
+impl ResolveScratch {
+    #[inline]
+    fn tok_ci(&self, index: &VisibilityIndex, name: &str, lower: bool) -> Option<u32> {
+        if let Some(v) = index.tokens.get(name) {
+            return Some(*v);
+        }
+        if lower {
+            return index.tokens.get(name.to_ascii_lowercase().as_str()).copied();
+        }
+        None
+    }
+
+    /// Push one element's selector-relevant tokens: tag name, id value, class
+    /// values and attribute names. Superset of what any compound can require on
+    /// this element, so it can only over-approximate.
+    fn push_node_tokens(
+        &mut self,
+        index: &VisibilityIndex,
+        doc: &Document,
+        id: NodeId,
+        out_self: bool,
+    ) {
+        let Some(n) = doc.node(id) else { return };
+        if let Some(tag) = n.tag_name() {
+            if let Some(t) = self.tok_ci(index, tag, true) {
+                if out_self {
+                    self.own.push(t)
+                } else {
+                    self.ctx.push(t)
+                }
+            }
+        }
+        if let Some(el) = n.data.as_element() {
+            for a in &el.attrs {
+                let name = a.name.as_str();
+                // Attribute NAME (e.g. `data-hide`).
+                if let Some(t) = index.tokens.get(name).copied().or_else(|| {
+                    if name.bytes().any(|b| b.is_ascii_uppercase()) {
+                        index.tokens.get(name.to_ascii_lowercase().as_str()).copied()
+                    } else {
+                        None
+                    }
+                }) {
+                    if out_self {
+                        self.own.push(t)
+                    } else {
+                        self.ctx.push(t)
+                    }
+                }
+                // Class / id VALUES.
+                let lower = name.eq_ignore_ascii_case("class");
+                if lower || name.eq_ignore_ascii_case("id") {
+                    for v in a.value.split_whitespace() {
+                        if let Some(t) = index.tokens.get(v).copied() {
+                            if out_self {
+                                self.own.push(t)
+                            } else {
+                                self.ctx.push(t)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// Reset for one element: gather candidate rules and the element's own +
+    /// ancestor token sets.
+    fn begin(
+        &mut self,
+        index: &VisibilityIndex,
+        doc: &Document,
+        node: NodeId,
+        n: &dom::node::Node,
+    ) {
+        self.cands.clear();
+        self.own.clear();
+        self.ctx.clear();
+        self.cands.extend_from_slice(&index.universal);
+        if let Some(tag) = n.tag_name() {
+            if let Some(v) = index.by_tag.get(tag) {
+                self.cands.extend_from_slice(v);
+            }
+        }
+        if let Some(id) = n.get_attr("id") {
+            if let Some(v) = index.by_id.get(id) {
+                self.cands.extend_from_slice(v);
+            }
+        }
+        if let Some(list) = n.get_attr("class") {
+            for cls in list.split_whitespace() {
+                if let Some(v) = index.by_class.get(cls) {
+                    self.cands.extend_from_slice(v);
+                }
+            }
+        }
+        if let Some(el) = n.data.as_element() {
+            for a in &el.attrs {
+                let name = a.name.as_str();
+                if let Some(v) = index.by_attr.get(name).or_else(|| {
+                    if name.bytes().any(|b| b.is_ascii_uppercase()) {
+                        index.by_attr.get(name.to_ascii_lowercase().as_str())
+                    } else {
+                        None
+                    }
+                }) {
+                    self.cands.extend_from_slice(v);
+                }
+            }
+        }
+        if self.cands.len() > 1 {
+            self.cands.sort_unstable();
+            self.cands.dedup();
+        }
+        // Only tokens that appear in some rule's filter are worth resolving.
+        self.push_node_tokens(index, doc, node, true);
+        self.own.dedup();
+        let mut cur = doc.parent(node);
+        while let Some(p) = cur {
+            self.push_node_tokens(index, doc, p, false);
+            cur = doc.parent(p);
+        }
+        self.ctx.sort_unstable();
+        self.ctx.dedup();
+    }
 }
 
 /// Class/id/tag/attr index over the visibility-relevant rules of the
@@ -85,6 +292,8 @@ pub struct VisibilityIndex {
     by_tag: HashMap<String, Vec<u32>>,
     by_attr: HashMap<String, Vec<u32>>,
     universal: Vec<u32>,
+    /// KYVELIX-W775A: selector-token interner used by [`CompiledFilter`].
+    tokens: HashMap<Box<str>, u32>,
     /// Number of sheets actually handed to the css parser.
     pub sheets_parsed: usize,
     /// Number of rules retained (with a display/visibility declaration).
@@ -239,6 +448,109 @@ fn selector_matchable(sel: &css::Selector) -> bool {
         .all(|(_, c)| c.pseudo_element.is_none() && !c.parent)
 }
 
+/// KYVELIX-W775A: intern a selector-relevant name (tag / class / id / attribute
+/// name) to a small integer. One namespace for all four kinds — see
+/// [`CompiledFilter`] for why the aliasing is sound.
+fn intern_token(tokens: &mut HashMap<Box<str>, u32>, name: &str) -> u32 {
+    if name.is_empty() {
+        return u32::MAX;
+    }
+    if let Some(v) = tokens.get(name) {
+        return *v;
+    }
+    let id = tokens.len() as u32;
+    tokens.insert(name.into(), id);
+    id
+}
+
+/// True when a compound (or anything inside its pseudo-class arguments) can
+/// depend on descendants (`:has()`), which the ancestor filter cannot model.
+fn compound_needs_descendants(c: &css::Compound) -> bool {
+    fn sel_has(s: &css::Selector) -> bool {
+        s.parts.iter().any(|(comb, c)| {
+            matches!(comb, Some(css::Combinator::NextSibling | css::Combinator::SubsequentSibling))
+                || compound_needs_descendants(c)
+        })
+    }
+    c.pseudos.iter().any(|p| match p {
+        css::Pseudo::Has(_) => true,
+        css::Pseudo::Is(l) | css::Pseudo::Where(l) | css::Pseudo::Not(l) => l.iter().any(sel_has),
+        _ => false,
+    })
+}
+
+/// Push one compound's simple tokens (tag, id, classes, attribute names).
+fn push_compound_tokens(
+    tokens: &mut HashMap<Box<str>, u32>,
+    c: &css::Compound,
+    out: &mut SmallVec<[u32; 4]>,
+) {
+    if let Some(t) = &c.tag {
+        let t = t.to_ascii_lowercase();
+        let id = intern_token(tokens, &t);
+        if id != u32::MAX && !out.contains(&id) {
+            out.push(id);
+        }
+    }
+    if let Some(i) = &c.id {
+        let id = intern_token(tokens, i);
+        if id != u32::MAX && !out.contains(&id) {
+            out.push(id);
+        }
+    }
+    for cls in &c.classes {
+        let id = intern_token(tokens, cls);
+        if id != u32::MAX && !out.contains(&id) {
+            out.push(id);
+        }
+    }
+    for a in &c.attrs {
+        let n = a.name.to_ascii_lowercase();
+        let id = intern_token(tokens, &n);
+        if id != u32::MAX && !out.contains(&id) {
+            out.push(id);
+        }
+    }
+}
+
+/// KYVELIX-W775A: build the per-rule pre-filter for one parsed selector.
+fn compile_filter(tokens: &mut HashMap<Box<str>, u32>, sel: &css::Selector) -> CompiledFilter {
+    let mut f = CompiledFilter::default();
+    let n = sel.parts.len();
+    if n == 0 {
+        f.opaque = true;
+        return f;
+    }
+    // `+` / `~` need previous-sibling facts; `:has()` needs descendants.
+    let sibling = sel.parts.iter().any(|(comb, _)| {
+        matches!(
+            comb,
+            Some(css::Combinator::NextSibling | css::Combinator::SubsequentSibling)
+        )
+    });
+    let descendants = sel.parts.iter().any(|(_, c)| compound_needs_descendants(c));
+    if sibling || descendants {
+        f.opaque = true;
+        return f;
+    }
+    let right = &sel.parts[n - 1].1;
+    let mut self_req: SmallVec<[u32; 4]> = SmallVec::new();
+    push_compound_tokens(tokens, right, &mut self_req);
+    f.self_req = self_req;
+    if n == 1 {
+        return f;
+    }
+    let mut ctx: SmallVec<[u32; 4]> = SmallVec::new();
+    for (_, c) in &sel.parts[..n - 1] {
+        push_compound_tokens(tokens, c, &mut ctx);
+    }
+    ctx.sort_unstable();
+    ctx.dedup();
+    f.ctx_req = ctx;
+    f
+}
+
+
 struct ScannedRule {
     selector: css::Selector,
     bucket: BucketKey,
@@ -248,6 +560,7 @@ struct ScannedRule {
     visibility_important: bool,
     specificity: (u32, u32, u32),
     order: usize,
+    filter: CompiledFilter,
 }
 
 impl VisibilityIndex {
@@ -266,6 +579,7 @@ impl VisibilityIndex {
         opts: &css::scrape::VisScanOptions<'_>,
         mut fetch_import: Option<&mut dyn FnMut(&str) -> Option<String>>,
     ) -> Option<VisibilityIndex> {
+        let t_build = std::time::Instant::now();
         let mut index = VisibilityIndex {
             rules: Vec::new(),
             by_class: HashMap::new(),
@@ -273,6 +587,7 @@ impl VisibilityIndex {
             by_tag: HashMap::new(),
             by_attr: HashMap::new(),
             universal: Vec::new(),
+            tokens: HashMap::new(),
             sheets_parsed: 0,
             rules_indexed: 0,
         };
@@ -381,6 +696,7 @@ impl VisibilityIndex {
                                     continue;
                                 }
                                 let spec = sel.specificity();
+                                let filter = compile_filter(&mut index.tokens, &sel);
                                 scanned.push(ScannedRule {
                                     selector: sel,
                                     bucket: bucket_key(&s.subject),
@@ -396,6 +712,7 @@ impl VisibilityIndex {
                                         .unwrap_or(false),
                                     specificity: spec,
                                     order: rule_order,
+                                    filter,
                                 });
                                 if index.rules.len() + scanned.len() >= MAX_RULES {
                                     break 'scan;
@@ -429,6 +746,7 @@ impl VisibilityIndex {
                             visibility_important: r.visibility_important,
                             specificity: r.specificity,
                             order: r.order,
+                            filter: r.filter,
                         });
                         index.rules_indexed += 1;
                     }
@@ -499,6 +817,7 @@ impl VisibilityIndex {
                     }
                     let idx = index.rules.len() as u32;
                     let spec = sel.specificity();
+                    let filter = compile_filter(&mut index.tokens, sel);
                     index.rules.push(VisRule {
                         selector: sel.clone(),
                         display: display.clone(),
@@ -507,6 +826,7 @@ impl VisibilityIndex {
                         visibility_important: visibility_imp,
                         specificity: spec,
                         order: rule_order,
+                        filter,
                     });
                     index.rules_indexed += 1;
                     if let Some(id) = &right.id {
@@ -534,12 +854,34 @@ impl VisibilityIndex {
         if index.rules.is_empty() {
             return None;
         }
+        if vis_profile_on() {
+            eprintln!(
+                "vis_index: built rules={} tokens={} sheets={} bytes_cap={} build_ms={:.3}",
+                index.rules.len(),
+                index.tokens.len(),
+                index.sheets_parsed,
+                MAX_CSS_BYTES,
+                t_build.elapsed().as_secs_f64() * 1e3
+            );
+        }
         Some(index)
     }
 
     /// Resolve the winning `display`/`visibility` for one element using the
     /// real selector matcher on the rebuilt snapshot.
     pub fn resolve(&self, doc: &Document, node: NodeId) -> ResolvedVisibility {
+        let mut scratch = ResolveScratch::default();
+        self.resolve_with(doc, node, &mut scratch)
+    }
+
+    /// KYVELIX-W775A: `resolve` with a reusable scratch buffer, so a whole
+    /// document pass allocates nothing after the first element.
+    fn resolve_with(
+        &self,
+        doc: &Document,
+        node: NodeId,
+        scratch: &mut ResolveScratch,
+    ) -> ResolvedVisibility {
         let mut out = ResolvedVisibility::default();
         let Some(n) = doc.node(node) else {
             return out;
@@ -547,40 +889,25 @@ impl VisibilityIndex {
         if !n.is_element() {
             return out;
         }
-        let mut cands: Vec<u32> = Vec::new();
-        cands.extend_from_slice(&self.universal);
-        if let Some(tag) = n.tag_name() {
-            if let Some(v) = self.by_tag.get(tag) {
-                cands.extend_from_slice(v);
-            }
-        }
-        if let Some(id) = n.id() {
-            if let Some(v) = self.by_id.get(id) {
-                cands.extend_from_slice(v);
-            }
-        }
-        for cls in n.class_list() {
-            if let Some(v) = self.by_class.get(cls) {
-                cands.extend_from_slice(v);
-            }
-        }
-        if let Some(el) = n.data.as_element() {
-            for a in &el.attrs {
-                if let Some(v) = self.by_attr.get(&a.name.to_ascii_lowercase()) {
-                    cands.extend_from_slice(v);
-                }
-            }
-        }
-        if cands.is_empty() {
+        scratch.begin(self, doc, node, n);
+        if scratch.cands.is_empty() {
             return out;
         }
-        cands.sort_unstable();
-        cands.dedup();
-
+        let mut pruned = 0u64;
+        let mut matched = 0u64;
         let mut best_disp: Option<(bool, (u32, u32, u32), usize)> = None;
         let mut best_vis: Option<(bool, (u32, u32, u32), usize)> = None;
-        for ci in cands {
+        for &ci in scratch.cands.iter() {
             let r = &self.rules[ci as usize];
+            // KYVELIX-W775A: prune with the compiled filter before paying for
+            // the real matcher. Both checks are necessary conditions of a
+            // match, so a pruned rule can never have won.
+            if !r.filter.opaque && !(r.filter.self_ok(&scratch.own) && r.filter.ctx_ok(&scratch.ctx))
+            {
+                pruned += 1;
+                continue;
+            }
+            matched += 1;
             if !r.selector.matches(doc, node) {
                 continue;
             }
@@ -601,6 +928,8 @@ impl VisibilityIndex {
                 }
             }
         }
+        scratch.pruned += pruned;
+        scratch.matched += matched;
         out
     }
 
@@ -610,17 +939,21 @@ impl VisibilityIndex {
     /// inline are left untouched (inline wins). Returns the number of nodes
     /// annotated.
     pub fn apply_to_document(&self, doc: &mut Document) -> usize {
+        let t_start = std::time::Instant::now();
+        let mut elements = 0usize;
         let len = doc.arena.len();
         // Two-phase: resolve against the untouched doc, then mutate, so the
         // synthetic `style` attrs can never influence selector matching.
         let mut updates: Vec<(NodeId, String)> = Vec::new();
+        let mut scratch = ResolveScratch::default();
         for i in 0..len {
             let id = NodeId::new(i as u32);
             let Some(n) = doc.node(id) else { continue };
             if !n.is_element() {
                 continue;
             }
-            let res = self.resolve(doc, id);
+            elements += 1;
+            let res = self.resolve_with(doc, id, &mut scratch);
             if res.display.is_none() && res.visibility.is_none() {
                 continue;
             }
@@ -677,6 +1010,16 @@ impl VisibilityIndex {
                 n.set_attr("style", &style);
                 changed += 1;
             }
+        }
+        if vis_profile_on() {
+            eprintln!(
+                "vis_index: elements={elements} rules={} cands={} pruned={} matched={} updates={changed} apply_ms={:.3}",
+                self.rules.len(),
+                scratch.pruned + scratch.matched,
+                scratch.pruned,
+                scratch.matched,
+                t_start.elapsed().as_secs_f64() * 1e3
+            );
         }
         changed
     }
@@ -1118,5 +1461,82 @@ mod tests {
             r##"<html><body><div class="parent"><span id="k" class="child">K</span></div></body></html>"##,
         );
         assert!(idx.resolve(&doc2, ids2["k"]).is_display_none());
+    }
+
+    /// KYVELIX-W775A: the compiled filter may only *prune* rules that the real
+    /// matcher would have rejected. Brute-force every rule against every
+    /// element and require `resolve` to agree, across the selector shapes the
+    /// filter treats specially (`:has`, `+`, `~`, `:not`/`:is`, attributes,
+    /// child vs descendant, duplicate compounds).
+    #[test]
+    fn w775a_compiled_filter_is_sound() {
+        let css = r#"
+            .p1 .c1 { display: none; }
+            .p2 > .c1 { display: block; }
+            .p3 { visibility: hidden; }
+            .c2 + .c3 { display: none; }
+            .c4 ~ .c5 { display: none; }
+            .q:has(.inner) .c6 { display: none; }
+            div.c7 .c8 { display: none; }
+            [data-x] .c9 { display: none; }
+            .nosuchclass .c1 { display: none; }
+            #hid { display: none; }
+            .c1.alt { display: block; }
+            .inner .c9 { visibility: hidden; }
+        "#;
+        let html = r##"<html><body>
+            <div class="p1"><span id="a" class="c1">A</span></div>
+            <div class="p2"><span id="b" class="c1">B</span></div>
+            <div class="p3"><span id="c">C</span></div>
+            <div><p class="c2">P</p><p id="d" class="c3">D</p><p id="e" class="c5">E</p><p class="c4">F</p></div>
+            <div class="q"><i class="inner">i</i><b id="f" class="c6">F</b></div>
+            <div class="q"><b id="g" class="c6">G</b></div>
+            <div class="c7"><i id="h" class="c8">H</i></div>
+            <div><i id="j" class="c9">J</i></div>
+            <div data-x="1"><i id="k" class="c9">K</i></div>
+            <div id="hid">Z</div>
+            <span id="l" class="c1 alt">L</span>
+            <div class="inner"><i id="m" class="c9">M</i></div>
+        </body></html>"##;
+        let (doc, _ids) = doc_with(html);
+        let idx = VisibilityIndex::build(&[css.to_string()]).expect("index");
+        assert!(idx.rules_indexed >= 10, "{}", idx.rules_indexed);
+        let mut scratch = ResolveScratch::default();
+        let mut checked = 0usize;
+        for i in 0..doc.arena.len() {
+            let id = NodeId::new(i as u32);
+            let Some(n) = doc.node(id) else { continue };
+            if !n.is_element() {
+                continue;
+            }
+            // Brute force: every indexed rule through the real matcher.
+            let mut bd: Option<((bool, (u32, u32, u32), usize), Option<String>)> = None;
+            let mut bv: Option<((bool, (u32, u32, u32), usize), Option<String>)> = None;
+            for r in &idx.rules {
+                if !r.selector.matches(&doc, id) {
+                    continue;
+                }
+                if let Some(v) = &r.display {
+                    let key = (r.display_important, r.specificity, r.order);
+                    if bd.as_ref().is_none_or(|(b, _)| key > *b) {
+                        bd = Some((key, Some(v.clone())));
+                    }
+                }
+                if let Some(v) = &r.visibility {
+                    let key = (r.visibility_important, r.specificity, r.order);
+                    if bv.as_ref().is_none_or(|(b, _)| key > *b) {
+                        bv = Some((key, Some(v.clone())));
+                    }
+                }
+            }
+            let got = idx.resolve_with(&doc, id, &mut scratch);
+            checked += 1;
+            assert_eq!(got.display, bd.and_then(|(_, v)| v), "display @{i}");
+            assert_eq!(got.visibility, bv.and_then(|(_, v)| v), "visibility @{i}");
+        }
+        assert!(checked > 10, "{checked}");
+        // The filter must actually prune (otherwise the test proves nothing
+        // about the fast path).
+        assert!(scratch.pruned > 0, "pruned={} matched={}", scratch.pruned, scratch.matched);
     }
 }
