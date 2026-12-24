@@ -45,8 +45,17 @@ fn w762a_prelude_sets_the_self_deleting_fp_eager_flag_for_frame_realms() {
         PRELUDE.contains("return false;"),
         "the getter must return false so fp skips __kyvelix_fp_activate_all"
     );
+    // Scope the negative check to THIS getter's body (the previous
+    // whole-file `return true;\n },\n });` match is over-broad: unrelated
+    // Proxy traps elsewhere in the 4.3 MB prelude legitimately `return
+    // true;` with the same indentation — W769A observed it matching a
+    // `deleteProperty` trap and failing the suite for no real reason).
+    let eager_at = PRELUDE
+        .find("globalThis, '__kyvelix_fp_eager'")
+        .expect("eager flag definition present");
+    let eager_block = &PRELUDE[eager_at..(eager_at + 900).min(PRELUDE.len())];
     assert!(
-        !PRELUDE.contains("return true;\n            },\n        });"),
+        !eager_block.contains("return true;"),
         "the getter must not return true (that would activate_all = heavier)"
     );
     // It must be the LAST statement (after the globals sweep) so it survives

@@ -499,6 +499,26 @@ fn generate_prelude(persona: &Persona) -> String {
         }
     }
     font_family_map.sort_by(|a, b| a.0.cmp(&b.0));
+    // KYVELIX-W770A: a derived face is emitted as a 55-byte scale spec and
+    // rebuilt in JS from its BASE table, so the base must be emitted as well.
+    // Android's default face is `roboto` (scaled from `arial`) and an Android
+    // persona lists no Arial, which left `__kyFontTableArr('roboto')` →
+    // `('arial')` → default `('roboto')` recursing until RangeError — every
+    // `measureText` call threw once the engine lane was routed through these
+    // tables. Close the base set here (≤1 KB) instead of widening the spec.
+    let mut fi = 0;
+    while fi < font_classes.len() {
+        let base = match crate::fontmetrics::spec(font_classes[fi]) {
+            Some(crate::fontmetrics::FaceSpec::Scaled(b, _)) => Some(b),
+            _ => None,
+        };
+        if let Some(b) = base {
+            if !font_classes.contains(&b) {
+                font_classes.push(b);
+            }
+        }
+        fi += 1;
+    }
     // Exact (measured/AFM) faces carry their 95-glyph table; a face that is a
     // per-class scale of another face is emitted as a 6-field spec instead, so
     // the prelude pays ~55 bytes for it rather than 380.
@@ -1416,6 +1436,7 @@ fn generate_prelude(persona: &Persona) -> String {
     function __kyEnsureMQL() {{
         if (__kyMQLReady) return;
         __kyMQLReady = true;
+        __kyEnsureMQLEvent();
         const ET = (typeof globalThis.EventTarget === 'function') ? globalThis.EventTarget : null;
         let C = __kyPeekGlobal('MediaQueryList');
         if (typeof C !== 'function' || !C.prototype) C = null;
@@ -1511,6 +1532,72 @@ fn generate_prelude(persona: &Persona) -> String {
                 configurable: true, writable: true, enumerable: false
             }});
         }}
+        // KYVELIX-W770A: Chrome's MediaQueryList.prototype own-property ORDER
+        // is the IDL order with `constructor` LAST
+        // (`media, matches, onchange, addListener, removeListener,
+        // constructor` — measured on Chrome 131); a class prototype always
+        // puts `constructor` first, and `Object.getOwnPropertyNames(...).join()`
+        // is a one-line tell.
+        try {{
+            const cd = Object.getOwnPropertyDescriptor(P, 'constructor');
+            if (cd && cd.configurable) {{
+                delete P.constructor;
+                if (!Object.getOwnPropertyDescriptor(P, 'constructor')) {{
+                    defineProp(P, 'constructor', {{
+                        value: cd.value, writable: cd.writable !== false,
+                        enumerable: !!cd.enumerable, configurable: true
+                    }});
+                }}
+            }}
+        }} catch (_) {{}}
+    }}
+    // KYVELIX-W770A: Chrome's `MediaQueryListEvent` is CONSTRUCTIBLE
+    // (`new MediaQueryListEvent('change', {{matches, media}})` returns a real
+    // event with prototype `media`/`matches` accessors). cdp stubs the
+    // interface as `class extends Event {{ constructor() {{ throw TypeError }} }}`
+    // with only `constructor` on its prototype, so (a) a detector building the
+    // event itself got `Illegal constructor` from a global Chrome constructs,
+    // and (b) every `change` event fp emitted fell back to a plain `Event`
+    // (measured `e.constructor.name === 'Event'`). Replaced here — fp owns the
+    // fingerprint surface, the stub is untouched.
+    const __kyMQLEData = (typeof WeakMap === 'function') ? new WeakMap() : null;
+    function __kyEnsureMQLEvent() {{
+        if (!__kyMQLEData) return;
+        const Ev = __kyPeekGlobal('Event');
+        if (typeof Ev !== 'function') return;
+        const cur = __kyPeekGlobal('MediaQueryListEvent');
+        if (typeof cur === 'function') {{
+            try {{ new cur('change'); return; }} catch (_) {{}}
+        }}
+        const mk = class MediaQueryListEvent extends Ev {{
+            constructor(type, init) {{
+                super(String(type), (init && typeof init === 'object') ? init : undefined);
+                __kyMQLEData.set(this, {{
+                    matches: !!(init && init.matches),
+                    media: (init && init.media !== undefined && init.media !== null) ? String(init.media) : ''
+                }});
+            }}
+        }};
+        const P = mk.prototype;
+        try {{ delete P.constructor; }} catch (_) {{}}
+        defineProp(P, 'media', {{
+            get: __kyNative('get media', function media() {{ const d = __kyMQLEData.get(this); return d ? d.media : ''; }}),
+            enumerable: true, configurable: true
+        }});
+        defineProp(P, 'matches', {{
+            get: __kyNative('get matches', function matches() {{ const d = __kyMQLEData.get(this); return d ? d.matches : false; }}),
+            enumerable: true, configurable: true
+        }});
+        defineProp(P, 'constructor', {{ value: mk, writable: true, enumerable: false, configurable: true }});
+        defineProp(P, Symbol.toStringTag, {{ value: 'MediaQueryListEvent', configurable: true }});
+        defineProp(mk, 'name', {{ value: 'MediaQueryListEvent', configurable: true }});
+        // The class is built lazily (first matchMedia call), i.e. possibly
+        // AFTER fp's surface walk registered the globals, so it must carry its
+        // own native-code tag or `String(MediaQueryListEvent)` leaks the source.
+        __kyNative('MediaQueryListEvent', mk);
+        defineProp(globalThis, 'MediaQueryListEvent', {{
+            value: mk, writable: true, enumerable: false, configurable: true
+        }});
     }}
     function __kyMQLRefresh(m) {{
         const st = __kyMQLState.get(m);
@@ -1543,7 +1630,15 @@ fn generate_prelude(persona: &Persona) -> String {
         let ev = null;
         const MQLE = __kyPeekGlobal('MediaQueryListEvent');
         if (typeof MQLE === 'function') {{
+            // Chrome fires a real MediaQueryListEvent. The engine's stub is not
+            // constructible (see __kyEnsureMQLEvent), so try the IDL form, then
+            // the bare form, and only fall back to Event if both throw.
             try {{ ev = new MQLE('change', {{ matches: st.matches, media: st.q }}); }} catch (_) {{ ev = null; }}
+            if (!ev) {{ try {{ ev = new MQLE('change'); }} catch (_) {{ ev = null; }} }}
+            if (ev) {{
+                try {{ if (ev.matches !== st.matches) defineProp(ev, 'matches', {{ value: st.matches, configurable: true, enumerable: true }}); }} catch (_) {{}}
+                try {{ if (ev.media !== st.q) defineProp(ev, 'media', {{ value: st.q, configurable: true, enumerable: true }}); }} catch (_) {{}}
+            }}
         }}
         if (!ev) {{
             try {{ ev = new Event('change'); }} catch (_) {{ return; }}
@@ -2807,15 +2902,32 @@ fn generate_prelude(persona: &Persona) -> String {
     const __kyFontGenericMap = {{ {font_generic_map_js} }};
     const __kyFontDefault = '{font_default}';
     const __kyFontCache = Object.create(null);
+    // KYVELIX-W770A: recursion guard. A derived face is rebuilt from its BASE
+    // table, so the base must be emitted too; Android's default face is
+    // `roboto` (scaled from `arial`) and an Android persona never lists Arial,
+    // so `__kyFontTableArr('roboto')` → `('arial')` → default `('roboto')` →
+    // RangeError on EVERY `measureText` call once the hook routes the engine
+    // lane through these tables (found by running the generated prelude in the
+    // node stub realm). The Rust side now emits the base of every scaled face;
+    // this guard makes a future gap degrade to a uniform table instead of
+    // throwing inside a probe.
+    const __kyFontBusy = Object.create(null);
     function __kyFontTableArr(key) {{
         let t = __kyFontCache[key];
         if (t) return t;
-        const s = __kyFontTables[key];
-        if (s) {{
+        if (__kyFontBusy[key]) {{
             t = new Array(95);
-            for (let i = 0; i < 95; i++) {{
-                const v = parseInt(s.substr(i * 4, 4), 10);
-                t[i] = (v > 0) ? v : 5000;
+            for (let i = 0; i < 95; i++) t[i] = 5000;
+            return t;
+        }}
+        __kyFontBusy[key] = 1;
+        try {{
+            const s = __kyFontTables[key];
+            if (s) {{
+                t = new Array(95);
+                for (let i = 0; i < 95; i++) {{
+                    const v = parseInt(s.substr(i * 4, 4), 10);
+                    t[i] = (v > 0) ? v : 5000;
             }}
         }} else {{
             const sc = __kyFontScales[key];
@@ -2835,6 +2947,7 @@ fn generate_prelude(persona: &Persona) -> String {
                 t = __kyFontTableArr(__kyFontDefault);
             }}
         }}
+        }} finally {{ delete __kyFontBusy[key]; }}
         __kyFontCache[key] = t;
         return t;
     }}
@@ -2973,18 +3086,59 @@ fn generate_prelude(persona: &Persona) -> String {
     // Install the metrics on the ENGINE's 2D context (W752A/W757A reported the
     // live path as `media::canvas2d::text::layout`, `advance = size`, i.e.
     // `measureText` answered mono for every family — the one canvas tell the
-    // fp prelude could not reach). cdp's W109A repair re-installs the real
-    // methods from `__KyCanvas2D.prototype` AFTER this prelude and deletes the
-    // per-class own members, so the hook has to live on the SHARED BASE (found
-    // by walking the chain): the repair copies it back onto both context
-    // classes and registers it as native. Idempotent — a second prelude pass
-    // (persona rotation) finds the same function and does not wrap it again.
-    const __kyMeasureHooked = (typeof WeakSet === 'function') ? new WeakSet() : null;
-    // The hook is carried on the INTERNAL registry so a persona rotation
-    // (which re-evaluates this whole prelude in the same realm) recognises its
-    // own function and never nests a second wrapper around it.
+    // fp prelude could not reach).
+    //
+    // W770A: the installer must be IDEMPOTENT BY IDENTITY, not by history.
+    // cdp's W109A repair (`__kyInt.__kyC2Repair`) runs after this prelude,
+    // DELETES every own member of both context prototypes and copies the
+    // shared base's members back, so a hook installed on a context prototype
+    // is thrown away and replaced by the engine's `advance = size` method. A
+    // "have I ever installed on this object?" WeakSet kept answering yes and
+    // the re-install silently did nothing — measured on the b61f9920 pin:
+    // `__kyInt.__kyMeasureHookFn` present and callable (433.512 px for
+    // 72px `mmmmmmmmmm` in monospace) while the live `ctx.measureText`
+    // returned 720 for every family. The guard is therefore the LIVE
+    // descriptor: if the holder's `measureText` is not our function, install.
+    // That self-heals across the repair, persona rotation (this whole prelude
+    // re-evaluated in the same realm) and any later re-copy.
+    // The hook itself is carried on the INTERNAL registry so a rotation reuses
+    // the same function object instead of nesting a second wrapper.
     let __kyMeasureHookFn = __kyInt.__kyMeasureHookFn || null;
     const __kyMeasureClasses = __kyInt.__kyMeasureClasses || (__kyInt.__kyMeasureClasses = []);
+    // CSS font shorthand → px size. `ctx.font` is always a shorthand
+    // (`'10px sans-serif'` default), so the size token is mandatory; absolute
+    // units convert exactly, font-relative ones resolve against the canvas
+    // element's default 16px font (what a browser does before any CSS applies).
+    function __kyFontShorthandPx(shorthand) {{
+        const s = String(shorthand == null ? '' : shorthand);
+        // Absolute-size keywords (css-fonts-4 table for a 16px `medium`), the
+        // form `__kyFontShorthandFamilies` already accepts — the two must agree
+        // or `fonts.check('medium serif')` and `ctx.font='medium serif'` would
+        // describe different fonts.
+        const kw = /(?:^|\s)(xx-small|x-small|small|medium|large|x-large|xx-large|xxx-large)(?:\s*\/|$|\s)/i.exec(s);
+        if (kw) {{
+            const t = {{ 'xx-small': 9, 'x-small': 10, small: 13, medium: 16, large: 18, 'x-large': 24, 'xx-large': 32, 'xxx-large': 48 }};
+            const v = t[kw[1].toLowerCase()];
+            if (v) return v;
+        }}
+        const m = /(?:^|\s)(\d+(?:\.\d+)?)(px|pt|pc|in|cm|mm|q|em|rem|ex|ch|vw|vh|vmin|vmax|%)\s*(?:\/|$|\s)/i.exec(s);
+        if (!m) return 10;
+        let v = parseFloat(m[1]);
+        switch (m[2].toLowerCase()) {{
+            case 'px': break;
+            case 'pt': v *= 4 / 3; break;
+            case 'pc': v *= 16; break;
+            case 'in': v *= 96; break;
+            case 'cm': v *= 96 / 2.54; break;
+            case 'mm': v *= 96 / 25.4; break;
+            case 'q': v *= 96 / 101.6; break;
+            case 'em': case 'rem': v *= 16; break;
+            case 'ex': case 'ch': v *= 8; break;
+            case '%': v *= 0.16; break;
+            default: v *= 16; break;  // vw/vh/vmin/vmax: the stub viewport is 16px-based
+        }}
+        return (v > 0 && isFinite(v)) ? v : 10;
+    }}
     function __kyMeasureHookInstall(Cls) {{
         if (!Cls || typeof Cls !== 'function' || !Cls.prototype) return false;
         let holder = null, orig = null, o = Cls.prototype, guard = 0;
@@ -2995,8 +3149,6 @@ fn generate_prelude(persona: &Persona) -> String {
         }}
         if (!holder) return false;
         if (__kyMeasureClasses.indexOf(Cls) < 0) __kyMeasureClasses.push(Cls);
-        if (__kyMeasureHookFn && orig === __kyMeasureHookFn) return true;
-        if (__kyMeasureHooked && __kyMeasureHooked.has(holder)) return true;
         if (!__kyMeasureHookFn) {{
             // A concise METHOD: no own `prototype`, not constructible, own keys
             // exactly [length, name] — Chrome's `measureText` shape.
@@ -3009,14 +3161,19 @@ fn generate_prelude(persona: &Persona) -> String {
                     if (!ok) throw new TypeError('Illegal invocation');
                     let font = '';
                     try {{ font = String(this.font || ''); }} catch (_) {{ font = ''; }}
-                    const sz = /(\d+(?:\.\d+)?)px/.exec(font);
-                    return __kyMakeTextMetrics(String(text), sz ? parseFloat(sz[1]) : 10, font);
+                    return __kyMakeTextMetrics(String(text), __kyFontShorthandPx(font), font);
                 }}
             }}.measureText;
-            __kyMeasureHookFn = hook;
-            __kyInt.__kyMeasureHookFn = hook;
+            // Tagged as native: the repair registers the functions it copies,
+            // but this one is re-installed by fp AFTER that registration, so
+            // it has to carry its own `[native code]` entry or
+            // `ctx.measureText.toString()` leaks the hook's source.
+            __kyMeasureHookFn = __kyNative('measureText', hook);
+            __kyInt.__kyMeasureHookFn = __kyMeasureHookFn;
         }}
-        if (__kyMeasureHooked) __kyMeasureHooked.add(holder);
+        // Identity, not history: the repair may have replaced our function
+        // with the engine's since the last install (see the note above).
+        if (orig === __kyMeasureHookFn) return true;
         return defineProp(holder, 'measureText', {{
             value: __kyMeasureHookFn, configurable: true, writable: true, enumerable: false
         }});
@@ -6441,6 +6598,45 @@ mod tests {
         // every browser: Chrome answers true for a family it has never heard
         // of, because check() only inspects the set's own @font-face rules).
         assert!(!prelude.contains("function __kyFontFamilyOk(font)"));
+    }
+
+    /// W770A: the `measureText` hook has to survive cdp's W109A canvas repair.
+    ///
+    /// The repair deletes every own member of both 2D context prototypes and
+    /// copies the shared base's members back, so a hook installed before it is
+    /// replaced by the engine's `advance = size` method. Measured on the
+    /// b61f9920 pin: `__kyInt.__kyMeasureHookFn` existed and answered 433.512
+    /// for 72px `mmmmmmmmmm` in monospace, while the LIVE `ctx.measureText`
+    /// still answered 720 for every family — the "have I ever installed here?"
+    /// WeakSet guard made the post-repair re-install a no-op. The guard must
+    /// compare the live descriptor, and the hook must be tagged native (the
+    /// repair's registration ran before the re-install).
+    #[test]
+    fn test_w770a_measuretext_hook_survives_canvas_repair() {
+        for profile in PersonaProfile::all() {
+            let prelude = fingerprint_prelude(&Persona::from_profile(*profile, 0x770A_0001));
+            assert!(
+                prelude.contains("orig === __kyMeasureHookFn"),
+                "{}: identity guard",
+                profile.name()
+            );
+            assert!(
+                !prelude.contains("__kyMeasureHooked"),
+                "{}: the install-history guard must be gone",
+                profile.name()
+            );
+            assert!(
+                prelude.contains("__kyNative('measureText', hook)"),
+                "{}: hook must be tagged native",
+                profile.name()
+            );
+            // The engine's repair is wrapped, and the wrapper re-installs.
+            assert!(prelude.contains("I.__kyC2Repair = function () {"), "{}", profile.name());
+            assert!(prelude.contains("__kyMeasureHookInstallAll();"), "{}", profile.name());
+            // `ctx.font` is a CSS shorthand, so the size token may be pt/em/%.
+            assert!(prelude.contains("function __kyFontShorthandPx(shorthand)"), "{}", profile.name());
+            assert!(prelude.contains("case 'pt': v *= 4 / 3; break;"), "{}", profile.name());
+        }
     }
 
     /// `toDataURL` must emit a real (compressed) PNG, not stored blocks.

@@ -2811,6 +2811,37 @@ fn extraction_mode() -> bool {
     crate::scrape_wire::extraction_mode()
 }
 
+/// KYVELIX-W769A: would the W728A heavy-JS hint fire on this document?
+///
+/// The native lazy-DOM path (W498A) is designed for LIGHT script pages. On
+/// every heavy-JS page measured it fails on a legacy/unsupported API
+/// (`document.createEventObject` react.dev, `element.doScroll` usa.gov,
+/// `document.ue_backdetect` amazon.com, an unbound op on aliexpress) and then
+/// pays: (a) the wasted native pass, and (b) a full realm rebuild
+/// (~248-289 ms of prelude install) before the JS shim re-runs the load. Since
+/// the heavy-JS hint already identifies exactly those documents, skip the
+/// native attempt there and go straight to the JS shim (the fail-closed
+/// baseline). `KYVELIX_NATIVE_DOM_HEAVY=1` restores the old attempt.
+fn w769a_heavy_js_doc(html: &str) -> bool {
+    let Some(sel) = jsrt::selector::BackendSelector::global() else {
+        return false;
+    };
+    let thresholds = sel.heavy_js_thresholds();
+    if !thresholds.enabled {
+        return false;
+    }
+    let hints = js_hints_from_html(html);
+    thresholds.is_heavy(&hints)
+}
+
+/// KYVELIX-W769A: opt-out of the heavy-JS native-DOM skip (measurement escape).
+fn native_dom_heavy_forced() -> bool {
+    matches!(
+        std::env::var("KYVELIX_NATIVE_DOM_HEAVY").as_deref(),
+        Ok("1") | Ok("true") | Ok("on") | Ok("yes")
+    )
+}
+
 /// KYVELIX-W405A: opt-in visual-resource block for extraction replay mode B.
 /// When KYVELIX_BLOCK_VISUAL_RESOURCES=1, subresource requests whose
 /// destination is stylesheet/image/font/media (or whose URL carries a visual
@@ -9054,6 +9085,11 @@ impl Dispatcher {
             && !__w431_defer
             && __w431_html
             && crate::native_dom::native_dom_enabled(__extract)
+            // KYVELIX-W769A: skip the native-DOM attempt on heavy-JS documents
+            // (the W728A hint already flags exactly the pages where the native
+            // adapter hits an unsupported legacy API and forces a full realm
+            // rebuild — see `w769a_heavy_js_doc`). Fail-closed to the JS shim.
+            && !(w769a_heavy_js_doc(html) && !native_dom_heavy_forced())
             && iframe_srcs.is_empty()
             && doc
                 .query_selector_all("frame")
@@ -10524,6 +10560,24 @@ impl Dispatcher {
                         final_url, dropped, latched
                     );
                 }
+            }
+            // KYVELIX-W768A: `document.readyState` is NOT pushed from Rust — it
+            // is set by `__kyvelix_dcl` (and its native-DOM wrapper). When the
+            // W723A deadline skipped that dispatch (expired before the lane) or
+            // stopped the timer pump (expired during it), the document was left
+            // at "loading" forever: measured live on the Amazon dp page
+            // (6,697 elements, heavy-JS auto-JSC) — Playwright saw DCL/load but
+            // `document.readyState` never left "loading". Extraction mode has
+            // the same problem from the other side: W376A returns after DCL and
+            // never pumps the queued load task, so readyState stops at
+            // "interactive". Transition the state here WITHOUT dispatching
+            // readystatechange / DCL / load and WITHOUT a job drain — no page JS
+            // is resumed, so the deadline still holds.
+            if __nav_expired() || __extract {
+                let _ = locked.context.eval(
+                    "(function(){try{var d=globalThis.document;if(!d)return;if(d.readyState==='loading'){d.readyState='interactive';}if(d.readyState!=='complete'){d.readyState='complete';}}catch(_){}})()",
+                    "w768a-settle-readystate",
+                );
             }
             // KYVELIX-W53R: Gate force-load on iframe realms being registered.
             // Wait for __kyFrameWindows.length to match iframe element count,

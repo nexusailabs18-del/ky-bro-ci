@@ -2409,6 +2409,7 @@ dependencies = [
  "ipc",
  "jsrt",
  "layout",
+ "libc",
  "media",
  "net",
  "once_cell",

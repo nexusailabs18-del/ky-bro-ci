@@ -9,7 +9,7 @@
 //! use the `cssparser`/`selectors` crates and therefore violate §11.2; they
 //! remain unwired on purpose.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::fmt;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
@@ -2449,10 +2449,23 @@ const STUB_CONTAINER_W: f32 = 1280.0;
 const STUB_CONTAINER_H: f32 = 720.0;
 
 /// KYVELIX-W768A: packed `(w, h)` f32-bits of the persona viewport used by the
-/// extraction-lane stub container proxy. `0` = unset. Set once by layout from
-/// its persona-derived `StubGeometryConfig`; the value is stable for the life
-/// of the process, so every world sees the same stub container geometry.
+/// extraction-lane stub container proxy. `0` = unset. Published by layout from
+/// its persona-derived `StubGeometryConfig`.
+///
+/// KYVELIX-W771A: the per-thread (per-tab) slot below is authoritative for the
+/// tab that published it — W537A gives every tab its own persona viewport, so a
+/// purely process-global stub would let two concurrent tabs with different
+/// personas cross-contaminate their `@container` stub answers. This atomic
+/// stays as the cross-thread fallback, so a thread that never publishes keeps
+/// the pre-W771A process-wide behaviour (and the cold env snapshot is still the
+/// last resort).
 static STUB_CONTAINER_VP: AtomicU64 = AtomicU64::new(0);
+
+thread_local! {
+    /// KYVELIX-W771A: packed `(w, h)` f32-bits published on **this** thread.
+    /// `0` = never published here ⇒ fall back to STUB_CONTAINER_VP.
+    static STUB_CONTAINER_VP_TLS: Cell<u64> = const { Cell::new(0) };
+}
 /// Cold env snapshot fallback (`KYVELIX_SCRAPE_VIEWPORT_SPEC` /
 /// `KYVELIX_SCRAPE_VIEWPORT_WIDTH|HEIGHT`), read once.
 static STUB_CONTAINER_VP_ENV: OnceLock<(f32, f32)> = OnceLock::new();
@@ -2460,20 +2473,26 @@ static STUB_CONTAINER_VP_ENV: OnceLock<(f32, f32)> = OnceLock::new();
 /// Publish the persona viewport the extraction-lane stub container proxy should
 /// use. Non-finite / non-positive values are ignored. Idempotent: repeated
 /// calls with the same persona viewport leave the value unchanged, so the stub
-/// is stable across worlds.
+/// is stable across worlds. KYVELIX-W771A: the value is stored per thread (the
+/// publishing tab) and mirrored into the process-wide fallback.
 pub fn set_container_stub_viewport(width: f32, height: f32) {
     if !(width.is_finite() && width > 0.0 && height.is_finite() && height > 0.0) {
         return;
     }
     let packed = ((width.to_bits() as u64) << 32) | height.to_bits() as u64;
+    STUB_CONTAINER_VP_TLS.with(|c| c.set(packed));
     STUB_CONTAINER_VP.store(packed, Ordering::Relaxed);
 }
 
-/// The stub container viewport: the published persona viewport, else the cold
+/// The stub container viewport: the viewport published on this thread (W771A),
+/// else the last one published anywhere, else the cold
 /// `KYVELIX_SCRAPE_VIEWPORT_SPEC` / `…_WIDTH|HEIGHT` env snapshot, else
-/// 1280×720. Read once per process ⇒ stable across worlds.
+/// 1280×720. Stable across worlds for a given tab/persona.
 pub fn container_stub_viewport() -> (f32, f32) {
-    let packed = STUB_CONTAINER_VP.load(Ordering::Relaxed);
+    let mut packed = STUB_CONTAINER_VP_TLS.with(|c| c.get());
+    if packed == 0 {
+        packed = STUB_CONTAINER_VP.load(Ordering::Relaxed);
+    }
     if packed != 0 {
         return (
             f32::from_bits((packed >> 32) as u32),

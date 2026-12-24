@@ -167,6 +167,50 @@ fn w768a_extraction_stub_is_persona_derived_and_stable() {
 }
 
 #[test]
+fn w771a_orientation_and_aspect_ratio_queries() {
+    // A `size` container reports both axes, so `orientation` and the
+    // `aspect-ratio` range form are answered from the measured content box.
+    let (doc, styles, _tree) = styles_and_doc(
+        "<body><div class='land'><span class='a'>a</span></div>\
+                <div class='port'><span class='b'>b</span></div></body>",
+        ".land { container-type: size; width: 600px; height: 300px }\
+         .port { container-type: size; width: 300px; height: 600px }\
+         @container (orientation: landscape) { .a { color: rgb(11, 0, 0) } }\
+         @container (orientation: portrait) { .b { color: rgb(12, 0, 0) } }\
+         @container (aspect-ratio > 1/1) { .a { background-color: rgb(0, 11, 0) } }",
+    );
+    assert_eq!(color(&styles, &doc, ".a").as_deref(), Some("rgb(11, 0, 0)"), "600x300 landscape");
+    assert_eq!(color(&styles, &doc, ".b").as_deref(), Some("rgb(12, 0, 0)"), "300x600 portrait");
+    let a = doc.query_selector_all(".a").unwrap()[0];
+    assert_eq!(
+        styles[a.as_u32() as usize].get("background-color"),
+        Some("rgb(0, 11, 0)"),
+        "aspect-ratio 2/1 > 1/1"
+    );
+}
+
+#[test]
+fn w771a_stub_viewport_is_per_tab() {
+    // W537A gives every tab its own persona viewport; the extraction-lane stub
+    // container proxy must follow the tab that published it, never whichever
+    // tab published last (W771A thread-local).
+    css::set_container_stub_viewport(600.0, 400.0);
+    assert_eq!(css::container_stub_viewport(), (600.0, 400.0));
+    let other = std::thread::spawn(|| {
+        css::set_container_stub_viewport(1600.0, 900.0);
+        css::container_stub_viewport()
+    })
+    .join()
+    .unwrap();
+    assert_eq!(other, (1600.0, 900.0), "second tab sees its own viewport");
+    assert_eq!(
+        css::container_stub_viewport(),
+        (600.0, 400.0),
+        "first tab's stub is untouched"
+    );
+}
+
+#[test]
 fn w768a_no_container_rules_single_pass_geometry_unchanged() {
     // A page without container queries keeps the exact pre-W768A geometry.
     let doc = parse_html("<body><div class='a'>hi</div></body>");

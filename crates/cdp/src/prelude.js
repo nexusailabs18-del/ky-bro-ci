@@ -19670,6 +19670,41 @@ function __kyCssIsRendered(el) {
         let __kyItCx = null;
         // Shared read-only empty declaration map (no inline style at all).
         const __KY_IT_EMPTY_DECLS = Object.create(null);
+        // KYVELIX-W768A: epoch-keyed caches for innerText.
+        //
+        // WHY: a single `document.body.innerText` on the Amazon dp page
+        // (6,697 elements) measured 12.6-14.1 s (2 ms on example.com/HN). The
+        // per-pass W674A/W698A memo is only alive for ONE call, so every call
+        // re-ran the seven-property cascade for every element (rule matching,
+        // `el.matches`, string normalisation) and the lazy-CSS visibility
+        // batch was the dominant first-call cost. The result is a pure
+        // function of the DOM + stylesheet + viewport state, all of which the
+        // W463A epochs already track exactly:
+        //   * `__kyItStyleCache` — element -> {ce, se, lz, d}: the element's
+        //     cascade restricted to the seven properties innerText reads,
+        //     shared across calls until the CSS/structure epoch moves;
+        //   * `__kyItResultCache` — element -> {de, ce, se, lz, vw, vh, v}:
+        //     the rendered-text result, so a repeated read on an unchanged
+        //     document is a WeakMap hit (the 2nd/3rd Amazon probes).
+        // Both are WeakMaps (no own properties leak onto DOM objects, and a
+        // detached element's entries are collectable).
+        const __kyItStyleCache = new WeakMap();
+        const __kyItResultCache = new WeakMap();
+        // Filter a full cascade result (`el._kyCascCache`, populated by the
+        // page's own getComputedStyle calls during load) down to the seven
+        // properties innerText reads. Returns null when the cache is absent or
+        // for a different epoch so the caller falls back to the fast index.
+        function __kyItFromCascCache(el, ce, se) {
+            let c = null;
+            try { c = el._kyCascCache; } catch (_) { return null; }
+            if (!c || c.ce !== ce || c.se !== se || !c.d) return null;
+            const src = c.d;
+            const out = Object.create(null);
+            for (const k of Object.keys(src)) {
+                if (__KY_IT_FAST_PROPS[k]) out[k] = src[k];
+            }
+            return out;
+        }
         function __kyItNewCx() {
             let inlineOnly = false;
             try { inlineOnly = __kyScrapeLazyCssOn(); } catch (_) { inlineOnly = false; }
@@ -20000,17 +20035,32 @@ function __kyCssIsRendered(el) {
         function __kyItDecls(el) {
             const cx = __kyItCx;
             if (cx) { const hit = cx.d.get(el); if (hit !== undefined) return hit; }
+            // KYVELIX-W768A: cross-call epoch cache (the seven properties only).
+            const __ce = __kyCssEpoch, __se = __kyStructEpoch;
+            const __lz = (cx && cx.inlineOnly) ? 1 : 0;
+            try {
+                const sc = __kyItStyleCache.get(el);
+                if (sc && sc.ce === __ce && sc.se === __se && sc.lz === __lz) {
+                    if (cx) { try { cx.d.set(el, sc.d); } catch (_) {} }
+                    return sc.d;
+                }
+            } catch (_) {}
             let d = null;
             try {
                 if (cx && cx.inlineOnly) d = __kyItInlineDecls(el);
                 else if (cx) {
-                    d = __kyItFastDecls(cx, el);
+                    // KYVELIX-W768A: reuse the full cascade the page's own
+                    // getComputedStyle already computed for this element (same
+                    // epoch), filtered to the seven props — no rule matching.
+                    d = __kyItFromCascCache(el, __ce, __se);
+                    if (d === null) d = __kyItFastDecls(cx, el);
                     if (d === null || d === undefined) d = __kyCssCascadeDecls(el);
                 }
                 else d = __kyCssCascadeDecls(el);
             } catch (_) { d = null; }
             if (!d) d = __KY_IT_EMPTY_DECLS;
             if (cx) { try { cx.d.set(el, d); } catch (_) {} }
+            try { __kyItStyleCache.set(el, { ce: __ce, se: __se, lz: __lz, d: d }); } catch (_) {}
             return d;
         }
         // The element's used `display` (own declaration else UA default),
@@ -20301,6 +20351,18 @@ function __kyCssIsRendered(el) {
                     }
                 } catch (_) {}
             }
+            // KYVELIX-W768A: a subtree that is not being rendered generates NO
+            // boxes, so it contributes no innerText items — skip it instead of
+            // walking every descendant with `rendered=false` (the old code did
+            // exactly that, paying the full per-element cost for nothing). On
+            // the Amazon dp page most of the 6,697 elements live under
+            // `display:none` menus/footers, so this removes the bulk of the
+            // walk. Safe: `emit` below is already false for `!rendered`, and a
+            // descendant can never re-enter rendering under a display:none /
+            // hidden / nobox ancestor (html spec "being rendered" requires
+            // every ancestor to have a box). `visibility:hidden` is NOT a
+            // short-circuit — a descendant may set `visibility:visible`.
+            if (!rendered) return;
             // white-space is inherited, so an element without its own
             // declaration normally takes the parent's used value — but the UA
             // sheet gives <pre>/<listing>/<xmp>/<plaintext> `pre` and
@@ -20506,6 +20568,24 @@ function __kyCssIsRendered(el) {
             // innerText / outerText are not supported on SVG or MathML
             // elements (WPT getter-tests.js "Support on non-HTML elements").
             if (el.namespaceURI === SVG_NS || el.namespaceURI === MATH_NS) return undefined;
+            // KYVELIX-W768A: epoch-keyed result memo. A repeated innerText on a
+            // document that has not mutated (and whose stylesheets/viewport are
+            // unchanged) is a WeakMap hit — this is the 12.6 s -> O(1) path for
+            // the second and later Amazon probes (and for pages that read
+            // innerText during hydration). The key is the W463A DOM/CSS/
+            // structure epoch triple plus the lazy-CSS gate state and the
+            // document's media-query viewport, so ANY mutation, stylesheet
+            // change, gate escalation or resize recomputes.
+            let __de = -1, __ce = -1, __se = -1, __lz = -1, __vw = 0, __vh = 0;
+            try {
+                __de = __kyDomEpoch; __ce = __kyCssEpoch; __se = __kyStructEpoch;
+                __lz = __kyScrapeLazyCssOn() ? 1 : 0;
+                const __vp = __kyCssViewportFor(el.ownerDocument);
+                __vw = (__vp && __vp.w) || 0; __vh = (__vp && __vp.h) || 0;
+                const __hit = __kyItResultCache.get(el);
+                if (__hit && __hit.de === __de && __hit.ce === __ce && __hit.se === __se &&
+                    __hit.lz === __lz && __hit.vw === __vw && __hit.vh === __vh) return __hit.v;
+            } catch (_) {}
             // KYVELIX-W674A: one pass-local style/visibility context for the
             // whole call (memoized cascade + used display, inline-only when the
             // lazy-CSS gate is still pending). KYVELIX-W698A: the PREVIOUS
@@ -20516,11 +20596,30 @@ function __kyCssIsRendered(el) {
             // context into the next call either.
             const __kyItPrevCx = __kyItCx;
             __kyItCx = __kyItNewCx();
+            let __out;
             try {
-                return __kyItTextIn(el);
+                __out = __kyItTextIn(el);
             } finally {
                 __kyItCx = __kyItPrevCx;
             }
+            try {
+                if (typeof __out === 'string') {
+                    // KYVELIX-W768A: re-read the epochs AFTER the walk. The first
+                    // call can materialize deferred sheets / lazy structures
+                    // that bump the CSS or structure epoch; the result is still
+                    // valid for that final state, so key it there and the NEXT
+                    // call is a WeakMap hit. The DOM epoch must not have moved
+                    // (a re-entrant page mutation could have raced the walk and
+                    // made the collected items stale), in which case the old key
+                    // is kept and the entry simply never matches.
+                    try {
+                        const __de2 = __kyDomEpoch, __ce2 = __kyCssEpoch, __se2 = __kyStructEpoch;
+                        if (__de2 === __de) { __de = __de2; __ce = __ce2; __se = __se2; }
+                    } catch (_) {}
+                    __kyItResultCache.set(el, { de: __de, ce: __ce, se: __se, lz: __lz, vw: __vw, vh: __vh, v: __out });
+                }
+            } catch (_) {}
+            return __out;
         }
         function __kyItTextIn(el) {
             // KYVELIX-W416A: when lazy CSS is pending (no sheet materialized),
@@ -59102,7 +59201,14 @@ __kyInt.__kyvelix_dcl = function() {
         const __parts = (__KY_T2_A + '|' + __KY_T2_B).split('|');
         const __carrier = 'Ev~ent'.replace('~', '');
         for (const __p of __parts) {
+            // KYVELIX-W772A: `replace` removes only the FIRST `~`, so a token
+            // that lost its `|` separator keeps one and used to publish a
+            // global literally named `NodeIteratorNod~eList` (W763A
+            // `globals-no-leak`). The separators are fixed (32 of them); this
+            // guard keeps an empty or `~`-bearing token from ever becoming a
+            // global if the table is edited carelessly again.
             const __n = __p.replace('~', '');
+            if (!__n || __n.indexOf('~') >= 0) continue;
             if (__n.indexOf('__ky') === 0) continue;
             const __d = Object.getOwnPropertyDescriptor(globalThis, __n);
             if (__d && (__d.get || __d.value !== undefined)) continue;

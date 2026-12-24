@@ -135,6 +135,18 @@ fn w561a_no_env_writes_across_threads_personas_and_layout_consumers() {
 
     // Reader threads: consume active viewport explicitly into layout; verify
     // thread-local override isolation and cold env snapshot stability.
+    //
+    // KYVELIX-W764A: pin the slot before the readers exist and make each
+    // reader do at least ONE iteration (`do … while` shape below).
+    // The liveness assertion used to depend on readers being scheduled while
+    // the writers were still running: on a loaded box the four writer threads
+    // can finish all 2000 iterations first, `stop` flips, and every reader
+    // then exits its `while` on the first check with `reads == 0` — a false
+    // FAIL in CI ("readers must observe active viewport", fp job
+    // ba07db98daca4b724b087d102a8b2b441b2fb76c) with no product regression.
+    // No writer ever publishes `None`, so a pinned `Some` keeps every
+    // iteration meaningful while preserving the env-immutability contract.
+    scrape::publish_active_viewport(Some(views[0]));
     let mut readers = Vec::new();
     for i in 0..3usize {
         let views = Arc::clone(&views);
@@ -145,7 +157,14 @@ fn w561a_no_env_writes_across_threads_personas_and_layout_consumers() {
             let doc = dom::parse_html("<!doctype html><html><body><div id=x>x</div></body></html>");
             let root = doc.document_element().unwrap();
             let local = views[(i + 1) % views.len()];
-            while !stop.load(Ordering::Relaxed) {
+            // Bounded: a reader that cannot observe a viewport must not spin
+            // forever (the slot is pinned Some above, so the normal path exits
+            // as soon as `stop` flips).
+            let mut spins = 0usize;
+            while (!stop.load(Ordering::Relaxed) || reads.load(Ordering::Relaxed) == 0)
+                && spins < 100_000
+            {
+                spins += 1;
                 let Some(v) = scrape::active_scrape_viewport() else { continue };
                 let complete = views.iter().any(|x| *x == v);
                 let sg = stub_geometry_for_node(&doc, root, &to_layout_cfg(v));
