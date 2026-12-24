@@ -257,3 +257,42 @@ window.__clone = !!c;
     assert_eq!(out["added"], serde_json::json!(1), "no duplicated appendChild: {out}");
     restore_env(saved);
 }
+
+/// A client-rendered page wipes its server-rendered content and rebuilds it
+/// from JS. If the native attempt destroys most of the inline-visible text the
+/// page would silently end up EMPTY (react.dev: 8,383 -> 0 chars, 99 elements,
+/// no exception), so the wipe must route into the same single fresh-realm
+/// fallback as an unsupported API.
+#[tokio::test]
+async fn wka4_content_wipe_falls_back() {
+    let _serial = ENV_SERIAL.lock().await;
+    let saved = enable_native();
+    let (_port, ws_url) = start_server().await;
+    let (mut ws, session) = open_page(&ws_url).await;
+
+    let filler = "server rendered text ".repeat(20); // > 200 inline chars
+    let page = format!(
+        r#"<!doctype html><html><body><div id="root">{filler}</div>
+<script>
+var r = document.getElementById('root');
+r.textContent = '';
+r.textContent = 'rebuilt';
+window.__runs = (window.__runs || 0) + 1;
+</script></body></html>"#
+    );
+    nav_data(&mut ws, &session, 9, &page).await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+
+    let v = eval_value(
+        &mut ws,
+        &session,
+        10,
+        "(function(){var I=globalThis[Symbol.for('kyvelix.internal')]||{};var r=document.getElementById('root');return JSON.stringify({runs:window.__runs,native:!!I.__kyNativeDomActive,text:r?r.textContent:null});})()",
+    )
+    .await;
+    let out: serde_json::Value = serde_json::from_str(v.as_str().unwrap()).unwrap();
+    assert_eq!(out["runs"], serde_json::json!(1), "script ran once in the fresh realm: {out}");
+    assert_eq!(out["native"], serde_json::json!(false), "wipe falls back to the shim: {out}");
+    assert_eq!(out["text"], serde_json::json!("rebuilt"), "rebuilt content present: {out}");
+    restore_env(saved);
+}
