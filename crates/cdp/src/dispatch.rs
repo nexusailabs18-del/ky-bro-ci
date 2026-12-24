@@ -8048,7 +8048,15 @@ impl Dispatcher {
                     .get(target_id)
                     .and_then(|s| s.cookie_jar.header_for(&parsed))
             };
-            let mut req = build_nav_request(&parsed, referrer, &user_agent);
+            // KYVELIX-W776A: the client-hint trio + `Accept-Language` come
+            // from the SAME persona that molds the TLS ClientHello and the JS
+            // surface (hard constraint 3), so `sec-ch-ua` can never drift from
+            // `navigator.userAgentData`.
+            let nav_persona = {
+                let profile = *self.active_profile.read().await;
+                persona_for(profile)
+            };
+            let mut req = build_nav_request(&parsed, referrer, &user_agent, &nav_persona);
             if let Some(c) = cookie_header {
                 req.headers.append("Cookie", c);
             }
@@ -26971,21 +26979,105 @@ async fn fetch_subresource(url: &str, user_agent: &str, identity: &str) -> Optio
     join.ok()
 }
 
+/// Chrome 131's `Accept-Language` serialisation for a persona's language list.
+///
+/// Captured: a stock Chrome with `navigator.languages === ["en-US"]` sends
+/// `Accept-Language: en-US,en;q=0.9` — the base language is ALWAYS offered a
+/// second time at `q=0.9` (Chrome's `HttpUtil::GenerateAcceptLanguageHeader`).
+/// A naive join of the persona list would emit a bare `en-US` and be a visible
+/// divergence, so the rule lives here:
+///
+/// * the primary language first (no `q`),
+/// * its base subtag (`en` for `en-US`) at `q=0.9` unless it IS the primary,
+/// * every remaining language at `q=0.9`, duplicates skipped.
+fn chrome_accept_language(languages: &[String]) -> String {
+    fn push(tok: String, out: &mut Vec<String>) {
+        let name = tok
+            .split(';')
+            .next()
+            .unwrap_or("")
+            .trim()
+            .to_ascii_lowercase();
+        if name.is_empty()
+            || out
+                .iter()
+                .any(|e| e.split(';').next().unwrap_or("").eq_ignore_ascii_case(&name))
+        {
+            return;
+        }
+        out.push(tok);
+    }
+    if languages.is_empty() {
+        return "en-US,en;q=0.9".to_string();
+    }
+    let mut out: Vec<String> = Vec::new();
+    let primary = languages[0].clone();
+    push(primary.clone(), &mut out);
+    if let Some((base, _)) = primary.split_once('-') {
+        push(format!("{base};q=0.9"), &mut out);
+    }
+    for l in &languages[1..] {
+        push(format!("{l};q=0.9"), &mut out);
+    }
+    out.join(",")
+}
+
 /// Build a Chrome-131-shaped navigation GET request.
-fn build_nav_request(url: &url::Url, referrer: Option<&str>, user_agent: &str) -> NetRequest {
+///
+/// KYVELIX-W776A: the emitted head is now the exact ordered list Chrome 131
+/// writes for a top-level document navigation, pinned by
+/// `crates/cdp/tests/w776a_nav_head.rs` against the two captured goldens
+/// (`crates/net/tests/fixtures/request-will-be-sent/wire-order.json`
+/// `document-navigation` and `tests/chrome-reference/chrome/h2.json` frame 0):
+///
+/// ```text
+/// sec-ch-ua, sec-ch-ua-mobile, sec-ch-ua-platform, Accept-Language,
+/// Upgrade-Insecure-Requests, User-Agent, Accept,
+/// sec-fetch-site, sec-fetch-mode, sec-fetch-user, sec-fetch-dest,
+/// [Referer], Accept-Encoding (net), priority (net)
+/// ```
+///
+/// Three measured W773A diffs are fixed here, all of them caller-side (net was
+/// already Chrome-faithful: it appends `Accept-Encoding` after the caller's
+/// headers and the h2 transport appends `priority: u=0, i` last, and its
+/// `fetch_metadata::splice` defers to a caller-set `Sec-Fetch-*` pair):
+///
+/// 1. the `sec-ch-ua*` client-hint trio is present — values come from the
+///    active `fp` persona (`net_dispatch::PersonaHeaders`), never hardcoded
+///    (readme.md hard constraint 3: profile-consistent everywhere);
+/// 2. **no `Cache-Control`** — Chrome sends none on a normal navigation (it
+///    only appears on a form POST; see the `form-post` row of the golden);
+/// 3. the `Sec-Fetch-*` group is ordered site, mode, user, dest.
+///
+/// `persona` supplies the client hints + language list (so `sec-ch-ua` can
+/// never drift from `navigator.userAgentData`); `user_agent` is passed
+/// separately because `Emulation.setUserAgentOverride` may override the UA
+/// without touching the rest of the persona surface.
+pub fn build_nav_request(
+    url: &url::Url,
+    referrer: Option<&str>,
+    user_agent: &str,
+    persona: &Persona,
+) -> NetRequest {
+    let hints = net_dispatch::PersonaHeaders::from_persona(persona);
+    let accept_language = chrome_accept_language(&persona.languages);
     let mut req = NetRequest::get(url.clone());
+    req.headers.append("sec-ch-ua", hints.sec_ch_ua.as_str());
+    req.headers
+        .append("sec-ch-ua-mobile", hints.sec_ch_ua_mobile.as_str());
+    req.headers
+        .append("sec-ch-ua-platform", hints.sec_ch_ua_platform.as_str());
+    req.headers.append("Accept-Language", accept_language);
+    req.headers.append("Upgrade-Insecure-Requests", "1");
     req.headers.append("User-Agent", user_agent);
     req.headers.append(
         "Accept",
         "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7",
     );
-    req.headers.append("Accept-Language", "en-US,en;q=0.9");
-    req.headers.append("Cache-Control", "max-age=0");
-    req.headers.append("Upgrade-Insecure-Requests", "1");
-    req.headers.append("Sec-Fetch-Dest", "document");
-    req.headers.append("Sec-Fetch-Mode", "navigate");
     req.headers.append("Sec-Fetch-Site", "none");
+    req.headers.append("Sec-Fetch-Mode", "navigate");
     req.headers.append("Sec-Fetch-User", "?1");
+    req.headers.append("Sec-Fetch-Dest", "document");
     if let Some(r) = referrer {
         if !r.is_empty() {
             req.headers.append("Referer", r);
