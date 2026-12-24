@@ -53,6 +53,13 @@ pub mod w425;
 /// discriminator), derived fixtures (ecom-no-img / ecom64 / large-no-img),
 /// `[perf] parseFragment spans` attribution and per-request-type rollups.
 pub mod w434;
+/// KYVELIX-WKA15: artifact-runnable W434 extraction-resource-policy gate —
+/// `kyvelix-gate-runner w434` (alias `policy`). Embeds its own clean /
+/// external-resource fixture corpus, drives the shipped engine over CDP in
+/// extraction, extraction+visual-block and full-render (negative control)
+/// modes, and reuses the [`w434`] policy predicates so "0 violations" can be
+/// re-derived from a release artifact instead of a source build.
+pub mod policy_gate;
 /// KYVELIX-W453A: async content readiness contract (visible-text predicate +
 /// timer/task/DOM quiescence, bounded grace) and deterministic async fixtures.
 pub mod async_ready;
