@@ -173,8 +173,14 @@ fn default_quotas_per_storage_type_and_origin_totals() {
 fn report_and_spoofed_estimate() {
     let qm = QuotaManager::new();
 
-    // Defaults before anything is set.
-    assert_eq!(qm.get_spoofed_estimate(), (100 * MB, MB));
+    // KYVELIX-W754A: defaults before anything is set are disk-derived
+    // (60 % of the storage volume) with ZERO usage, matching Chrome 131 on a
+    // fresh profile (`398730443980` / `0` on this host). The old fixed
+    // `(100 MiB, 1 MiB)` pair was itself the tell.
+    let (default_quota, default_usage) = qm.get_spoofed_estimate();
+    assert_eq!(default_usage, 0, "fresh profile must report zero usage");
+    assert_eq!(default_quota, stor::default_quota_bytes());
+    assert_ne!(default_quota, 100 * MB, "100 MiB fixed quota is a tell");
     assert!(qm.get_spoofed_usage_details().is_empty());
 
     let mut details = std::collections::HashMap::new();

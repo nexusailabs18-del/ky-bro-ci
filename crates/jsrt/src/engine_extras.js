@@ -1,0 +1,587 @@
+// KYVELIX-W755A — engine-level web-surface extras, installed once per context
+// by BOTH backends (QuickJS via a process-cached bytecode unit, JSC by direct
+// eval) BEFORE any consumer prelude (cdp console/dom prelude, fp prelude,
+// worker prelude, test262 runner prelude).
+//
+// Why this lives in jsrt: these are *engine* surfaces, not fingerprint ones.
+//  1. `performance.timeOrigin` — quickjs-ng seeds it with CLOCK_MONOTONIC ms
+//     since boot (`js__hrtime_ns()/1e6`, csrc/quickjs.c `JS_AddPerformance`),
+//     so on the QuickJS backend `Date.now() - (timeOrigin + now())` was
+//     ~1.8e12 ms (a 57-year clock skew, W750A HIGH #4) and `timeOrigin` was
+//     `1970-01-07`. JavaScriptCore ships no `performance` at all, so the dom
+//     prelude synthesises one — but only when the global is absent. Both are
+//     fixed here: a real epoch `timeOrigin` (the navigation/world start) with
+//     a monotonic `now()` measured from it, on every backend, before any
+//     prelude can capture the wrong one.
+//  2. `console` — quickjs-ng has no console (no quickjs-libc); the cdp console
+//     prelude installs log/info/warn/error only, leaving the other 18 standard
+//     methods absent (W750A/W752A: `typeof console.debug === 'undefined'`).
+//     The full surface is installed here; the cdp prelude keeps ownership of
+//     the four logging levels (it rebinds them to the CDP host fn) and every
+//     other method routes through the same host fn at call time.
+//  3. `Intl` — the persona carries a timezone + locale (the fp prelude
+//     publishes them on the internal registry). A real ICU `Intl` (JSC)
+//     otherwise answers with the *host* zone/locale (`timeZone: "UTC"` next to
+//     `getTimezoneOffset() === -60`, W750A HIGH #10) and a locale-blind shim
+//     (QuickJS) formats every locale as en-US (W750A HIGH #11). The fixup
+//     defaults `timeZone`/`locales` from the persona at call time and, when
+//     the installed implementation is provably locale-blind, installs
+//     locale-correct date/number/list formatters.
+//
+// Everything is IIFE-wrapped (no globals leak), idempotent, and re-runnable:
+// `__kyEngineFixups()` is re-invoked after every prelude install so a prelude
+// that installs `Intl` later (fp) is picked up too.
+(function () {
+  'use strict';
+  var G = globalThis;
+  var SYM = Symbol.for('kyvelix.internal');
+  function registry() {
+    try {
+      var o = G[SYM];
+      if (!o) { o = Object.create(null); G[SYM] = o; }
+      return o;
+    } catch (e) { return null; }
+  }
+  var INT = registry();
+  if (!INT) return;
+  if (INT.__kyEngineExtras === 1) {
+    // Already installed in this realm: just re-apply the fixups.
+    try { if (typeof INT.__kyEngineFixups === 'function') INT.__kyEngineFixups(); } catch (e) {}
+    return;
+  }
+  INT.__kyEngineExtras = 1;
+
+  var defineProperty_ = Object.defineProperty;
+  var getOPD_ = Object.getOwnPropertyDescriptor;
+  var WeakMap_ = WeakMap;
+
+  function def(o, k, d) {
+    try { defineProperty_(o, k, d); return true; } catch (e) { return false; }
+  }
+  function hide(o, k, v) {
+    return def(o, k, { value: v, writable: true, enumerable: false, configurable: true });
+  }
+
+  // ------------------------------------------------------------------
+  // Native-form masking. `Function.prototype.toString` on a JS-source
+  // function is a liveness tell (W105A); every function installed below is
+  // registered so it serialises as `function name() { [native code] }`. The
+  // chain delegates to whatever `toString` was there before (the QuickJS
+  // conformance shims install theirs at context creation too), so user
+  // source keeps reporting verbatim.
+  // ------------------------------------------------------------------
+  var mask = INT.__kyEngineMask;
+  if (!(mask instanceof WeakMap_)) {
+    mask = new WeakMap_();
+    INT.__kyEngineMask = mask;
+    (function chainToString() {
+      var FP = Function.prototype;
+      var prev = FP.toString;
+      if (typeof prev !== 'function') return;
+      function toString() {
+        var n = mask.get(this);
+        if (n !== undefined) return 'function ' + n + '() { [native code] }';
+        return prev.call(this);
+      }
+      try { mask.set(toString, 'toString'); } catch (e) {}
+      def(FP, 'toString', { value: toString, writable: true, enumerable: false, configurable: true });
+    })();
+  }
+  function native(fn, name, length) {
+    try { mask.set(fn, name); } catch (e) {}
+    try {
+      if (fn.name !== name) defineProperty_(fn, 'name', { value: name, configurable: true });
+    } catch (e) {}
+    if (typeof length === 'number') {
+      try { defineProperty_(fn, 'length', { value: length, configurable: true }); } catch (e) {}
+    }
+    return fn;
+  }
+
+  // ------------------------------------------------------------------
+  // 1. performance
+  // ------------------------------------------------------------------
+  (function installPerformance() {
+    var P = null;
+    try { P = G.performance; } catch (e) {}
+    var nativeNow = (P && typeof P.now === 'function') ? P.now : null;
+    // Already epoch-anchored (a previous install, or a prelude that ran
+    // first): leave it alone.
+    try {
+      if (P && typeof P.timeOrigin === 'number' && P.timeOrigin > 1e12) return;
+    } catch (e) {}
+    var perf = {};
+    var origin = null;
+    var t0 = null;
+    function mono() {
+      if (nativeNow) {
+        try { return nativeNow.call(P); } catch (e) { /* fall through */ }
+      }
+      return Date.now();
+    }
+    // A sub-millisecond component: a real HR clock has one, and
+    // `Number.isInteger(performance.timeOrigin)` is false in Chrome. Only
+    // synthesised when the underlying clock is integer-resolution.
+    var frac = 0;
+    try {
+      var probe = mono() % 1;
+      frac = (probe > 0 && probe < 1) ? probe : Math.random();
+    } catch (e) { frac = 0; }
+    function nowImpl() {
+      if (t0 === null) t0 = mono();
+      var v = mono() - t0;
+      return (v >= 0) ? v : 0;
+    }
+    var nowFn = native(function now() { return nowImpl(); }, 'now', 0);
+    var originGetter = native(function () {
+      if (origin === null) {
+        try { origin = Date.now() - nowImpl() - frac; } catch (e) { origin = Date.now(); }
+      }
+      return origin;
+    }, 'get timeOrigin', 0);
+    def(perf, 'timeOrigin', { configurable: true, enumerable: true, get: originGetter });
+    def(perf, 'now', { value: nowFn, writable: true, enumerable: true, configurable: true });
+    var ok = def(G, 'performance', { value: perf, writable: true, enumerable: true, configurable: true });
+    if (!ok) { try { G.performance = perf; } catch (e) {} }
+  })();
+
+  // ------------------------------------------------------------------
+  // 2. console — the standard surface. The cdp console prelude rebinds
+  //    log/info/warn/error onto the CDP host fn; everything else routes
+  //    through the same host fn, looked up at call time.
+  // ------------------------------------------------------------------
+  (function installConsole() {
+    var c = null;
+    try { c = G.console; } catch (e) {}
+    if (!c || (typeof c !== 'object' && typeof c !== 'function')) {
+      c = {};
+      def(G, 'console', { value: c, writable: true, enumerable: false, configurable: true });
+    }
+    function hostLog(level, args) {
+      try {
+        var I = G[SYM];
+        var f = I && I.__kyvelix_console_log;
+        if (typeof f !== 'function') return;
+        var out = [];
+        for (var i = 0; i < args.length; i++) {
+          var a = args[i];
+          try {
+            if (a instanceof Error) out.push(a.name + ': ' + a.message + ' @ ' + String(a.stack).slice(0, 300));
+            else out.push(JSON.stringify(a));
+          } catch (e) { try { out.push(String(a)); } catch (e2) { out.push('[unserializable]'); } }
+        }
+        f(level, out);
+      } catch (e) {}
+    }
+    var depth = 0;
+    var timers = Object.create(null);
+    var counters = Object.create(null);
+    function pad() { var s = ''; for (var i = 0; i < depth; i++) s += '  '; return s; }
+    function method(level, name, fn) {
+      if (typeof c[name] === 'function') return; // a real/native implementation wins
+      hide(c, name, native(fn, name, 0));
+    }
+    function noop() {}
+    var joinArgs = function (args) {
+      var parts = [];
+      for (var i = 0; i < args.length; i++) parts.push(args[i]);
+      return parts;
+    };
+    method('log', 'log', function () { hostLog('log', arguments); });
+    method('info', 'info', function () { hostLog('info', arguments); });
+    method('warn', 'warn', function () { hostLog('warn', arguments); });
+    method('error', 'error', function () { hostLog('error', arguments); });
+    method('debug', 'debug', function () { hostLog('debug', arguments); });
+    method('info', 'dir', function (o) { hostLog('info', [o]); });
+    method('info', 'dirxml', function (o) { hostLog('info', [o]); });
+    method('info', 'trace', function () {
+      var parts = ['Trace:'];
+      for (var i = 0; i < arguments.length; i++) parts.push(arguments[i]);
+      hostLog('info', parts);
+      try { hostLog('info', [String(new Error().stack)]); } catch (e) {}
+    });
+    method('info', 'table', function (data) {
+      try {
+        var rows = [];
+        if (data && typeof data === 'object' && typeof data.length === 'number') {
+          for (var i = 0; i < data.length; i++) rows.push(JSON.stringify(data[i]));
+        } else if (data && typeof data === 'object') {
+          for (var k in data) rows.push(k + ': ' + JSON.stringify(data[k]));
+        } else rows.push(String(data));
+        hostLog('info', [rows.join('\n')]);
+      } catch (e) {}
+    });
+    method('info', 'group', function () {
+      if (arguments.length) { var a = joinArgs(arguments); a.unshift(pad()); hostLog('info', a); }
+      depth++;
+    });
+    method('info', 'groupCollapsed', function () {
+      if (arguments.length) { var a = joinArgs(arguments); a.unshift(pad()); hostLog('info', a); }
+      depth++;
+    });
+    method('info', 'groupEnd', function () { if (depth > 0) depth--; });
+    method('error', 'assert', function (cond) {
+      if (cond) return;
+      var rest = [];
+      for (var i = 1; i < arguments.length; i++) rest.push(arguments[i]);
+      if (!rest.length) rest.push('console.assert');
+      rest.unshift('Assertion failed:');
+      hostLog('error', rest);
+    });
+    method('info', 'count', function (label) {
+      var k = (label === undefined) ? 'default' : String(label);
+      counters[k] = (counters[k] || 0) + 1;
+      hostLog('info', [k + ': ' + counters[k]]);
+    });
+    method('info', 'countReset', function (label) {
+      counters[(label === undefined) ? 'default' : String(label)] = 0;
+    });
+    method('info', 'time', function (label) {
+      timers[(label === undefined) ? 'default' : String(label)] = Date.now();
+    });
+    method('info', 'timeLog', function (label) {
+      var k = (label === undefined) ? 'default' : String(label);
+      if (timers[k] === undefined) return;
+      var rest = [k + ': ' + (Date.now() - timers[k]) + ' ms'];
+      for (var i = 1; i < arguments.length; i++) rest.push(arguments[i]);
+      hostLog('info', rest);
+    });
+    method('info', 'timeEnd', function (label) {
+      var k = (label === undefined) ? 'default' : String(label);
+      if (timers[k] === undefined) return;
+      var d = Date.now() - timers[k];
+      delete timers[k];
+      hostLog('info', [k + ': ' + d + ' ms']);
+    });
+    method('info', 'timeStamp', noop);
+    method('info', 'clear', noop);
+    method('info', 'profile', noop);
+    method('info', 'profileEnd', noop);
+    // WebKit-only devtools methods (JavaScriptCore's console) are not part of
+    // the Chrome console surface: their presence is a "not Chrome" tell.
+    try {
+      var wk = ['record', 'recordEnd', 'screenshot', 'takeHeapSnapshot'];
+      for (var wi = 0; wi < wk.length; wi++) {
+        if (typeof c[wk[wi]] === 'function') { try { delete c[wk[wi]]; } catch (e) {} }
+      }
+    } catch (e) {}
+  })();
+
+  // ------------------------------------------------------------------
+  // 3. Intl — persona timezone + locale, and locale-correct formatting
+  //    when the installed implementation is locale-blind.
+  // ------------------------------------------------------------------
+  function personaTz() {
+    try {
+      var I = G[SYM];
+      var t = I && I.__kyvelix_timezone;
+      return (typeof t === 'string' && t) ? t : null;
+    } catch (e) { return null; }
+  }
+  function personaLocale() {
+    try {
+      var I = G[SYM];
+      var l = I && I.__kyvelix_locale;
+      return (typeof l === 'string' && l) ? l : null;
+    } catch (e) { return null; }
+  }
+  // Wall-clock fields in the persona zone. The fp prelude publishes
+  // `__kyvelix_local_date(t)` (a Date whose UTC getters are the persona wall
+  // clock); without it, `Date.getTimezoneOffset()` (also persona-driven).
+  function wallParts(ms) {
+    var d = null;
+    try {
+      var I = G[SYM];
+      if (I && typeof I.__kyvelix_local_date === 'function') d = I.__kyvelix_local_date(ms);
+    } catch (e) { d = null; }
+    if (!d) {
+      var off = 0;
+      try { off = new Date(ms).getTimezoneOffset(); } catch (e) {}
+      d = new Date(ms - off * 60000);
+    }
+    return {
+      y: d.getUTCFullYear(), mo: d.getUTCMonth() + 1, da: d.getUTCDate(),
+      hh: d.getUTCHours(), mi: d.getUTCMinutes(), ss: d.getUTCSeconds()
+    };
+  }
+  // Chrome's default (no options) numeric date pattern per locale region.
+  var DATE_PATTERNS = {
+    'en-US': 'M/d/y', 'en-CA': 'y-MM-dd',
+    'en-GB': 'dd/MM/y', 'en-AU': 'dd/MM/y', 'en-NZ': 'dd/MM/y', 'en-IE': 'dd/MM/y',
+    'en-IN': 'dd/MM/y', 'en-ZA': 'y/MM/dd',
+    'de': 'd.M.y', 'fr': 'dd/MM/y', 'es': 'd/M/y', 'it': 'dd/MM/y', 'pt': 'dd/MM/y',
+    'nl': 'd-M-y', 'ru': 'dd.MM.y', 'pl': 'd.MM.y', 'tr': 'd.MM.y', 'cs': 'dd.MM.y',
+    'da': 'dd.MM.y', 'fi': 'd.M.y', 'sv': 'y-MM-dd', 'nb': 'dd.MM.y', 'nn': 'dd.MM.y',
+    'hu': 'y. MM. dd.', 'ja': 'y/M/d', 'zh': 'y/M/d', 'ko': 'y. M. d.',
+    'id': 'dd/MM/y', 'vi': 'dd/MM/y', 'th': 'd/M/y', 'el': 'd/M/y', 'he': 'd.M.y',
+    'ro': 'dd.MM.y', 'sk': 'd. M. y', 'bg': 'd.MM.y', 'hr': 'dd. MM. y.', 'uk': 'dd.MM.y'
+  };
+  // Number separators: [group, decimal, currency-before]
+  var NUM_RULES = {
+    'en-US': [',', '.', true], 'en-CA': [',', '.', true], 'en-GB': [',', '.', true],
+    'en-AU': [',', '.', true], 'en-NZ': [',', '.', true], 'en-IE': [',', '.', true],
+    'en-IN': [',', '.', true], 'ja': [',', '.', true], 'zh': [',', '.', true],
+    'ko': [',', '.', true], 'he': [',', '.', true], 'th': [',', '.', true],
+    'de': ['.', ',', false], 'es': ['.', ',', false], 'it': ['.', ',', false],
+    'nl': ['.', ',', false], 'da': ['.', ',', false], 'el': ['.', ',', false],
+    'id': ['.', ',', false], 'tr': ['.', ',', false], 'ro': ['.', ',', false],
+    'fr': ['\u202f', ',', false], 'ru': ['\u00a0', ',', false], 'sv': ['\u00a0', ',', false],
+    'nb': ['\u00a0', ',', false], 'nn': ['\u00a0', ',', false], 'fi': ['\u00a0', ',', false],
+    'pl': ['\u00a0', ',', false], 'cs': ['\u00a0', ',', false], 'sk': ['\u00a0', ',', false],
+    'uk': ['\u00a0', ',', false], 'hu': ['\u00a0', ',', false], 'bg': ['\u00a0', ',', false],
+    'hr': ['.', ',', false], 'pt': ['.', ',', false], 'vi': ['.', ',', false]
+  };
+  var CURRENCY_SYMBOL = {
+    USD: '$', EUR: '\u20ac', GBP: '\u00a3', JPY: '\u00a5', CNY: '\u00a5', KRW: '\u20a9',
+    INR: '\u20b9', RUB: '\u20bd', BRL: 'R$', CAD: 'CA$', AUD: 'A$'
+  };
+  var LIST_CONJ = {
+    en: ['and', 'or'], de: ['und', 'oder'], fr: ['et', 'ou'], es: ['y', 'o'], it: ['e', 'o'],
+    nl: ['en', 'of'], pt: ['e', 'ou'], ru: ['\u0438', '\u0438\u043b\u0438'], pl: ['i', 'lub'],
+    tr: ['ve', 'veya'], sv: ['och', 'eller'], da: ['og', 'eller'], nb: ['og', 'eller'],
+    fi: ['ja', 'tai'], cs: ['a', 'nebo'], hu: ['\u00e9s', 'vagy'], ja: ['\u3001', '\u307e\u305f\u306f'],
+    zh: ['\u3001', '\u6216'], ko: ['\u002c', '\ub610\ub294'], id: ['dan', 'atau'], vi: ['v\u00e0', 'ho\u1eb7c']
+  };
+  function langOf(locale) {
+    if (typeof locale !== 'string' || !locale) return '';
+    var m = /^[A-Za-z]{2,3}/.exec(locale);
+    return m ? m[0].toLowerCase() : '';
+  }
+  function datePattern(locale) {
+    if (typeof locale !== 'string' || !locale) return DATE_PATTERNS['en-US'];
+    if (DATE_PATTERNS[locale]) return DATE_PATTERNS[locale];
+    var lang = langOf(locale);
+    if (DATE_PATTERNS[lang]) return DATE_PATTERNS[lang];
+    return DATE_PATTERNS['en-US'];
+  }
+  function numRules(locale) {
+    if (typeof locale === 'string') {
+      if (NUM_RULES[locale]) return NUM_RULES[locale];
+      var lang = langOf(locale);
+      if (NUM_RULES[lang]) return NUM_RULES[lang];
+    }
+    return NUM_RULES['en-US'];
+  }
+  function formatDateLocale(ms, locale) {
+    var p = wallParts(ms);
+    var pat = datePattern(locale);
+    var out = '';
+    for (var i = 0; i < pat.length; i++) {
+      var ch = pat.charAt(i);
+      if (ch === 'y') out += String(p.y);
+      else if (ch === 'M') {
+        if (pat.charAt(i + 1) === 'M') { out += (p.mo < 10 ? '0' + p.mo : '' + p.mo); i++; }
+        else out += String(p.mo);
+      } else if (ch === 'd') {
+        if (pat.charAt(i + 1) === 'd') { out += (p.da < 10 ? '0' + p.da : '' + p.da); i++; }
+        else out += String(p.da);
+      } else out += ch;
+    }
+    return out;
+  }
+  function formatNumberLocale(v, locale, options) {
+    var r = numRules(locale);
+    var group = r[0], dec = r[1], curBefore = r[2];
+    var opts = options || {};
+    var minFd = (typeof opts.minimumFractionDigits === 'number') ? opts.minimumFractionDigits : 0;
+    var maxFd = (typeof opts.maximumFractionDigits === 'number') ? opts.maximumFractionDigits : 3;
+    var style = opts.style || 'decimal';
+    if (style === 'currency') {
+      if (typeof opts.minimumFractionDigits !== 'number') minFd = 2;
+      if (typeof opts.maximumFractionDigits !== 'number') maxFd = 2;
+    }
+    var n = Number(v);
+    if (!isFinite(n)) return String(n);
+    var neg = n < 0;
+    var s = Math.abs(n).toFixed(maxFd);
+    if (maxFd > minFd) s = s.replace(/0+$/, '').replace(/\.$/, '');
+    var dot = s.indexOf('.');
+    var intPart = dot < 0 ? s : s.slice(0, dot);
+    var fracPart = dot < 0 ? '' : s.slice(dot + 1);
+    while (fracPart.length < minFd) fracPart += '0';
+    if (group) intPart = intPart.replace(/\B(?=(\d{3})+(?!\d))/g, group);
+    var body = fracPart ? (intPart + dec + fracPart) : intPart;
+    if (style === 'currency') {
+      var sym = CURRENCY_SYMBOL[opts.currency] || (String(opts.currency || '') + '\u00a0');
+      body = curBefore ? (sym + body) : (body + '\u00a0' + sym);
+    } else if (style === 'percent') {
+      body = body + '%';
+    }
+    return (neg ? '-' : '') + body;
+  }
+  function formatListLocale(items, locale, options) {
+    var arr = [];
+    for (var i = 0; i < items.length; i++) arr.push(String(items[i]));
+    if (!arr.length) return '';
+    if (arr.length === 1) return arr[0];
+    var lang = langOf(locale) || 'en';
+    var pair = LIST_CONJ[lang] || LIST_CONJ.en;
+    var word = (options && options.type === 'disjunction') ? pair[1] : pair[0];
+    if (arr.length === 2) return arr[0] + ' ' + word + ' ' + arr[1];
+    if (lang === 'ja' || lang === 'zh' || lang === 'ko') return arr.join(word);
+    var head = arr.slice(0, arr.length - 1).join(', ');
+    var oxford = (lang === 'en') ? ',' : '';
+    return head + oxford + ' ' + word + ' ' + arr[arr.length - 1];
+  }
+  // Does the installed DateTimeFormat actually distinguish locales?
+  function dateBlind(DT) {
+    try {
+      var d = new Date(Date.UTC(2020, 2, 15, 12, 34, 56));
+      return String(new DT('de-DE').format(d)) === String(new DT('en-US').format(d));
+    } catch (e) { return false; }
+  }
+  function numberBlind(NF) {
+    try {
+      return String(new NF('de-DE').format(1234567.891)) === String(new NF('en-US').format(1234567.891));
+    } catch (e) { return false; }
+  }
+  // Constructors already wrapped in this realm (a WeakSet, so the marker is
+  // not an enumerable own property of the builtin).
+  var wrapped = INT.__kyWrappedIntl;
+  if (!(wrapped instanceof WeakSet)) {
+    wrapped = new WeakSet();
+    INT.__kyWrappedIntl = wrapped;
+  }
+  function markWrapped(C) {
+    try { wrapped.add(C); } catch (e) {}
+  }
+  function isWrapped(C) {
+    try { return wrapped.has(C); } catch (e) { return false; }
+  }
+  function wrapDateTimeFormat(DT) {
+    if (!DT || isWrapped(DT)) return DT;
+    markWrapped(DT);
+    var blind = dateBlind(DT);
+    var localeOf = new WeakMap_();
+    var W = function DateTimeFormat(locales, options) {
+      var l = locales, o = options;
+      if (l === undefined || l === null) {
+        var pl = personaLocale();
+        if (pl) l = pl;
+      }
+      var tz = personaTz();
+      if (tz) {
+        if (o === undefined || o === null) o = { timeZone: tz };
+        else if (typeof o === 'object' && o.timeZone === undefined) {
+          var c = {};
+          for (var k in o) c[k] = o[k];
+          c.timeZone = tz;
+          o = c;
+        }
+      }
+      var inst = new DT(l, o);
+      if (blind) {
+        try {
+          var r = inst.resolvedOptions();
+          localeOf.set(inst, (r && r.locale) || l || personaLocale() || 'en-US');
+        } catch (e) {}
+      }
+      return inst;
+    };
+    native(W, 'DateTimeFormat', 0);
+    markWrapped(W);
+    W.prototype = DT.prototype;
+    try { if (typeof DT.supportedLocalesOf === 'function') W.supportedLocalesOf = DT.supportedLocalesOf; } catch (e) {}
+    try { if (DT.prototype && DT.prototype.constructor === DT) DT.prototype.constructor = W; } catch (e) {}
+    if (blind) {
+      var P = DT.prototype;
+      var origFormatDesc = getOPD_(P, 'format');
+      var origFormat = origFormatDesc && origFormatDesc.value;
+      function formatAt(self, ms) {
+        try { return formatDateLocale(ms, localeOf.get(self) || personaLocale() || 'en-US'); }
+        catch (e) { return origFormat ? String(origFormat.call(self, ms)) : String(new Date(ms)); }
+      }
+      // Spec shape: `format` is an ACCESSOR returning a bound formatter
+      // (Chrome: `function get format() { [native code] }`), not a method,
+      // and the bound function is cached on the instance (spec: "Let F be
+      // BoundFunctionCreate…; CreateDataPropertyOrThrow(dtf, "format", F)").
+      var fmtOf = new WeakMap_();
+      var getFormat = native(function () {
+        var self = this;
+        var cached = fmtOf.get(self);
+        if (cached !== undefined) return cached;
+        var f = native(function (date) {
+          return formatAt(self, date === undefined ? Date.now() : date);
+        }, '', 1);
+        try { fmtOf.set(self, f); } catch (e) {}
+        return f;
+      }, 'get format', 0);
+      def(P, 'format', { get: getFormat, enumerable: false, configurable: true });
+    }
+    return W;
+  }
+  function wrapNumberFormat(NF) {
+    if (!NF || isWrapped(NF)) return NF;
+    markWrapped(NF);
+    var blind = numberBlind(NF);
+    var W = function NumberFormat(locales, options) {
+      var l = locales;
+      if (l === undefined || l === null) {
+        var pl = personaLocale();
+        if (pl) l = pl;
+      }
+      return new NF(l, options);
+    };
+    native(W, 'NumberFormat', 0);
+    markWrapped(W);
+    W.prototype = NF.prototype;
+    try { if (typeof NF.supportedLocalesOf === 'function') W.supportedLocalesOf = NF.supportedLocalesOf; } catch (e) {}
+    try { if (NF.prototype && NF.prototype.constructor === NF) NF.prototype.constructor = W; } catch (e) {}
+    if (blind) {
+      var P = NF.prototype;
+      var origFormat = P.format;
+      var origResolved = P.resolvedOptions;
+      var fn = native(function (v) {
+        var opts = null, loc = null;
+        try { opts = origResolved.call(this); loc = opts && opts.locale; } catch (e) {}
+        try { return formatNumberLocale(v, loc || personaLocale() || 'en-US', opts || {}); }
+        catch (e) { return origFormat ? String(origFormat.call(this, v)) : String(v); }
+      }, 'format', 1);
+      def(P, 'format', { value: fn, writable: true, enumerable: false, configurable: true });
+    }
+    return W;
+  }
+  function wrapListFormat(LF) {
+    if (!LF || isWrapped(LF)) return LF;
+    markWrapped(LF);
+    var W = function ListFormat(locales, options) {
+      var l = locales;
+      if (l === undefined || l === null) {
+        var pl = personaLocale();
+        if (pl) l = pl;
+      }
+      return new LF(l, options);
+    };
+    native(W, 'ListFormat', 0);
+    markWrapped(W);
+    W.prototype = LF.prototype;
+    try { if (typeof LF.supportedLocalesOf === 'function') W.supportedLocalesOf = LF.supportedLocalesOf; } catch (e) {}
+    try { if (LF.prototype && LF.prototype.constructor === LF) LF.prototype.constructor = W; } catch (e) {}
+    var P = LF.prototype;
+    var origFormat = P.format;
+    var origResolved = P.resolvedOptions;
+    var fn = native(function (items) {
+      var opts = null, loc = null;
+      try { opts = origResolved.call(this); loc = opts && opts.locale; } catch (e) {}
+      try {
+        var arr = [];
+        if (items) { for (var i = 0; i < items.length; i++) arr.push(items[i]); }
+        return formatListLocale(arr, loc || personaLocale() || 'en-US', opts || {});
+      } catch (e) { return origFormat ? String(origFormat.call(this, items)) : ''; }
+    }, 'format', 1);
+    def(P, 'format', { value: fn, writable: true, enumerable: false, configurable: true });
+    return W;
+  }
+  function intlFixup() {
+    var I = null;
+    try { I = G.Intl; } catch (e) {}
+    if (!I || typeof I !== 'object') return;
+    try { if (typeof I.DateTimeFormat === 'function') I.DateTimeFormat = wrapDateTimeFormat(I.DateTimeFormat); } catch (e) {}
+    try { if (typeof I.NumberFormat === 'function') I.NumberFormat = wrapNumberFormat(I.NumberFormat); } catch (e) {}
+    try { if (typeof I.ListFormat === 'function') I.ListFormat = wrapListFormat(I.ListFormat); } catch (e) {}
+  }
+  hide(INT, '__kyEngineFixups', native(function __kyEngineFixups() {
+    try { intlFixup(); } catch (e) {}
+  }, '__kyEngineFixups', 0));
+  try { intlFixup(); } catch (e) {}
+})();
