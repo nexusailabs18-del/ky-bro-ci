@@ -27,6 +27,10 @@ pub const ENV_LAZY_CSS: &str = "KYVELIX_SCRAPE_LAZY_CSS";
 pub const ENV_INLINE_VIS: &str = "KYVELIX_SCRAPE_INLINE_VIS";
 /// Env gate for the W413A persona viewport sync (prelude + stub provider).
 pub const ENV_PERSONA_VIEWPORT: &str = "KYVELIX_SCRAPE_PERSONA_VIEWPORT";
+/// KYVELIX-W668A: env gate for the O(1) JS-shim stub geometry (the legacy
+/// shim path answers geometry from the deterministic per-tag stub instead of
+/// serializing the whole live DOM to the Rust stub provider on every read).
+pub const ENV_STUB_FAST: &str = "KYVELIX_SCRAPE_STUB_FAST";
 /// Extraction-only lifecycle gate (W376A/W402A).
 pub const ENV_EXTRACTION_MODE: &str = "KYVELIX_EXTRACTION_MODE";
 
@@ -43,6 +47,12 @@ pub struct ScrapeFlags {
     pub inline_vis: bool,
     /// Seed the prelude + stub viewport from the active fp persona.
     pub persona_viewport: bool,
+    /// KYVELIX-W668A: the legacy JS-shim geometry path answers from the
+    /// deterministic per-tag stub (no whole-document serialization per read).
+    /// Defaults to `stub_geometry`; `KYVELIX_SCRAPE_STUB_FAST=0` restores the
+    /// Rust-stub-per-read behaviour (exact numbers, 75–201 ms/read at 1k
+    /// nodes — the W664A/W666A Amazon wedge).
+    pub stub_fast: bool,
 }
 
 /// True for the W376A extraction-only lifecycle: any non-empty value except
@@ -88,12 +98,17 @@ pub fn scrape_flags() -> ScrapeFlags {
     // stub provider and the window/screen surface must agree); explicit env
     // wins.
     let persona_viewport = env_flag(ENV_PERSONA_VIEWPORT).unwrap_or(stub_geometry);
+    // KYVELIX-W668A: the O(1) shim stub follows the stub-geometry gate (it is
+    // the only way the legacy JS-shim path can answer geometry in extraction
+    // mode without paying a full-document serialization per read).
+    let stub_fast = env_flag(ENV_STUB_FAST).unwrap_or(stub_geometry);
     ScrapeFlags {
         extraction,
         stub_geometry,
         lazy_css,
         inline_vis,
         persona_viewport,
+        stub_fast,
     }
 }
 
@@ -218,12 +233,14 @@ pub fn prelude_flags_js(flags: &ScrapeFlags) -> String {
     format!(
         "try {{ (globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null))).__kyExtractMode = {}; \
          var __kyI = globalThis[Symbol.for('kyvelix.internal')]; \
-         __kyI.__kyScrapeGeometry = {}; __kyI.__kyScrapeLazyCss = {}; __kyI.__kyScrapeInlineVis = {}; __kyI.__kyScrapePersonaViewport = {}; }} catch (_) {{}}",
+         __kyI.__kyScrapeGeometry = {}; __kyI.__kyScrapeLazyCss = {}; __kyI.__kyScrapeInlineVis = {}; __kyI.__kyScrapePersonaViewport = {}; \
+         __kyI.__kyScrapeStubFast = {}; }} catch (_) {{}}",
         flags.extraction,
         flags.stub_geometry,
         flags.lazy_css,
         flags.inline_vis,
         flags.persona_viewport,
+        flags.stub_fast,
     )
 }
 
@@ -270,6 +287,7 @@ mod tests {
                 assert!(!f.lazy_css);
                 assert!(!f.inline_vis);
                 assert!(!f.persona_viewport);
+                assert!(!f.stub_fast);
                 assert_eq!(style_mode(&f), css::scrape::StyleMode::Eager);
             },
         );
@@ -292,12 +310,15 @@ mod tests {
                 assert!(f.lazy_css);
                 assert!(f.inline_vis);
                 assert!(f.persona_viewport);
+                // KYVELIX-W668A: the O(1) shim stub follows stub geometry.
+                assert!(f.stub_fast);
                 assert_eq!(style_mode(&f), css::scrape::StyleMode::Lazy);
                 let js = prelude_flags_js(&f);
                 assert!(js.contains("__kyExtractMode = true"));
                 assert!(js.contains("__kyScrapeGeometry = true"));
                 assert!(js.contains("__kyScrapeLazyCss = true"));
                 assert!(js.contains("__kyScrapeInlineVis = true"));
+                assert!(js.contains("__kyScrapeStubFast = true"));
             },
         );
         // Individually disabled: explicit 0/false/off wins over extraction.
@@ -317,6 +338,7 @@ mod tests {
                 assert!(!f.inline_vis);
                 // persona viewport follows stub geometry (off) when unset
                 assert!(!f.persona_viewport);
+                assert!(!f.stub_fast);
                 assert_eq!(style_mode(&f), css::scrape::StyleMode::Eager);
             },
         );
@@ -336,6 +358,48 @@ mod tests {
                 assert!(!f.lazy_css);
                 assert!(!f.inline_vis);
                 assert!(f.persona_viewport);
+                // explicit stub geometry without extraction still turns the
+                // O(1) shim stub on (it follows the stub-geometry gate).
+                assert!(f.stub_fast);
+            },
+        );
+    }
+
+    /// KYVELIX-W668A: the fast shim stub has its own override, so the exact
+    /// Rust-stub-per-read behaviour stays reachable inside extraction mode.
+    #[test]
+    fn w668a_stub_fast_overrides_independently() {
+        with_env(
+            &[
+                (ENV_EXTRACTION_MODE, Some("1")),
+                (ENV_STUB_GEOMETRY, None),
+                (ENV_LAZY_CSS, None),
+                (ENV_INLINE_VIS, None),
+                (ENV_PERSONA_VIEWPORT, None),
+                (ENV_STUB_FAST, Some("0")),
+            ],
+            || {
+                let f = scrape_flags();
+                assert!(f.extraction && f.stub_geometry);
+                assert!(!f.stub_fast);
+                let js = prelude_flags_js(&f);
+                assert!(js.contains("__kyScrapeStubFast = false"));
+            },
+        );
+        with_env(
+            &[
+                (ENV_EXTRACTION_MODE, None),
+                (ENV_STUB_GEOMETRY, Some("1")),
+                (ENV_LAZY_CSS, None),
+                (ENV_INLINE_VIS, None),
+                (ENV_PERSONA_VIEWPORT, None),
+                (ENV_STUB_FAST, Some("1")),
+            ],
+            || {
+                let f = scrape_flags();
+                assert!(!f.extraction);
+                assert!(f.stub_geometry && f.stub_fast);
+                assert!(prelude_flags_js(&f).contains("__kyScrapeStubFast = true"));
             },
         );
     }

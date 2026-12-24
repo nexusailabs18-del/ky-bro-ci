@@ -42,6 +42,11 @@ pub(crate) struct NetEnvConfig {
     pub shared_pool: bool,
     pub stream_decode: bool,
     pub h3_trace: bool,
+    /// KYVELIX-W747A: per-dispatch diagnostics for the shared h2 driver
+    /// (batch shape, reserved streams, coalesce wait). Off by default; the
+    /// line is only written when the driver actually dispatches, so a
+    /// diagnostic build costs nothing on the request path.
+    pub driver_debug: bool,
 }
 
 fn var(name: &str) -> Option<String> {
@@ -128,6 +133,7 @@ impl NetEnvConfig {
                 .map(|v| v != "0")
                 .unwrap_or(true),
             h3_trace: std::env::var_os("KYVELIX_H3_TRACE").is_some(),
+            driver_debug: std::env::var_os("KYVELIX_NET_DRIVER_DEBUG").is_some(),
         }
     }
 }
