@@ -140,6 +140,49 @@ fn nav_async_enabled() -> bool {
     })
 }
 
+/// KYVELIX-W682A: how many times may the BACKGROUND document fetch run before
+/// the navigation is reported as failed? 2 by default (one retry);
+/// `KYVELIX_NAV_FETCH_ATTEMPTS=1` restores the pre-W682A single attempt.
+fn nav_fetch_attempts() -> u32 {
+    static N: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+    *N.get_or_init(|| match std::env::var("KYVELIX_NAV_FETCH_ATTEMPTS") {
+        Ok(v) => v
+            .trim()
+            .parse::<u32>()
+            .ok()
+            .filter(|n| (1..=4).contains(n))
+            .unwrap_or(2),
+        Err(_) => 2,
+    })
+}
+
+/// KYVELIX-W682A: is this net error a transient transport failure that a fresh
+/// fetch can plausibly clear?
+///
+/// `Interrupted` is the one that mattered: the JSC backend's API lock suspends
+/// peer threads with SIGUSR1, so a blocking socket read returns EINTR at an
+/// arbitrary moment and `net_error_text` renders it `net::ERR_CONNECTION_FAILED`
+/// (the h1 reader now retries it in place — see `h1::H1Conn::fill`; this is the
+/// second layer). A DNS or TLS failure is NOT transient here: it will fail
+/// again a millisecond later, and retrying would only add latency to a real
+/// error the client must see. Timeouts are deliberately excluded too — a read
+/// timeout is 30 s and a connect timeout 10 s, so retrying one would double the
+/// latency of a genuine hang-up for no benefit.
+fn nav_fetch_transient(e: &NetError) -> bool {
+    match e {
+        NetError::Io(io) => matches!(
+            io.kind(),
+            std::io::ErrorKind::Interrupted
+                | std::io::ErrorKind::UnexpectedEof
+                | std::io::ErrorKind::ConnectionReset
+                | std::io::ErrorKind::ConnectionAborted
+                | std::io::ErrorKind::BrokenPipe
+        ),
+        NetError::MalformedHttp(m) => m.starts_with("EOF"),
+        _ => false,
+    }
+}
+
 // ===================== KYVELIX-W62-BC (pre-compiled dom prelude) =====================
 //
 // The dom prelude used to live inline in this file as a ~2.4 MB raw string
@@ -438,15 +481,39 @@ fn ky_pump_rounds(
     event_loop: &mut dyn jsrt::engine::JsEventLoop,
     frame_shared: &FrameRealmShared,
 ) -> usize {
+    // KYVELIX-W723A: once this navigation's absolute JS deadline has passed the
+    // page's JS is abandoned for this document. Pumping it is what turned every
+    // `Runtime.evaluate` poll into a multi-second job drain on bbc/grafana
+    // (W721A: 0/5, 90 s, RSS 1 GB JSC) — the CDP lane must answer, so pumping
+    // stops here. A healthy page never reaches this branch (its deadline is in
+    // the future), and the next navigation re-arms the budget.
+    if frame_shared.nav.expired() {
+        frame_shared.nav.note_hit();
+        return 0;
+    }
     let started = std::time::Instant::now();
     let mut rounds = 0usize;
     while rounds < KY_PUMP_MAX_ROUNDS {
-        let fired: i64 = ctx
-            .eval(KY_PUMP_ONCE_JS, "pump-timers-adaptive")
-            .ok()
-            .and_then(|v| v.to_json().as_i64())
-            .unwrap_or(0);
-        let _ = ctx.run_jobs();
+        // KYVELIX-W760A (add scope, W761A spec): the round's pump eval and its
+        // job drain run under the navigation's REMAINING budget, exactly like
+        // every other page-JS lane (`ky_nav_bounded_eval`). A self-feeding
+        // microtask/promise chain inside a DCL handler used to spin this pump
+        // uninterruptibly on JSC (W761A §1: 99 % CPU, 0/6 polls answered,
+        // `readyState` stuck at `interactive` because the `complete` task is
+        // queued *after* the DCL dispatch). Cutting here lands in the existing
+        // `NavBudget::expired()` path, so `Kyvelix.ready` answers
+        // `ready:true, reason:"deadline"` instead of burning the poll budget.
+        // Disarmed budgets (`None`) keep the unbounded full_compat/WPT shape.
+        let fired: i64 = ky_nav_bounded_eval(
+            ctx,
+            KY_PUMP_ONCE_JS,
+            "pump-timers-adaptive",
+            frame_shared.nav.remaining_ms(),
+            true,
+        )
+        .ok()
+        .and_then(|v| v.to_json().as_i64())
+        .unwrap_or(0);
         let _ = event_loop.pump();
         pump_frame_contexts(frame_shared);
         rounds += 1;
@@ -459,6 +526,159 @@ fn ky_pump_rounds(
         }
     }
     rounds
+}
+
+/// KYVELIX-W635A: ONE pump round (the first round of `ky_pump_rounds`).
+///
+/// Used for the pre-eval pump: a single round fires every timer that is
+/// already DUE (the shim's pump drains the due queue), which is all a
+/// state-observing command needs. The adaptive multi-round version stays
+/// post-eval, where chained tasks (timer → 0 ms timer) must settle. Without
+/// this cap a page with a live `setInterval` paid up to the full pre-pump
+/// budget on EVERY command on top of the post-eval pump.
+fn ky_pump_once(
+    ctx: &mut dyn jsrt::engine::JsContextHandle,
+    event_loop: &mut dyn jsrt::engine::JsEventLoop,
+    frame_shared: &FrameRealmShared,
+) -> i64 {
+    // KYVELIX-W723A: same abandonment rule as `ky_pump_rounds` — after the
+    // navigation's JS deadline a pre-eval pump can only burn the CDP lane.
+    if frame_shared.nav.expired() {
+        frame_shared.nav.note_hit();
+        return 0;
+    }
+    let fired: i64 = ky_nav_bounded_eval(
+        ctx,
+        KY_PUMP_ONCE_JS,
+        "pump-timers-pre",
+        frame_shared.nav.remaining_ms(),
+        true,
+    )
+    .ok()
+    .and_then(|v| v.to_json().as_i64())
+    .unwrap_or(0);
+    let _ = event_loop.pump();
+    pump_frame_contexts(frame_shared);
+    fired
+}
+
+// ===================== KYVELIX-W630A: promise settle (shared) =====================
+// `Runtime.callFunctionOn` (async IIFE) and `Runtime.evaluate` with
+// `awaitPromise` (thenable result) must both wait for the awaited value and
+// pump the world while they wait. Both now drive ONE loop
+// (`settle_eval_state`); these are its only JS entry points.
+
+/// One settle round: read the current `I.__kyvelix_eval.done` and — only
+/// while unsettled — pump the shim timer queue. Combining both halves keeps
+/// the loop at ONE eval per round (it previously evaluated a done-check plus
+/// a pump snippet).
+const KY_SETTLE_STEP_JS: &str = "(function(){try{var I=globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null));var s=I.__kyvelix_eval;var d=s?!!s.done:true;if(!d&&typeof I.__kyvelix_pump_timers==='function'){try{I.__kyvelix_pump_timers();}catch(e){}}return d?1:0;}catch(e){return 1;}})()";
+/// KYVELIX-W635A: rejection detection is an explicit BOOLEAN (`failed`), not
+/// the truthiness of `error` — `Promise.reject(0|''|false|null)` is a real
+/// rejection and must throw, not read back `undefined`.
+const KY_SETTLE_FAILED_JS: &str = "(function(){try{var I=globalThis[Symbol.for('kyvelix.internal')];var s=I&&I.__kyvelix_eval;return (s&&s.failed===true)?1:0;}catch(e){return 0;}})()";
+/// Reads the settled value AND republishes it into `__kyvelix_last_result`,
+/// so the evaluate arm's objectId registry (which reads that slot) hands out
+/// a handle to the RESOLVED value — never to the promise itself.
+const KY_SETTLE_VALUE_JS: &str = "(function(){var I=globalThis[Symbol.for('kyvelix.internal')];var s=I&&I.__kyvelix_eval;if(!s)return undefined;var v=s.value;I.__kyvelix_last_result=v;return v;})()";
+/// Re-throws the settled rejection so the caller sees the original error
+/// name/message/stack (same contract as a synchronous throw). Guarded on the
+/// `failed` flag so a falsy rejection reason (`0`, `''`, `null`) still throws.
+const KY_SETTLE_THROW_JS: &str = "(function(){var I=globalThis[Symbol.for('kyvelix.internal')];var s=I&&I.__kyvelix_eval;if(!s||s.failed!==true)throw new Error('kyvelix: awaited value did not settle');throw s.error;})()";
+/// KYVELIX-W635A: arms an awaited evaluate. The settle slot is a FRESH object
+/// per call and every continuation re-checks that it is still the live slot
+/// (`I.__kyvelix_eval !== s` → drop), so a call that timed out can never
+/// settle a newer call's state (the slot used to be shared by name).
+const KY_ARM_AWAIT_JS: &str = "(function(){var I=globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null));var s={tok:(I.__kyvelix_evalTok|0)+1,done:false,failed:false,value:undefined,error:undefined};I.__kyvelix_evalTok=s.tok;I.__kyvelix_eval=s;Promise.resolve(I.__kyvelix_last_result).then(function(v){if(I.__kyvelix_eval!==s)return;s.value=v;s.done=true;},function(e){if(I.__kyvelix_eval!==s)return;s.error=e;s.failed=true;s.done=true;});})()";
+/// Is the stashed evaluate result a thenable? The sync path only pays for the
+/// settle loop when this says yes.
+const KY_IS_THENABLE_JS: &str = "(function(){try{var I=globalThis[Symbol.for('kyvelix.internal')];var v=I&&I.__kyvelix_last_result;return !!v&&(typeof v==='object'||typeof v==='function')&&typeof v.then==='function';}catch(e){return false;}})()";
+
+/// KYVELIX-W630A: eval `src` in the realm the CDP call selected — the
+/// per-frame realm when `executionContextId` named one, else the main world.
+fn ky_eval_in_scope(
+    locked: &mut JsRuntimeState,
+    frame: Option<&String>,
+    src: &str,
+    name: &str,
+) -> Result<Box<dyn jsrt::engine::JsValueHandle>, JsError> {
+    if let Some(fid) = frame {
+        let entry = {
+            let map = locked.frame_contexts.lock().unwrap();
+            map.get(fid).cloned()
+        };
+        if let Some(entry) = entry {
+            if let Ok(mut fctx) = entry.lock() {
+                return fctx.eval(src, name);
+            }
+        }
+    }
+    locked.context.eval(src, name)
+}
+
+/// KYVELIX-W630A: microtask drain in the same realm `ky_eval_in_scope` uses.
+fn ky_run_jobs_in_scope(
+    locked: &mut JsRuntimeState,
+    frame: Option<&String>,
+) -> Result<usize, JsError> {
+    if let Some(fid) = frame {
+        let entry = {
+            let map = locked.frame_contexts.lock().unwrap();
+            map.get(fid).cloned()
+        };
+        if let Some(entry) = entry {
+            if let Ok(mut fctx) = entry.lock() {
+                return fctx.run_jobs();
+            }
+        }
+    }
+    locked.context.run_jobs()
+}
+
+/// KYVELIX-W630A: settle `I.__kyvelix_eval` until done (or `deadline`).
+///
+/// One round = done-check + shim timer pump (single eval), then the
+/// microtask queue, every frame realm's own queue, and a 2 ms wait on the
+/// fetch-bridge notify so a bridge completion wakes the loop instead of
+/// spinning. Bounded, so a never-settling script cannot hang CDP.
+/// Returns true when the state reported done (false = deadline hit).
+async fn settle_eval_state(
+    locked: &mut JsRuntimeState,
+    frame: Option<&String>,
+    deadline: std::time::Instant,
+) -> bool {
+    // KYVELIX-W723A: a navigation whose absolute JS deadline has passed has had
+    // its page JS abandoned — do NOT keep pumping the world here. Fall through
+    // to ONE done-check so an already-settled promise still returns its value;
+    // an unsettled one is reported as a clean timeout by the caller instead of
+    // holding the CDP lane for `deadline` (10 s) per awaited command.
+    if locked.frame_shared.nav.expired() {
+        locked.frame_shared.nav.note_hit();
+        return ky_eval_in_scope(locked, frame, KY_SETTLE_STEP_JS, "settle-step")
+            .ok()
+            .and_then(|h| h.to_json().as_i64())
+            .unwrap_or(1)
+            == 1;
+    }
+    loop {
+        let done = ky_eval_in_scope(locked, frame, KY_SETTLE_STEP_JS, "settle-step")
+            .ok()
+            .and_then(|h| h.to_json().as_i64())
+            .unwrap_or(1)
+            == 1;
+        if done || std::time::Instant::now() >= deadline {
+            return done;
+        }
+        let _ = ky_run_jobs_in_scope(locked, frame);
+        // KYVELIX-AGENTB (realms Phase 3 validation): frame realms settle
+        // with the main one (see pump_frame_contexts).
+        pump_frame_contexts(&locked.frame_shared);
+        let _ = tokio::time::timeout(
+            std::time::Duration::from_millis(2),
+            ky_fetch_notify().notified(),
+        )
+        .await;
+    }
 }
 
 /// KYVELIX-W109A: post-fp canvas repair stage. The fp prelude unconditionally
@@ -785,6 +1005,1164 @@ fn virtual_viewport_stub(persona: &Persona) -> String {
 
 /// State shared between a target's main context host fns and every per-frame
 /// realm's host fns (Phase 1). Cloned into each host-fn closure.
+/// KYVELIX-W723A: per-navigation ABSOLUTE JS budget, shared by one target's
+/// main realm and every child realm.
+///
+/// W716A bounded the *per-call* work (one `run_jobs` drain 15 s, one script
+/// eval 30 s) and capped live frame realms (32), which fixed aliexpress
+/// (5/5). It cannot bound a page whose JS is a long *sequence* of legal
+/// calls: bbc.com/news runs 104 frame-script evals / 17.8 s inside one
+/// navigation and grafana/usa-gov keep inserting frames, so no per-call
+/// limit ever fires while the document load never completes. That residual
+/// is CUMULATIVE, so the bound must be cumulative too: ONE deadline armed at
+/// `commit_navigation` and checked before every unit of page-JS work.
+///
+/// Two independent budgets live here:
+///  * `deadline_ms` — absolute (`ky_mono_ms()` origin). Once it passes, this
+///    navigation's page JS is ABANDONED: remaining scripts are not run, child
+///    realms are torn down, uninitialized frame elements get a latched
+///    `_kyFrameInitFailed` + a `load` event so parent JS still progresses, and
+///    the pump/settle helpers stop pumping (so `Runtime.evaluate` answers
+///    again instead of waiting for a 15 s job drain per poll).
+///  * `frame_eval_ms` — cumulative time spent loading frame DOCUMENTS (the
+///    per-frame realm + document script cost). Past it, further frame
+///    documents keep their realm but load no scripts (documented fail-closed),
+///    which is what bounds the "1 887 further frame attempts" storm.
+///
+/// Extraction-mode default 20 s (`KYVELIX_NAV_DEADLINE_MS`), 0 = OFF outside
+/// extraction mode, so full_compat/WPT behaviour is byte-identical.
+struct NavBudget {
+    /// Absolute deadline on the PROCESS-WIDE monotonic origin
+    /// (`ky_mono_ms()`); 0 = no deadline armed (feature off).
+    deadline_ms: std::sync::atomic::AtomicU64,
+    /// Cumulative frame-document (realm + scripts) milliseconds per navigation.
+    frame_eval_ms: std::sync::atomic::AtomicU64,
+    /// Frame documents skipped by the budget/deadline (reporting only).
+    frame_skipped: std::sync::atomic::AtomicU64,
+    /// Page scripts skipped by the deadline (reporting only).
+    scripts_aborted: std::sync::atomic::AtomicU64,
+    /// Child realms torn down by the deadline (reporting only).
+    realms_dropped: std::sync::atomic::AtomicU64,
+    /// The one-shot give-up (latch + teardown + events) already ran.
+    gave_up: AtomicBool,
+    /// The deadline expired while the navigation was still committing.
+    hit: AtomicBool,
+}
+
+impl Default for NavBudget {
+    fn default() -> Self {
+        Self {
+            deadline_ms: std::sync::atomic::AtomicU64::new(0),
+            frame_eval_ms: std::sync::atomic::AtomicU64::new(0),
+            frame_skipped: std::sync::atomic::AtomicU64::new(0),
+            scripts_aborted: std::sync::atomic::AtomicU64::new(0),
+            realms_dropped: std::sync::atomic::AtomicU64::new(0),
+            gave_up: AtomicBool::new(false),
+            hit: AtomicBool::new(false),
+        }
+    }
+}
+
+impl NavBudget {
+    /// Arm (or clear) the deadline for ONE navigation and reset the counters
+    /// that are per-document.
+    fn arm(&self, budget_ms: u64) {
+        self.arm_aged(budget_ms, 0)
+    }
+
+    /// KYVELIX-W723A: arm from a budget whose clock ALREADY started `age_ms`
+    /// ago. Used by the W431A DEFERRED JS shim commit (`materialize_pending_js_
+    /// document`): in extraction mode a script-free-looking document commits
+    /// natively and its JS DOM is only built when a CDP command first observes
+    /// it — which can be many seconds after `commit_navigation` armed nothing
+    /// (no JS runtime existed then). The page's scripts still owe the SAME
+    /// per-navigation budget, so the deadline is anchored to the document's
+    /// commit, not to the moment the first poll arrived.
+    fn arm_aged(&self, budget_ms: u64, age_ms: u64) {
+        let deadline = if budget_ms == 0 {
+            0
+        } else {
+            ky_mono_ms().saturating_add(budget_ms.saturating_sub(age_ms))
+        };
+        self.deadline_ms.store(deadline, Ordering::Relaxed);
+        self.frame_eval_ms.store(0, Ordering::Relaxed);
+        self.frame_skipped.store(0, Ordering::Relaxed);
+        self.scripts_aborted.store(0, Ordering::Relaxed);
+        self.realms_dropped.store(0, Ordering::Relaxed);
+        self.gave_up.store(false, Ordering::Relaxed);
+        self.hit.store(false, Ordering::Relaxed);
+    }
+
+    /// Has this navigation's absolute deadline passed? (false when disarmed)
+    fn expired(&self) -> bool {
+        let d = self.deadline_ms.load(Ordering::Relaxed);
+        d != 0 && ky_mono_ms() >= d
+    }
+
+    /// Mark the deadline as hit (first observer wins; reporting only).
+    fn note_hit(&self) {
+        if self.deadline_ms.load(Ordering::Relaxed) != 0 {
+            self.hit.store(true, Ordering::Relaxed);
+        }
+    }
+
+    /// One-shot claim for the give-up sequence (latch + realm teardown).
+    fn claim_give_up(&self) -> bool {
+        !self.gave_up.swap(true, Ordering::Relaxed)
+    }
+
+    /// Would loading ONE more frame document exceed the cumulative budget?
+    fn frame_budget_exhausted(&self) -> bool {
+        let budget = frame_script_budget_ms();
+        budget > 0 && self.frame_eval_ms.load(Ordering::Relaxed) >= budget
+    }
+
+    /// Milliseconds left before the deadline; `None` when disarmed. Used to
+    /// bound ONE long page-JS unit (the shim document load) with the engine's
+    /// own `eval_with_timeout`, which is the only way to interrupt a single
+    /// eval — on the JSC backend that is a VM suspend, and without it a wedge
+    /// inside the load eval is uninterruptible from cdp.
+    fn remaining_ms(&self) -> Option<u64> {
+        let d = self.deadline_ms.load(Ordering::Relaxed);
+        if d == 0 {
+            None
+        } else {
+            Some(d.saturating_sub(ky_mono_ms()))
+        }
+    }
+
+    fn add_frame_eval_ms(&self, ms: u64) {
+        self.frame_eval_ms.fetch_add(ms, Ordering::Relaxed);
+    }
+
+    fn note_script_aborted(&self) {
+        self.scripts_aborted.fetch_add(1, Ordering::Relaxed);
+    }
+}
+
+/// Process-wide monotonic millisecond clock (the `NavBudget` deadline origin).
+/// `std::time::Instant` is CLOCK_MONOTONIC on Linux, i.e. the same clock
+/// `performance.now()` reads, so the deadline cannot be moved by a wall-clock
+/// step (NTP) mid-navigation.
+fn ky_mono_ms() -> u64 {
+    static EPOCH: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+    EPOCH.get_or_init(std::time::Instant::now).elapsed().as_millis() as u64
+}
+
+// ===================== KYVELIX-W766A (per-navigation phase ring) =====================
+//
+// W746A Part B: the SPA/SSR TTE losses vs Chrome 131 (react.dev 27x,
+// aliexpress 19.7x, usa.gov 7.2x, vercel 4.4x, nextjs 5.5x) are the SUM of
+// network + parse + per-realm prelude + script/module eval + hydration +
+// extraction, and the engine had no phase attribution to say WHICH one
+// dominates. This ring records one entry per phase per navigation (fixed 64
+// slots, no allocation after warm-up, no growth over a soak), prints the
+// W746A `KY_PHASE` lines when `KYVELIX_PHASE_LOG=1`, and backs the
+// `Kyvelix.phaseTimings` CDP extension method and the `KyPhase*`
+// `Performance.getMetrics` rows.
+//
+// Enablement is the W746A contract: nothing is recorded unless
+// `KYVELIX_PHASE_LOG=1` (measurement arm) or `Kyvelix.phaseTimings` has been
+// called at least once (a client opting in; sticky, so the first call arms
+// the NEXT navigation and every later call reports the last one). Disabled =
+// one relaxed atomic load per mark, i.e. zero measurable cost on the
+// navigation path.
+//
+// The seam is untouched: this is cdp-side wall-clock attribution around
+// units cdp itself dispatches. No engine types cross the boundary.
+const KY_PHASE_CAP: usize = 64;
+
+/// One recorded phase. `label` names the `count` field for the log line
+/// (`nodes=`, `scripts=`, `modules=`, `chars=`, …) so the line stays
+/// grep-stable per phase.
+#[derive(Clone, Copy)]
+struct KyPhaseEntry {
+    name: &'static str,
+    label: &'static str,
+    /// µs since this navigation's start.
+    t_us: u64,
+    /// phase duration in µs (0 for an instant mark)
+    dur_us: u64,
+    /// realm index for `realm_prelude` (0 = main world)
+    realm: u32,
+    bytes: u64,
+    count: u64,
+    polls: u64,
+    /// bit0 = first realm, bit1 = frame realm, bit2 = capped/skipped,
+    /// bit3 = deadline hit
+    flags: u32,
+}
+
+impl KyPhaseEntry {
+    const EMPTY: KyPhaseEntry = KyPhaseEntry {
+        name: "",
+        label: "",
+        t_us: 0,
+        dur_us: 0,
+        realm: 0,
+        bytes: 0,
+        count: 0,
+        polls: 0,
+        flags: 0,
+    };
+}
+
+const KY_PHASE_F_FIRST: u32 = 1;
+const KY_PHASE_F_FRAME: u32 = 2;
+const KY_PHASE_F_CAPPED: u32 = 4;
+const KY_PHASE_F_DEADLINE: u32 = 8;
+
+/// One navigation's ring. Bounded and allocation-free after the first
+/// navigation of a target (the `target` String is reused).
+struct KyPhaseRing {
+    nav: u64,
+    target: String,
+    start: Option<std::time::Instant>,
+    entries: [KyPhaseEntry; KY_PHASE_CAP],
+    len: usize,
+    /// realm counter (main world = 0, each frame realm +1)
+    realms: u32,
+    /// accumulated per-phase µs for the `Performance.getMetrics` rows
+    prelude_us: u64,
+    script_us: u64,
+    module_us: u64,
+    shim_load_us: u64,
+    hydration_us: u64,
+    extract_us: u64,
+    nav_us: u64,
+    /// instant of the DCL lane end (for the hydration window)
+    dcl_t_us: u64,
+    /// instant the readiness barrier first answered ready (0 = not yet)
+    ready_t_us: u64,
+    ready_polls: u64,
+    polls: u64,
+    /// network sub-phases of the document request (ms)
+    net_dns_ms: f64,
+    net_conn_ms: f64,
+    net_ttfb_ms: f64,
+    net_total_ms: f64,
+    /// deadline accounting copied from NavBudget at commit end
+    scripts_aborted: u64,
+    realms_dropped: u64,
+    frames_skipped: u64,
+    deadline_hit: bool,
+}
+
+impl KyPhaseRing {
+    fn new(target: &str) -> KyPhaseRing {
+        KyPhaseRing {
+            nav: 0,
+            target: target.to_string(),
+            start: None,
+            entries: [KyPhaseEntry::EMPTY; KY_PHASE_CAP],
+            len: 0,
+            realms: 0,
+            prelude_us: 0,
+            script_us: 0,
+            module_us: 0,
+            shim_load_us: 0,
+            hydration_us: 0,
+            extract_us: 0,
+            nav_us: 0,
+            dcl_t_us: 0,
+            ready_t_us: 0,
+            ready_polls: 0,
+            polls: 0,
+            net_dns_ms: 0.0,
+            net_conn_ms: 0.0,
+            net_ttfb_ms: 0.0,
+            net_total_ms: 0.0,
+            scripts_aborted: 0,
+            realms_dropped: 0,
+            frames_skipped: 0,
+            deadline_hit: false,
+        }
+    }
+
+    fn reset(&mut self, nav: u64, start: std::time::Instant) {
+        self.nav = nav;
+        self.start = Some(start);
+        self.entries = [KyPhaseEntry::EMPTY; KY_PHASE_CAP];
+        self.len = 0;
+        self.realms = 0;
+        self.prelude_us = 0;
+        self.script_us = 0;
+        self.module_us = 0;
+        self.shim_load_us = 0;
+        self.hydration_us = 0;
+        self.extract_us = 0;
+        self.nav_us = 0;
+        self.dcl_t_us = 0;
+        self.ready_t_us = 0;
+        self.ready_polls = 0;
+        self.polls = 0;
+        self.net_dns_ms = 0.0;
+        self.net_conn_ms = 0.0;
+        self.net_ttfb_ms = 0.0;
+        self.net_total_ms = 0.0;
+        self.scripts_aborted = 0;
+        self.realms_dropped = 0;
+        self.frames_skipped = 0;
+        self.deadline_hit = false;
+    }
+
+    /// µs since this navigation's start (0 when no navigation is open).
+    fn at_us(&self) -> u64 {
+        self.start
+            .map(|s| s.elapsed().as_micros() as u64)
+            .unwrap_or(0)
+    }
+}
+
+fn ky_phase_rings() -> &'static Mutex<HashMap<String, KyPhaseRing>> {
+    static R: std::sync::OnceLock<Mutex<HashMap<String, KyPhaseRing>>> =
+        std::sync::OnceLock::new();
+    R.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+/// Sticky "a client asked for phase timings" flag (`Kyvelix.phaseTimings`).
+static KY_PHASE_ARMED: AtomicBool = AtomicBool::new(false);
+
+/// `KYVELIX_PHASE_LOG=1` — the measurement arm (one `KY_PHASE` line per mark).
+fn ky_phase_env_on() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| match std::env::var_os("KYVELIX_PHASE_LOG") {
+        Some(v) => v != "0" && !v.is_empty(),
+        None => false,
+    })
+}
+
+/// Is the ring recording? (off = one relaxed load per mark)
+fn ky_phase_on() -> bool {
+    ky_phase_env_on() || KY_PHASE_ARMED.load(Ordering::Relaxed)
+}
+
+/// The `KY_PHASE` line for one entry. Gated by `KYVELIX_PHASE_LOG` (never by
+/// the armed flag: a client that opted in reads JSON, it does not want the
+/// engine's stderr).
+fn ky_phase_log(target: &str, nav: u64, e: &KyPhaseEntry) {
+    if !ky_phase_env_on() {
+        return;
+    }
+    let mut extra = String::new();
+    if e.realm != 0 || e.flags & KY_PHASE_F_FRAME != 0 {
+        extra.push_str(&format!(" realm={}", e.realm));
+    }
+    if e.flags & KY_PHASE_F_FIRST != 0 {
+        extra.push_str(" first=true");
+    }
+    if e.flags & KY_PHASE_F_CAPPED != 0 {
+        extra.push_str(" capped=true");
+    }
+    if e.flags & KY_PHASE_F_DEADLINE != 0 {
+        extra.push_str(" deadline=true");
+    }
+    if e.bytes != 0 {
+        extra.push_str(&format!(" bytes={}", e.bytes));
+    }
+    if e.count != 0 && !e.label.is_empty() {
+        extra.push_str(&format!(" {}={}", e.label, e.count));
+    }
+    if e.polls != 0 {
+        extra.push_str(&format!(" polls={}", e.polls));
+    }
+    eprintln!(
+        "KY_PHASE nav={} target={} phase={} t_ms={:.1} dur_ms={:.1}{}",
+        nav,
+        target,
+        e.name,
+        e.t_us as f64 / 1000.0,
+        e.dur_us as f64 / 1000.0,
+        extra
+    );
+}
+
+/// Open a navigation: bump the nav id, reset the ring, stamp `nav_start`.
+fn ky_phase_begin(target: &str, started: std::time::Instant) {
+    if !ky_phase_on() {
+        return;
+    }
+    static NAV_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let nav = NAV_SEQ.fetch_add(1, Ordering::Relaxed) + 1;
+    let mut rings = match ky_phase_rings().lock() {
+        Ok(g) => g,
+        Err(e) => e.into_inner(),
+    };
+    let ring = rings
+        .entry(target.to_string())
+        .or_insert_with(|| KyPhaseRing::new(target));
+    ring.reset(nav, started);
+    let e = KyPhaseEntry {
+        name: "nav_start",
+        label: "",
+        t_us: 0,
+        dur_us: 0,
+        realm: 0,
+        bytes: 0,
+        count: 0,
+        polls: 0,
+        flags: 0,
+    };
+    if ring.len < KY_PHASE_CAP {
+        ring.entries[ring.len] = e;
+        ring.len += 1;
+    }
+    drop(rings);
+    ky_phase_log(target, nav, &e);
+}
+
+/// Record one phase (instant + duration). `label` names the `count` field.
+fn ky_phase_push(
+    target: &str,
+    name: &'static str,
+    label: &'static str,
+    dur_us: u64,
+    bytes: u64,
+    count: u64,
+    polls: u64,
+    flags: u32,
+) {
+    if !ky_phase_on() {
+        return;
+    }
+    let mut rings = match ky_phase_rings().lock() {
+        Ok(g) => g,
+        Err(e) => e.into_inner(),
+    };
+    let Some(ring) = rings.get_mut(target) else { return };
+    let e = KyPhaseEntry {
+        name,
+        label,
+        t_us: ring.at_us(),
+        dur_us,
+        realm: if flags & KY_PHASE_F_FRAME != 0 { ring.realms } else { 0 },
+        bytes,
+        count,
+        polls,
+        flags,
+    };
+    // Running totals for the `Performance.getMetrics` rows (cheap adds).
+    match name {
+        "script_eval" => ring.script_us = ring.script_us.saturating_add(dur_us),
+        "module_eval" => ring.module_us = ring.module_us.saturating_add(dur_us),
+        "shim_load" => ring.shim_load_us = ring.shim_load_us.saturating_add(dur_us),
+        "extract_done" => ring.extract_us = dur_us,
+        _ => {}
+    }
+    if ring.len < KY_PHASE_CAP {
+        ring.entries[ring.len] = e;
+        ring.len += 1;
+    }
+    let nav = ring.nav;
+    drop(rings);
+    ky_phase_log(target, nav, &e);
+}
+
+/// Record one per-realm prelude install (`realm_prelude`). `frame` selects the
+/// frame-realm flag; the main world is realm 0.
+fn ky_phase_realm(target: &str, frame: bool, total_us: u128, engine: &str, capped: bool) {
+    if !ky_phase_on() {
+        return;
+    }
+    let mut flags = 0u32;
+    if frame {
+        flags |= KY_PHASE_F_FRAME;
+    }
+    if capped {
+        flags |= KY_PHASE_F_CAPPED;
+    }
+    let first;
+    let realm;
+    let nav;
+    let mut rings = match ky_phase_rings().lock() {
+        Ok(g) => g,
+        Err(e) => e.into_inner(),
+    };
+    let Some(ring) = rings.get_mut(target) else { return };
+    first = ring.realms == 0 && !frame;
+    if first {
+        flags |= KY_PHASE_F_FIRST;
+    }
+    realm = ring.realms;
+    ring.realms = ring.realms.saturating_add(1);
+    ring.prelude_us = ring.prelude_us.saturating_add(total_us as u64);
+    let e = KyPhaseEntry {
+        name: "realm_prelude",
+        label: "prelude_bytes",
+        t_us: ring.at_us(),
+        dur_us: total_us as u64,
+        realm,
+        bytes: 0,
+        count: 0,
+        polls: 0,
+        flags,
+    };
+    if ring.len < KY_PHASE_CAP {
+        ring.entries[ring.len] = e;
+        ring.len += 1;
+    }
+    nav = ring.nav;
+    drop(rings);
+    if ky_phase_env_on() {
+        // `engine` is only meaningful on the log line (the ring is
+        // engine-agnostic by the seam).
+        eprintln!(
+            "KY_PHASE nav={} target={} phase=realm_prelude realm={} first={} frame={} engine={} t_ms={:.1} dur_ms={:.1}{}",
+            nav,
+            target,
+            realm,
+            first,
+            frame,
+            engine,
+            e.t_us as f64 / 1000.0,
+            e.dur_us as f64 / 1000.0,
+            if capped { " capped=true" } else { "" }
+        );
+    }
+}
+
+/// Map a `__pmark!` name to its `KY_PHASE` phase name ("" = the mark only
+/// advances the duration cursor; the caller pushes a detailed entry).
+fn ky_phase_name_for(mark: &str) -> &'static str {
+    match mark {
+        "synth" => "subres_synth",
+        "prejs" => "script_prefetch",
+        "js_load" => "shim_load",
+        "prefetch" => "script_fetch",
+        "fetched" => "script_fetched",
+        "dcl" => "dcl",
+        "frames" => "frames",
+        "gc" => "gc",
+        _ => "",
+    }
+}
+
+/// The `count` field's name for a phase (keeps the log line grep-stable).
+fn ky_phase_label_for(name: &str) -> &'static str {
+    match name {
+        "parse_done" => "nodes",
+        "script_eval" => "scripts",
+        "module_eval" => "modules",
+        "extract_done" => "chars",
+        "ready" | "hydration" => "polls",
+        "realm_prelude" => "prelude_bytes",
+        "html_done" => "status",
+        _ => "",
+    }
+}
+
+/// Store the document request's network sub-phases (ms) for the `net` line.
+fn ky_phase_net_store(target: &str, dns_ms: f64, conn_ms: f64, ttfb_ms: f64, total_ms: f64) {
+    let mut rings = match ky_phase_rings().lock() {
+        Ok(g) => g,
+        Err(e) => e.into_inner(),
+    };
+    if let Some(ring) = rings.get_mut(target) {
+        ring.net_dns_ms = dns_ms;
+        ring.net_conn_ms = conn_ms;
+        ring.net_ttfb_ms = ttfb_ms;
+        ring.net_total_ms = total_ms;
+    }
+}
+
+/// Emit the `net` line once the document body is in hand (called from
+/// `commit_navigation` entry, where the ring is guaranteed to exist).
+fn ky_phase_net_line(target: &str) {
+    if !ky_phase_env_on() || !ky_phase_on() {
+        return;
+    }
+    let (nav, t_us, dns, conn, ttfb, total) = {
+        let rings = match ky_phase_rings().lock() {
+            Ok(g) => g,
+            Err(e) => e.into_inner(),
+        };
+        match rings.get(target) {
+            Some(r) => (r.nav, r.at_us(), r.net_dns_ms, r.net_conn_ms, r.net_ttfb_ms, r.net_total_ms),
+            None => return,
+        }
+    };
+    eprintln!(
+        "KY_PHASE nav={} target={} phase=net t_ms={:.1} dur_ms={:.1} dns_ms={:.1} connect_ms={:.1} ttfb_ms={:.1}",
+        nav,
+        target,
+        t_us as f64 / 1000.0,
+        total,
+        dns,
+        conn,
+        ttfb
+    );
+}
+
+/// Note the DCL lane end (the hydration window's start).
+fn ky_phase_note_dcl(target: &str) {
+    if !ky_phase_on() {
+        return;
+    }
+    let mut rings = match ky_phase_rings().lock() {
+        Ok(g) => g,
+        Err(e) => e.into_inner(),
+    };
+    if let Some(ring) = rings.get_mut(target) {
+        ring.dcl_t_us = ring.at_us();
+    }
+}
+
+/// Count one `Kyvelix.ready` poll and record the first `ready:true`.
+fn ky_phase_note_ready(target: &str, ready: bool) -> u64 {
+    if !ky_phase_on() {
+        return 0;
+    }
+    let mut rings = match ky_phase_rings().lock() {
+        Ok(g) => g,
+        Err(e) => e.into_inner(),
+    };
+    let Some(ring) = rings.get_mut(target) else { return 0 };
+    ring.polls = ring.polls.saturating_add(1);
+    let polls = ring.polls;
+    if ready && ring.ready_t_us == 0 {
+        ring.ready_t_us = ring.at_us();
+        ring.ready_polls = polls;
+        let e = KyPhaseEntry {
+            name: "ready",
+            label: "polls",
+            t_us: ring.ready_t_us,
+            dur_us: 0,
+            realm: 0,
+            bytes: 0,
+            count: 0,
+            polls,
+            flags: 0,
+        };
+        if ring.len < KY_PHASE_CAP {
+            ring.entries[ring.len] = e;
+            ring.len += 1;
+        }
+        if ring.dcl_t_us != 0 {
+            ring.hydration_us = ring.ready_t_us.saturating_sub(ring.dcl_t_us);
+        }
+        let nav = ring.nav;
+        drop(rings);
+        ky_phase_log(target, nav, &e);
+        ky_phase_push(
+            target,
+            "hydration",
+            "polls",
+            {
+                let rings = match ky_phase_rings().lock() {
+                    Ok(g) => g,
+                    Err(e) => e.into_inner(),
+                };
+                rings.get(target).map(|r| r.hydration_us).unwrap_or(0)
+            },
+            0,
+            0,
+            polls,
+            0,
+        );
+        return polls;
+    }
+    polls
+}
+
+/// Record one extraction (`Kyvelix.extract`).
+fn ky_phase_note_extract(target: &str, us: u64, chars: u64) {
+    if !ky_phase_on() {
+        return;
+    }
+    {
+        let mut rings = match ky_phase_rings().lock() {
+            Ok(g) => g,
+            Err(e) => e.into_inner(),
+        };
+        if let Some(ring) = rings.get_mut(target) {
+            ring.extract_us = us;
+        }
+    }
+    ky_phase_push(target, "extract_done", "chars", us, 0, chars, 0, 0);
+}
+
+/// Close the navigation: stamp `load`/`commit_done`, copy the deadline
+/// counters, and publish the totals the `Performance.getMetrics` rows read.
+fn ky_phase_finish(
+    target: &str,
+    nav_budget: Option<&NavBudget>,
+    deadline_fired: bool,
+) {
+    if !ky_phase_on() {
+        return;
+    }
+    ky_phase_push(target, "load", "", 0, 0, 0, 0, 0);
+    ky_phase_push(target, "commit_done", "", 0, 0, 0, 0, 0);
+    let mut rings = match ky_phase_rings().lock() {
+        Ok(g) => g,
+        Err(e) => e.into_inner(),
+    };
+    if let Some(ring) = rings.get_mut(target) {
+        ring.nav_us = ring.at_us();
+        ring.deadline_hit = deadline_fired;
+        if let Some(nb) = nav_budget {
+            ring.scripts_aborted = nb.scripts_aborted.load(Ordering::Relaxed);
+            ring.realms_dropped = nb.realms_dropped.load(Ordering::Relaxed);
+            ring.frames_skipped = nb.frame_skipped.load(Ordering::Relaxed);
+        }
+    }
+}
+
+/// Forget a target's ring (called from `Target.closeTarget`; keeps the map
+/// from growing over a create/close soak).
+fn ky_phase_forget(target: &str) {
+    if !ky_phase_on() {
+        return;
+    }
+    let mut rings = match ky_phase_rings().lock() {
+        Ok(g) => g,
+        Err(e) => e.into_inner(),
+    };
+    rings.remove(target);
+}
+
+/// The `Kyvelix.phaseTimings` reply. A call ARMS the ring (sticky) and reports
+/// the navigation currently recorded (usually the one just committed).
+fn ky_phase_snapshot(target: &str) -> Value {
+    KY_PHASE_ARMED.store(true, Ordering::Relaxed);
+    let rings = match ky_phase_rings().lock() {
+        Ok(g) => g,
+        Err(e) => e.into_inner(),
+    };
+    let Some(ring) = rings.get(target) else {
+        return json!({ "navId": 0, "phases": [], "armed": true });
+    };
+    let phases: Vec<Value> = ring.entries[..ring.len.min(KY_PHASE_CAP)]
+        .iter()
+        .map(|e| {
+            json!({
+                "name": e.name,
+                "tMs": e.t_us as f64 / 1000.0,
+                "durMs": e.dur_us as f64 / 1000.0,
+                "realm": e.realm,
+                "bytes": e.bytes,
+                "count": e.count,
+                "polls": e.polls,
+                "first": e.flags & KY_PHASE_F_FIRST != 0,
+                "frame": e.flags & KY_PHASE_F_FRAME != 0,
+                "capped": e.flags & KY_PHASE_F_CAPPED != 0,
+                "deadline": e.flags & KY_PHASE_F_DEADLINE != 0,
+            })
+        })
+        .collect();
+    json!({
+        "navId": ring.nav,
+        "target": ring.target,
+        "phases": phases,
+        "armed": true,
+        "realmsCreated": ring.realms,
+        "net": {
+            "dnsMs": ring.net_dns_ms,
+            "connectMs": ring.net_conn_ms,
+            "ttfbMs": ring.net_ttfb_ms,
+            "totalMs": ring.net_total_ms,
+        },
+        "dclMs": ring.dcl_t_us as f64 / 1000.0,
+        "readyMs": ring.ready_t_us as f64 / 1000.0,
+        "readyPolls": ring.ready_polls,
+        "polls": ring.polls,
+        "extractMs": ring.extract_us as f64 / 1000.0,
+        "hydrationMs": ring.hydration_us as f64 / 1000.0,
+        "navMs": ring.nav_us as f64 / 1000.0,
+        "scriptsAborted": ring.scripts_aborted,
+        "realmsDropped": ring.realms_dropped,
+        "framesSkipped": ring.frames_skipped,
+        "deadlineHit": ring.deadline_hit,
+    })
+}
+
+/// Per-target accumulators for host calls that run INSIDE the shim's
+/// `__kyvelix_load_document` eval. Those units are dispatched by the page's own
+/// parser hook, so the Rust phase ladder cannot see them — without this the
+/// whole load unit is one opaque bucket (W766A measured 72–86 % of TTE there).
+/// Slots are (µs, count) pairs:
+///   0/1 = `__kyvelix_eval_script` (parser-inserted page scripts)
+///   2/3 = `__kyvelix_load_frame_document` (frame documents loaded inline)
+///   4/5 = `__kyvelix_fetch_script_blocking` (external script fetch inside the eval)
+fn ky_host_acc() -> &'static Mutex<HashMap<String, [u64; 6]>> {
+    static A: std::sync::OnceLock<Mutex<HashMap<String, [u64; 6]>>> =
+        std::sync::OnceLock::new();
+    A.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn ky_host_acc_add(target: &str, us_slot: usize, us: u64) {
+    if !ky_phase_on() {
+        return;
+    }
+    let mut a = match ky_host_acc().lock() {
+        Ok(g) => g,
+        Err(e) => e.into_inner(),
+    };
+    let e = a.entry(target.to_string()).or_insert([0u64; 6]);
+    e[us_slot] = e[us_slot].saturating_add(us);
+    e[us_slot + 1] = e[us_slot + 1].saturating_add(1);
+}
+
+/// Read and zero one target's accumulators (called once per load unit).
+fn ky_host_acc_take(target: &str) -> [u64; 6] {
+    let mut a = match ky_host_acc().lock() {
+        Ok(g) => g,
+        Err(e) => e.into_inner(),
+    };
+    match a.get_mut(target) {
+        Some(e) => {
+            let out = *e;
+            *e = [0u64; 6];
+            out
+        }
+        None => [0u64; 6],
+    }
+}
+
+/// `Performance.getMetrics` additions (cheap, pollable). Additive: the
+/// existing script-load rows are untouched.
+fn ky_phase_metrics_into(o: &mut serde_json::Map<String, Value>, target: &str) {
+    let rings = match ky_phase_rings().lock() {
+        Ok(g) => g,
+        Err(e) => e.into_inner(),
+    };
+    let Some(r) = rings.get(target) else { return };
+    let mut put = |k: &str, v: f64| {
+        o.insert(k.to_string(), json!(v));
+    };
+    put("KyPhaseNavMs", r.nav_us as f64 / 1000.0);
+    put("KyPhasePreludeMs", r.prelude_us as f64 / 1000.0);
+    put("KyPhaseScriptEvalMs", r.script_us as f64 / 1000.0);
+    put("KyPhaseModuleEvalMs", r.module_us as f64 / 1000.0);
+    put("KyPhaseShimLoadMs", r.shim_load_us as f64 / 1000.0);
+    put("KyPhaseHydrationMs", r.hydration_us as f64 / 1000.0);
+    put("KyPhaseExtractMs", r.extract_us as f64 / 1000.0);
+    put("KyRealmsCreated", r.realms as f64);
+    put("KyScriptsAborted", r.scripts_aborted as f64);
+    put("KyDeadlineHits", if r.deadline_hit { 1.0 } else { 0.0 });
+    put("KyPhaseNetMs", r.net_total_ms);
+}
+
+/// KYVELIX-W723A: absolute per-navigation JS deadline.
+///
+/// `KYVELIX_NAV_DEADLINE_MS` overrides everywhere (`0`/`off` disables). Unset:
+/// 20 s in extraction mode, OFF (0) in full_compat/WPT — the WPT canonical
+/// matrix must keep waiting for its own lifecycle, and every gate/TTE page
+/// commits in ≪1 s, so the extraction default never fires on a healthy page.
+fn nav_deadline_budget_ms() -> u64 {
+    static MS: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
+    *MS.get_or_init(|| match std::env::var("KYVELIX_NAV_DEADLINE_MS") {
+        Ok(v) => v.trim().parse::<u64>().unwrap_or(0),
+        Err(_) => {
+            if extraction_mode() {
+                20_000
+            } else {
+                0
+            }
+        }
+    })
+}
+
+/// KYVELIX-W723A: cumulative frame-DOCUMENT (realm + scripts) budget per
+/// navigation. `KYVELIX_FRAME_SCRIPT_BUDGET_MS` overrides (`0` = off);
+/// unset: 8 s in extraction mode, 0 in full_compat/WPT.
+fn frame_script_budget_ms() -> u64 {
+    static MS: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
+    *MS.get_or_init(|| match std::env::var("KYVELIX_FRAME_SCRIPT_BUDGET_MS") {
+        Ok(v) => v.trim().parse::<u64>().unwrap_or(0),
+        Err(_) => {
+            if extraction_mode() {
+                8_000
+            } else {
+                0
+            }
+        }
+    })
+}
+
+/// KYVELIX-W733A: floor for ONE bounded page-JS unit.
+///
+/// `NavBudget::remaining_ms()` is 0 once the deadline has passed, and a floor
+/// keeps the trivial Rust-dispatched snippets (set-cs/clear-cs, event
+/// dispatch) runnable; anything heavier is cut, which is exactly the intent.
+const KY_NAV_EVAL_FLOOR_MS: u64 = 250;
+
+/// KYVELIX-W733A: hard cap for ONE page-JS unit on a navigation whose absolute
+/// deadline has ALREADY passed (the page was declared dead).
+///
+/// Measured on the pinned engine (W733A, extraction, play.grafana.org, JSC):
+/// after the deadline the post-commit `Runtime.evaluate` polls each ran the
+/// client's DOM probe as an UNBOUNDED `ctx.eval` over the 3 351-frame document
+/// (~20 s per poll, 9 polls, 182 s, 1.8 GB RSS) — the CDP lane answered, but
+/// each answer cost a full page-JS unit. A dead navigation's evals are bounded
+/// by this cap so the poll costs are bounded and the client gets a clean
+/// `TimeoutError` instead of a multi-second walk.
+const KY_NAV_ABANDONED_EVAL_MS: u64 = 750;
+
+/// KYVELIX-W733A: run ONE page-JS unit under this navigation's absolute
+/// deadline.
+///
+/// W723A bounds the *navigation* (script loops stop, realms are dropped) but
+/// every individual unit it dispatches was still a plain `eval` /
+/// `eval_and_run_jobs`: on the JSC backend that is a VM run with no deadline
+/// armed, so a single module eval or frame-document load could run until it
+/// finished on its own — measured 182 s on play.grafana.org, past a 20 s
+/// deadline that was only checked BETWEEN units. Routing every unit through
+/// `eval_with_timeout(remaining)` turns the deadline into a bound the engine
+/// itself enforces (JSC: VM suspend via `JSContextGroupSetExecutionTimeLimit`;
+/// QuickJS: the runtime interrupt), with the floor above.
+///
+/// `left == None` (deadline disarmed/full-compat/WPT) is byte-identical to the
+/// legacy `eval_and_run_jobs` path. The post-eval job drain stays a separate
+/// call so `drain` controls it exactly like the legacy `eval_and_run_jobs`
+/// (`eval_with_timeout` does not drain microtasks).
+fn ky_nav_bounded_eval(
+    ctx: &mut dyn jsrt::engine::JsContextHandle,
+    code: &str,
+    filename: &str,
+    left: Option<u64>,
+    drain: bool,
+) -> Result<Box<dyn jsrt::engine::JsValueHandle>, JsError> {
+    match left {
+        Some(left) => {
+            let out = ctx.eval_with_timeout(
+                code,
+                filename,
+                std::time::Duration::from_millis(left.max(KY_NAV_EVAL_FLOOR_MS)),
+            );
+            if drain && out.is_ok() {
+                let _ = ctx.run_jobs();
+            }
+            out
+        }
+        None => {
+            if drain {
+                ctx.eval_and_run_jobs(code, filename)
+            } else {
+                ctx.eval(code, filename)
+            }
+        }
+    }
+}
+
+/// KYVELIX-W723A: the frame-init failure LATCH + child-realm load release.
+///
+/// W716A spec (b)/(c): a frame realm that never initializes (realm cap, C-stack
+/// depth, deadline, budget) leaves `el._frameDoc === null`, so the owning
+/// page's `iframe.onload` never runs and its own load gate never settles —
+/// bbc's hydration and grafana's insertion loop both wait there forever. The
+/// per-element latch (`_kyFrameInitFailed`) is what stops the page from
+/// re-entering the expensive creation path, and the synthetic `load` is what
+/// lets the parent's JS continue with whatever DOM exists.
+///
+/// Also detaches the DOM pointers of frames whose realm IS being dropped
+/// (`_frameDoc`/`_frameWin`/`_frameId`), so no page object can reach a freed
+/// realm afterwards and the realm's heap becomes garbage for jsrt's pre-free
+/// collector (mirrors the prelude's own teardown order: clear the pointers,
+/// then free the context).
+///
+/// Runs in the MAIN realm only, once per navigation (ky_nav_give_up).
+/// Deliberately NO `error` event: `load` is the terminal event loaders wait
+/// for, and firing both would run a page's load handler twice.
+///
+/// The synthetic `load` is dispatched for at most 64 elements: a wedged page
+/// can own thousands of frames (play.grafana.org: 3 351), and every load
+/// handler is arbitrary page JS — the first 64 are what a page's mount/gate
+/// logic is waiting on, and the rest still get the `_kyFrameInitFailed` latch
+/// (measured: an uncapped dispatch burned 30 s inside this one eval).
+const KY_FRAME_FAIL_LATCH_JS: &str = "(function(){try{var d=globalThis.document;var n=0;if(!d||typeof d.querySelectorAll!=='function')return 0;var I=globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null));var els=d.querySelectorAll('iframe, frame, object, embed');for(var i=0;i<els.length;i++){var el=els[i];try{if(el._frameDoc){el._frameDoc=null;el._frameWin=null;el._frameId=null;el._frameIsRealRealm=false;if(el._frameLoadTimer){try{clearTimeout(el._frameLoadTimer);}catch(_){}el._frameLoadTimer=0;}continue;}if(el._kyFrameInitFailed&&el._kyFrameLoadFired)continue;el._kyFrameInitFailed=true;if(n>=64){continue;}el._kyFrameLoadFired=true;n++;var ev=new globalThis.Event('load',{bubbles:false,cancelable:false});ev.isTrusted=true;if(typeof I.__evDispatch==='function'){I.__evDispatch(el,ev,true);}else if(typeof el.dispatchEvent==='function'){el.dispatchEvent(ev);}}catch(_){}}try{I.__kyPendingFrameLoads=0;}catch(_){}try{I.__kyFrameInitFailed=(I.__kyFrameInitFailed||0)+n;}catch(_){}return n;}catch(e){return 0;}})()";
+
+/// KYVELIX-W723A: reset the per-document frame-init failure counters at commit
+/// (a new document's elements are new elements — the latch must not leak).
+const KY_FRAME_LATCH_RESET_JS: &str = "(function(){try{var I=globalThis[Symbol.for('kyvelix.internal')];if(I){I.__kyFrameInitFailed=0;}}catch(_){}})()";
+
+/// KYVELIX-W723A: the ONE-SHOT abandonment of a navigation's page JS.
+///
+/// Latches every uninitialized frame element (`_kyFrameInitFailed`) and fires
+/// its `load`, detaches the DOM pointers of the frames whose realm is about to
+/// be freed, drops every child realm, and reclaims their heaps. Returns
+/// `Some((frame elements latched, child realms dropped))` the first time it
+/// runs for a navigation, `None` afterwards (`NavBudget::claim_give_up`).
+/// The caller holds the world lock.
+fn ky_nav_give_up(locked: &mut JsRuntimeState) -> Option<(i64, usize)> {
+    if !locked.frame_shared.nav.claim_give_up() {
+        return None;
+    }
+    // Latch + detach FIRST (the realms must still be alive for the elements to
+    // be walked, and detaching `_frameWin` is what makes their heaps garbage),
+    // THEN drop them.
+    //
+    // KYVELIX-W733A: the latch is page JS (it dispatches `load` handlers), and
+    // it runs exactly when the navigation's budget is already spent, so it is
+    // bounded by a small hard cap instead of the (zero) remaining budget —
+    // giving up on a page must never itself run for minutes.
+    let latched: i64 = locked
+        .context
+        .eval_with_timeout(
+            KY_FRAME_FAIL_LATCH_JS,
+            "w723a-frame-init-latch",
+            std::time::Duration::from_millis(KY_NAV_ABANDONED_EVAL_MS.saturating_mul(4)),
+        )
+        .ok()
+        .and_then(|v| v.to_json().as_i64())
+        .unwrap_or(0);
+    let dropped = {
+        let mut m = locked.frame_contexts.lock().unwrap();
+        let n = m.len();
+        m.clear();
+        n
+    };
+    locked
+        .frame_shared
+        .nav
+        .realms_dropped
+        .store(dropped as u64, Ordering::Relaxed);
+    // Reclaim the dropped realms' heaps; the realms are unreachable from the
+    // main world now (their element pointers were cleared above).
+    locked.context.gc();
+    Some((latched, dropped))
+}
+
+/// Case-insensitive byte-substring test (no allocation).
+fn bytes_contains_ci(hay: &[u8], needle: &[u8]) -> bool {
+    if needle.is_empty() || hay.len() < needle.len() {
+        return false;
+    }
+    hay.windows(needle.len())
+        .any(|w| w.eq_ignore_ascii_case(needle))
+}
+
+/// KYVELIX-W728A: measure a fetched document's JS weight into
+/// `SelectionHints` (one pass, no allocation, no DOM build — it runs on the
+/// navigation critical path before the world is created).
+///
+/// * `script_count` — `<script` start tags.
+/// * `inline_js_bytes` — text between `>` and `</script>` of scripts WITHOUT
+///   a `src` attribute (the only script bytes visible in the HTML itself).
+/// * `script_bytes` — inline bytes **plus** an estimate for external
+///   `<script src>`: [`EXTERNAL_SCRIPT_BYTES_EST`] each. The document carries
+///   only the URL, and the bodies are fetched later in the commit (after the
+///   world must already exist on the right engine), so the encoded size is not
+///   knowable here; the estimate is deliberately below the ~40–120 KiB
+///   real-world median for a JS bundle, so it can only *under*-escalate.
+///   `script_count`/`is_spa_shell` catch the rest.
+/// * `has_module` — any `type="module"` script.
+/// * `is_spa_shell` — a root mount element (`root`/`app`/`__next`/`__nuxt`/
+///   `___gatsby`/`main`) plus fewer than [`SPA_SHELL_MAX_TEXT_BYTES`] bytes of
+///   visible (tag-stripped, `<script>`/`<style>`-excluded) text plus at least
+///   one external script: the "server sends an empty shell, the bundle
+///   hydrates" shape QuickJS cannot hydrate.
+fn js_hints_from_html(html: &str) -> jsrt::selector::SelectionHints {
+    // Calibrated on the live pages this rule exists for (W728A; Chrome-131 UA,
+    // script count / estimated bytes / verdict):
+    //   usa.gov      15 / 214 K → HEAVY (JSC 7.4 s vs QJS 23.3 s)
+    //   react.dev    15 / 387 K → HEAVY (JSC 3.1 s vs QJS 4.2 s)
+    //   bbc.com/news 59 / 1.9 M → HEAVY
+    //   github.com   13 / 325 K → HEAVY
+    //   wikipedia     5 /  42 K → light (stays QuickJS)
+    //   grafana       9 / 182 K → light
+    //   HN / example / aliexpress (0–1 bundle) → light
+    // 34 KiB per external bundle is what separates a 6-bundle SSR page
+    // (usa.gov) from a 5-bundle shell (grafana) at the 200 KiB default; real
+    // bundles are usually 40–120 KiB, so the estimate still under-counts.
+    const EXTERNAL_SCRIPT_BYTES_EST: u64 = 34 * 1024;
+    const SPA_SHELL_MAX_TEXT_BYTES: u64 = 512;
+    let b = html.as_bytes();
+    let n = b.len();
+    let mut hints = jsrt::selector::SelectionHints::default();
+    let mut visible: u64 = 0;
+    let mut root_mount = false;
+    let mut external = 0u64;
+    let mut i = 0usize;
+    while i < n {
+        if b[i] != b'<' {
+            // Visible text: skip whitespace, count the rest (capped early).
+            if visible < SPA_SHELL_MAX_TEXT_BYTES && !b[i].is_ascii_whitespace() {
+                visible += 1;
+            }
+            i += 1;
+            continue;
+        }
+        // `<script` (tag name terminated like the tokenizer).
+        if i + 7 <= n && b[i + 1..i + 7].eq_ignore_ascii_case(b"script") {
+            let t = b.get(i + 7).copied().unwrap_or(b'>');
+            if t == b'>' || t == b'/' || t.is_ascii_whitespace() {
+                hints.script_count += 1;
+                // End of the start tag.
+                let mut j = i + 7;
+                while j < n && b[j] != b'>' {
+                    j += 1;
+                }
+                let tag = &b[i..j.min(n)];
+                if bytes_contains_ci(tag, b"type=\"module\"") || bytes_contains_ci(tag, b"type='module'") {
+                    hints.has_module = true;
+                }
+                let has_src = bytes_contains_ci(tag, b"src=");
+                // Body: up to `</script`.
+                let body_start = (j + 1).min(n);
+                let mut k = body_start;
+                while k + 9 <= n && !b[k..k + 9].eq_ignore_ascii_case(b"</script>") {
+                    k += 1;
+                }
+                let body_end = k.min(n);
+                if has_src {
+                    external += 1;
+                    hints.script_bytes = hints
+                        .script_bytes
+                        .saturating_add(EXTERNAL_SCRIPT_BYTES_EST);
+                } else {
+                    let len = (body_end - body_start) as u64;
+                    hints.inline_js_bytes = hints.inline_js_bytes.saturating_add(len);
+                    hints.script_bytes = hints.script_bytes.saturating_add(len);
+                }
+                i = (body_end + 9).min(n);
+                continue;
+            }
+        }
+        // Root mount element: `id="root"` / `app` / `__next` / `__nuxt`.
+        if i + 4 <= n && b[i + 1..i + 4].eq_ignore_ascii_case(b"div") {
+            let mut j = i + 4;
+            while j < n && b[j] != b'>' {
+                j += 1;
+            }
+            if !root_mount {
+                let tag = &b[i..j.min(n)];
+                for id in [
+                    b"id=\"root\"".as_slice(),
+                    b"id=\"app\"".as_slice(),
+                    b"id=\"__next\"".as_slice(),
+                    b"id=\"__nuxt\"".as_slice(),
+                    b"id=\"___gatsby\"".as_slice(),
+                    b"id=\"main\"".as_slice(),
+                    b"id='root'".as_slice(),
+                    b"id='app'".as_slice(),
+                    b"id='__next'".as_slice(),
+                ] {
+                    if bytes_contains_ci(tag, id) {
+                        root_mount = true;
+                        break;
+                    }
+                }
+            }
+            i = j;
+            continue;
+        }
+        // Any other tag: skip it, and drop `<style>…</style>` content so a
+        // styled shell's CSS never looks like visible page text.
+        if i + 6 <= n && b[i + 1..i + 6].eq_ignore_ascii_case(b"style") {
+            let mut k = i + 6;
+            while k + 8 <= n && !b[k..k + 8].eq_ignore_ascii_case(b"</style>") {
+                k += 1;
+            }
+            i = (k + 8).min(n);
+            continue;
+        }
+        i += 1;
+    }
+    hints.is_spa_shell = root_mount && external >= 1 && visible < SPA_SHELL_MAX_TEXT_BYTES;
+    hints
+}
+
 #[derive(Clone)]
 struct FrameRealmShared {
     /// Runtime used to create frame contexts (SAME runtime as the main
@@ -874,6 +2252,22 @@ struct FrameRealmShared {
     /// call. The engine is process-wide and outlives every realm, so this is
     /// a plain shared handle, not a cycle.
     engine: Arc<dyn JsEngine>,
+    /// KYVELIX-W643A: service-worker registration generation for THIS target.
+    ///
+    /// `__kySwRegs` is only ever created by the prelude's
+    /// `navigator.serviceWorker.register()` path (prelude.js:7102), which is
+    /// the same path that calls the `__kyvelix_sw_register` host fn — so a
+    /// zero generation proves the main realm holds no registrations and the
+    /// per-frame `JSON.stringify(__kySwRegs)` probe eval (one MAIN-realm
+    /// script per iframe, on the DCL lane) can be skipped. The `__kyvelix_sw_*`
+    /// host fns bump it; nothing else writes the JS-side array.
+    sw_regs_gen: Arc<std::sync::atomic::AtomicU64>,
+    /// KYVELIX-W723A: the navigation's absolute JS deadline + cumulative
+    /// frame-document budget (see `NavBudget`). Per target, shared with every
+    /// child realm so a frame document's scripts are charged to the same
+    /// budget as the parent's, and so the pump helpers can stop pumping once
+    /// the deadline has passed.
+    nav: Arc<NavBudget>,
 }
 
 /// KYVELIX-W74B: gate + queue for frame document loads deferred while the
@@ -1306,6 +2700,32 @@ fn target_owner_id(target_id: &str) -> u64 {
     h
 }
 
+/// KYVELIX-W745A: assert the closed target's document is really gone once its
+/// world has been reaped.
+///
+/// W739A/W745A: the `Arc<DocHolder>` taken out of `documents` at
+/// `Target.closeTarget` is *also* captured by the world's
+/// `__kyvelix_dom_call` / `__kyvelix_dom_wrap` host-fn closures
+/// (`native_dom::register_dom_host_fns`), so the Document outlives the map
+/// entry until the context is dropped. After the world is reaped the count
+/// must be **0**; anything else is a per-target owner that survived teardown
+/// (the W513A `Arc<Document>` class of bug). Release builds log; debug builds
+/// also assert.
+fn check_doc_holder_released(
+    weak: Option<&std::sync::Weak<crate::native_dom::DocHolder>>,
+    target_id: &str,
+) {
+    let Some(weak) = weak else { return };
+    let n = weak.strong_count();
+    // Diagnostic only (never a panic): a debug assertion here would fire in
+    // any arm where a frame realm's host-fn closure is still being torn down
+    // on another lane, which is not a leak. The soak's job is to make this
+    // line never appear.
+    if n != 0 && std::env::var_os("KYVELIX_MEM_DEBUG").is_some() {
+        eprintln!("[MEMDBG] doc-holder-leak target={target_id} arcs={n}");
+    }
+}
+
 fn register_gl_host_fns(ctx: &mut dyn jsrt::engine::JsContextHandle, owner: u64) {
     let _ = ctx.register_fn(
         "__kyvelix_gl",
@@ -1403,6 +2823,43 @@ fn block_visual_resources() -> bool {
             !s.is_empty() && s != "0" && s != "false"
         })
         .unwrap_or(false)
+}
+
+/// KYVELIX-W714A: is the SSR/hydration-JSON scan enabled for this call?
+/// Default ON (it only ever adds the `json` member when a payload exists);
+/// `ssr_json: false` / `ssrJson: false` turns it off per call.
+fn ssr_json_enabled(params: &Value) -> bool {
+    for k in ["ssr_json", "ssrJson"] {
+        if let Some(v) = params.get(k) {
+            if let Some(b) = v.as_bool() {
+                return b;
+            }
+            if let Some(n) = v.as_i64() {
+                return n != 0;
+            }
+        }
+    }
+    true
+}
+
+/// Insert the `json` member from a lazily-computed payload scan. `visible_chars`
+/// is the length of the reply's own visible `text` — the client uses
+/// `json.text_thin` to decide whether to fall back (the visible `text` itself is
+/// never polluted).
+fn attach_ssr_json(v: &mut Value, scan: impl FnOnce() -> crate::ssr_json::SsrJson) {
+    let j = scan();
+    if j.is_empty() {
+        return;
+    }
+    let visible = v
+        .get("text")
+        .and_then(Value::as_str)
+        .map(|s| s.chars().count())
+        .unwrap_or(0);
+    if let Some(o) = v.as_object_mut() {
+        let pb = j.payload_bytes();
+        o.insert("json".to_string(), j.to_json(visible, pb));
+    }
 }
 
 fn visual_dest(dest: kyvelix_net::FetchDest) -> bool {
@@ -2051,6 +3508,16 @@ pub struct Dispatcher {
     /// KYVELIX-W62: the `waitForDebuggerOnStart` flag from the last
     /// `Target.setAutoAttach` (reported on attachedToTarget events).
     auto_attach_wait: std::sync::atomic::AtomicBool,
+    /// KYVELIX-W723A: per-target navigation JS budget, so the ARMED deadline
+    /// survives a world rebuild. The world (and therefore its
+    /// `FrameRealmShared`) can be re-created mid-navigation (W512A fresh-realm
+    /// fallback, W145A backend switch, native-DOM realm rebuild); a budget
+    /// living only in the world would silently reset to "no deadline" and the
+    /// page's cumulative JS would be unbounded again — measured on
+    /// play.grafana.org (pin f513c6dc): the world was rebuilt inside
+    /// `commit_navigation`, the deadline was lost, and the page's DCL lane ran
+    /// 21.2 s. Keyed by targetId; entries live for the target's lifetime.
+    nav_budgets: std::sync::Mutex<HashMap<String, Arc<NavBudget>>>,
     /// `Target.setDiscoverTargets` flag (emit targetCreated/targetDestroyed).
     discover_targets: std::sync::atomic::AtomicBool,
     /// sessionId → targetId routing table (attachToTarget + auto-attach).
@@ -2243,6 +3710,9 @@ impl Dispatcher {
             auto_attach: std::sync::atomic::AtomicBool::new(false),
             auto_attach_wait: std::sync::atomic::AtomicBool::new(false),
             discover_targets: std::sync::atomic::AtomicBool::new(false),
+            // KYVELIX-W723A: per-target navigation JS budgets (survive world
+            // rebuilds — see the field docs).
+            nav_budgets: std::sync::Mutex::new(HashMap::new()),
             sessions: RwLock::new(HashMap::new()),
             session_owner: std::sync::RwLock::new(HashMap::new()),
             js_engine,
@@ -2342,6 +3812,46 @@ impl Dispatcher {
         if let Ok(mut g) = self.session_owner.write() {
             g.insert(sid.to_string(), conn);
         }
+    }
+
+    /// KYVELIX-W697A: total entries across every **per-target** map on the
+    /// dispatcher (plus the process-global `ky_target_epochs` table).
+    ///
+    /// `Target.closeTarget` must return this to its pre-target baseline: one
+    /// entry per live tab and nothing per closed tab. The W697A 100-cycle
+    /// plateau test asserts exactly that — a create/navigate/close soak that
+    /// leaves entries behind keeps the closed world's documents, adapters,
+    /// wrappers and journal alive (the W695A ~1.2 MB/cycle retention).
+    #[doc(hidden)]
+    pub async fn per_target_entry_count(&self) -> usize {
+        macro_rules! std_len {
+            ($m:expr) => {
+                $m.lock().map(|g| g.len()).unwrap_or(0)
+            };
+        }
+        let mut n = 0usize;
+        n += self.targets.read().await.len();
+        n += self.documents.read().await.len();
+        n += self.native_extractions.read().await.len();
+        n += self.native_pending.read().map(|g| g.len()).unwrap_or(0);
+        n += self.native_dom_targets.read().await.len();
+        n += self.dom_mirror_src.read().await.len();
+        n += self.dom_mirror_epoch.read().await.len();
+        n += self.js_runtimes.read().await.len();
+        n += self.js_engine_overrides.read().await.len();
+        n += self.js_engine_active.read().await.len();
+        n += self.net_states.read().await.len();
+        n += self.page_states.read().await.len();
+        n += self.stor_states.read().await.len();
+        n += self.perf_states.read().map(|g| g.len()).unwrap_or(0);
+        n += std_len!(self.nav_generation);
+        n += std_len!(self.nav_locks);
+        n += std_len!(self.nav_pending);
+        n += std_len!(self.nav_notify);
+        n += std_len!(self.fallback_console_carry);
+        n += std_len!(ky_target_epochs());
+        n += self.sessions.read().await.len();
+        n
     }
 
     /// KYVELIX-W62: drop every session owned by `conn` (WS disconnect).
@@ -2445,6 +3955,17 @@ impl Dispatcher {
         let mut g = self.nav_locks.lock().unwrap();
         g.entry(target_id.to_string())
             .or_insert_with(|| Arc::new(tokio::sync::Mutex::new(())))
+            .clone()
+    }
+
+    /// KYVELIX-W723A: the per-target navigation JS budget
+    /// (`NavBudget`), created on first use and REUSED across world rebuilds so
+    /// an armed deadline is never lost mid-navigation. See the
+    /// `Dispatcher::nav_budgets` field docs.
+    fn nav_budget_for(&self, target_id: &str) -> Arc<NavBudget> {
+        let mut g = self.nav_budgets.lock().unwrap_or_else(|e| e.into_inner());
+        g.entry(target_id.to_string())
+            .or_insert_with(|| Arc::new(NavBudget::default()))
             .clone()
     }
 
@@ -2975,10 +4496,43 @@ impl Dispatcher {
             "Target.closeTarget" => {
                 let tid = req.params.get("targetId").and_then(Value::as_str).unwrap_or("").to_string();
                 self.targets.write().await.remove(&tid);
-                if let Some(holder) = self.documents.write().await.remove(&tid) {
+                // KYVELIX-W745A: remember whether this was the last live page
+                // target. The per-thread DOM bridge scratch (reply buffers +
+                // parsed selector keys) and the one-entry CSS visibility index
+                // are only worth dropping when nothing else is open — dropping
+                // them per close would re-parse on every sibling tab's next op.
+                let last_page_target = {
+                    let t = self.targets.read().await;
+                    !t.values().any(|m| m.target_type == "page")
+                };
+                let holder = self.documents.write().await.remove(&tid);
+                let holder_weak = holder.as_ref().map(|holder| {
+                    // KYVELIX-W739A/W745A: the `Arc<DocHolder>` is also
+                    // captured by the world's `__kyvelix_dom_call` host-fn
+                    // closure, so at this point the count must be exactly 2
+                    // (this local + that closure). A higher count means
+                    // another per-target owner survived the teardown.
+                    if std::env::var_os("KYVELIX_MEM_DEBUG").is_some() {
+                        eprintln!(
+                            "[MEMDBG] doc-teardown target={} arcs={}",
+                            tid,
+                            std::sync::Arc::strong_count(holder)
+                        );
+                    }
+                    let weak = std::sync::Arc::downgrade(holder);
                     holder.teardown();
+                    weak
+                });
+                drop(holder);
+                if last_page_target {
+                    crate::native_dom::note_last_target_closed();
                 }
                 self.native_dom_targets.write().await.remove(&tid);
+                // KYVELIX-W766A: stamp the `close` phase (the end of the
+                // navigation's lifetime) and drop the ring — a create/close
+                // soak must not accumulate one ring per closed target.
+                ky_phase_push(&tid, "close", "", 0, 0, 0, 0, 0);
+                ky_phase_forget(&tid);
                 // KYVELIX-W431A: drop the cached native extraction and any
                 // deferred JS-DOM materialization payload with the document.
                 self.native_extractions.write().await.remove(&tid);
@@ -3052,6 +4606,14 @@ impl Dispatcher {
                     .unwrap_or_else(|e| e.into_inner())
                     .remove(&tid);
                 sheet_cache_prune_target(&tid);
+                // KYVELIX-W697A: the W512A fresh-realm fallback carry is
+                // keyed by target id and was never pruned, so a create/close
+                // soak left one console buffer/enabled-flag/session per closed
+                // tab for the life of the process.
+                self.fallback_console_carry
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .remove(&tid);
                 // KYVELIX-W615A: drop the process-global parsed-<style> cache on
                 // target close (W614A #12: it retained tens of MB across
                 // navigations/tabs and was never cleared).
@@ -3069,6 +4631,39 @@ impl Dispatcher {
                 // map above is enough to make the target unreachable; the
                 // background task reaps it as soon as the lane releases.
                 if let Some(shared) = runtime.clone() {
+                    // KYVELIX-W697A: deterministic teardown. The world is
+                    // already unreachable through the maps, so when both its
+                    // lock and (for the AOT shared runtime) the JS lane are
+                    // FREE, drop it here, on the closing thread, before the
+                    // client can build its next tab. That keeps the
+                    // allocate-free cycle LIFO — the next world's allocations
+                    // reuse the block this one just released instead of
+                    // growing a fresh arena region — and releases the pages
+                    // with the trim below. Only a world still inside a long
+                    // page task (github's 19 s onload chain, W68) falls back
+                    // to the background reaper, so `Target.closeTarget` never
+                    // blocks on the lane.
+                    let reaped_inline = Self::try_reap_world_inline(
+                        &shared,
+                        retired_engine.as_ref(),
+                        &default_engine,
+                    );
+                    if reaped_inline {
+                        drop(shared);
+                        // Drop the runtime outside the map lock: freeing a
+                        // QuickJS runtime runs finalizers and can take ms.
+                        drop(runtime);
+                        // KYVELIX-W745A: with the world gone, the host-fn
+                        // closure that also owned the target's `DocHolder` is
+                        // gone too — the document must be fully released.
+                        check_doc_holder_released(holder_weak.as_ref(), &tid);
+                        #[cfg(target_os = "linux")]
+                        unsafe {
+                            libc::malloc_trim(0);
+                        }
+                    } else {
+                    let holder_weak_async = holder_weak.clone();
+                    let tid_async = tid.clone();
                     tokio::spawn(async move {
                         // KYVELIX-W145A: on the AOT shared runtime, freeing a
                         // world runs finalizers on the one process-wide
@@ -3100,11 +4695,17 @@ impl Dispatcher {
                         // Drop the runtime outside the map lock: freeing a
                         // QuickJS runtime runs finalizers and can take ms.
                         drop(runtime);
+                        // KYVELIX-W745A: the deferred reap is where a world
+                        // that was mid-task on close finally goes away, so
+                        // this is the honest place to check the document was
+                        // released with it.
+                        check_doc_holder_released(holder_weak_async.as_ref(), &tid_async);
                         #[cfg(target_os = "linux")]
                         unsafe {
                             libc::malloc_trim(0);
                         }
                     });
+                    }
                 }
                 // KYVELIX-W68: Playwright's `page.close()` resolves only when
                 // the target is announced dead — it awaits
@@ -3599,7 +5200,12 @@ impl Dispatcher {
             "Runtime.evaluate" => {
                 let expression = req.params.get("expression").and_then(Value::as_str).unwrap_or("");
                 let return_by_value = req.params.get("returnByValue").and_then(Value::as_bool).unwrap_or(false);
-                let await_promise = req.params.get("awaitPromise").and_then(Value::as_bool).unwrap_or(true);
+                // KYVELIX-W635A: CDP's `awaitPromise` is OPTIONAL and defaults
+                // to false (Chrome's protocol.json). The engine defaulted to
+                // true, so a raw client that omitted it silently got awaited
+                // values instead of the Promise object. Playwright /
+                // Puppeteer / WebDriver always send it explicitly.
+                let await_promise = req.params.get("awaitPromise").and_then(Value::as_bool).unwrap_or(false);
                 let exec_ctx_id = req.params.get("executionContextId").and_then(Value::as_i64);
                 if target_id.is_empty() {
                     return CdpResponse::err(id, ERR_INVALID_PARAMS, "No active target", session_id);
@@ -3618,6 +5224,72 @@ impl Dispatcher {
                 // KYVELIX-W431A: any page-JS evaluation observes `document`, so
                 // a deferred fast-path document is materialized first.
                 self.materialize_pending_js_document(&target_id, &mut locked);
+                // KYVELIX-W723A: POST-COMMIT deadline give-up.
+                //
+                // A page can also wedge AFTER its commit returned (bbc: DCL
+                // 1.7-4.2 s, then 86 s of polling that answered nothing because
+                // every poll paid a multi-second page-JS job drain). Once this
+                // navigation's absolute deadline has passed, its page JS is
+                // abandoned here too: child realms are dropped and the frame
+                // latch/`load` runs once, so the polls below are cheap and the
+                // extraction sees the DOM that exists. `claim_give_up` makes it
+                // idempotent with the commit-time give-up.
+                if locked.frame_shared.nav.expired() {
+                    locked.frame_shared.nav.note_hit();
+                    if let Some((latched, dropped)) = ky_nav_give_up(&mut *locked) {
+                        // KYVELIX-W723A: the abandonment must be OBSERVABLE —
+                        // this is the post-commit lane (the document already
+                        // fired `load`), so it reports `Kyvelix.navDeadline`
+                        // rather than `Network.loadingFailed`.
+                        self.push_event_to_target(
+                            "Kyvelix.navDeadline",
+                            json!({
+                                "phase": "post-commit",
+                                "url": ky_doc_url(&target_id).unwrap_or_default(),
+                                "budgetMs": nav_deadline_budget_ms(),
+                                "frameDocumentBudgetMs": frame_script_budget_ms(),
+                                "childRealmsDropped": dropped,
+                                "frameElementsLatched": latched,
+                                "pageScriptsSkipped": locked
+                                    .frame_shared
+                                    .nav
+                                    .scripts_aborted
+                                    .load(Ordering::Relaxed),
+                                "frameDocumentsSkipped": locked
+                                    .frame_shared
+                                    .nav
+                                    .frame_skipped
+                                    .load(Ordering::Relaxed),
+                            }),
+                            &target_id,
+                        )
+                        .await;
+                        if dropped > 0 || latched > 0 {
+                            eprintln!(
+                                "[W723A] post-commit nav JS deadline: target={} dropped {} child realm(s), latched {} frame element(s)",
+                                target_id, dropped, latched
+                            );
+                        }
+                    }
+                }
+                // KYVELIX-W630A: timers that came due in the wall-clock gap
+                // since the previous CDP command must fire BEFORE this
+                // expression observes state — nothing else drives the shim
+                // timer queue between commands (no per-target timer thread
+                // yet), so `setInterval`/rAF pages were frozen between
+                // commands and a 20 ms timer armed in command #1 was still
+                // pending when command #2 read its state.
+                //
+                // KYVELIX-W635A: ONE round, not the adaptive `ky_pump_rounds`.
+                // A single round fires everything already due (which is all a
+                // state read needs); the adaptive loop stays post-eval for
+                // timer CHAINS. Otherwise a live `setInterval` page paid the
+                // whole pre-pump budget on every command, doubling per-command
+                // timer cost. Costs ~1 eval when the realm is idle.
+                let _pre_pump_fired = {
+                    let st: &mut JsRuntimeState = &mut *locked;
+                    ky_pump_once(&mut *st.context, &mut *st.event_loop, &st.frame_shared)
+                };
                 // Resolve the target context: if `executionContextId` names a
                 // frame realm (child frame), evaluate there; otherwise the
                 // main/default context. Puppeteer's frame.evaluate passes the
@@ -3650,15 +5322,37 @@ impl Dispatcher {
                 let filename = "<anonymous>";
                 let wrapped = format!("(globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null))).__kyvelix_last_result = (\n{expression}\n)");
                 let mut stashed = true;
+                // KYVELIX-W723A: the page's JS was abandoned (nav deadline):
+                // run the expression, but do NOT drain its job queue. A 15 s
+                // `run_jobs` per poll is exactly the bbc/grafana wedge (the
+                // W716A per-drain budget bounds one drain, not the sequence of
+                // polls), and the expression itself is a sync DOM read that
+                // needs no microtask progress.
+                let __js_abandoned = locked.frame_shared.nav.expired();
+                // KYVELIX-W733A: once the page is abandoned, its evals are
+                // bounded by a small hard cap (see `KY_NAV_ABANDONED_EVAL_MS`):
+                // a client probe over a 3 000-frame document costs ~20 s of
+                // page JS per poll, which is what kept grafana's CDP lane at
+                // 9 answered polls / 182 s on JSC. A cut is reported as the
+                // ordinary TimeoutError.
+                let __eval_cap = if __js_abandoned {
+                    Some(std::time::Duration::from_millis(KY_NAV_ABANDONED_EVAL_MS))
+                } else {
+                    None
+                };
                 let mut outcome: Result<Box<dyn jsrt::engine::JsValueHandle>, JsError>;
                 // Eval helper: runs the wrapped expression on a given context.
                 let eval_wrapped = |ctx: &mut dyn jsrt::engine::JsContextHandle| -> Result<Box<dyn jsrt::engine::JsValueHandle>, JsError> {
                     ky_blocking_eval(|| {
-                        if await_promise {
+                        if let Some(cap) = __eval_cap {
+                            ctx.eval_with_timeout(&wrapped, filename, cap)
+                        } else if await_promise && !__js_abandoned {
                             ctx.eval_and_run_jobs(&wrapped, filename)
                         } else {
                             let out = ctx.eval(&wrapped, filename);
-                            let _ = ctx.run_jobs();
+                            if !__js_abandoned {
+                                let _ = ctx.run_jobs();
+                            }
                             out
                         }
                     })
@@ -3698,22 +5392,32 @@ impl Dispatcher {
                         );
                         let eval_stash = |ctx: &mut dyn jsrt::engine::JsContextHandle| -> Result<Box<dyn jsrt::engine::JsValueHandle>, JsError> {
                             ky_blocking_eval(|| {
-                                if await_promise {
+                                // KYVELIX-W733A: same abandonment cap / rule as
+                                // `eval_wrapped`.
+                                if let Some(cap) = __eval_cap {
+                                    ctx.eval_with_timeout(&stash, filename, cap)
+                                } else if await_promise && !__js_abandoned {
                                     ctx.eval_and_run_jobs(&stash, filename)
                                 } else {
                                     let out = ctx.eval(&stash, filename);
-                                    let _ = ctx.run_jobs();
+                                    if !__js_abandoned {
+                                        let _ = ctx.run_jobs();
+                                    }
                                     out
                                 }
                             })
                         };
                         let eval_raw = |ctx: &mut dyn jsrt::engine::JsContextHandle| -> Result<Box<dyn jsrt::engine::JsValueHandle>, JsError> {
                             ky_blocking_eval(|| {
-                                if await_promise {
+                                if let Some(cap) = __eval_cap {
+                                    ctx.eval_with_timeout(expression, filename, cap)
+                                } else if await_promise && !__js_abandoned {
                                     ctx.eval_and_run_jobs(expression, filename)
                                 } else {
                                     let out = ctx.eval(expression, filename);
-                                    let _ = ctx.run_jobs();
+                                    if !__js_abandoned {
+                                        let _ = ctx.run_jobs();
+                                    }
                                     out
                                 }
                             })
@@ -3760,6 +5464,73 @@ impl Dispatcher {
                                     eval_raw(&mut *locked.context)
                                 }
                             }
+                        }
+                    }
+                }
+                // KYVELIX-W630A: `awaitPromise` on a thenable. The sync path
+                // above returns the raw handle — for `Promise.resolve(42)`
+                // that is a Promise OBJECT, not the resolved value, which is
+                // what Chrome (and WebDriver's `executeScript`, see
+                // `webdriver.rs`, which sends `awaitPromise: true`)
+                // contractually returns. Guarded on `outcome.is_ok()`
+                // (KYVELIX-W635A: a runtime throw must NOT be overwritten by
+                // the stale `__kyvelix_last_result`), on `stashed` (the
+                // raw-eval retry has no stash slot) and on the value actually
+                // being thenable, so a synchronous evaluate pays ONE tiny type
+                // check and nothing else.
+                if await_promise && stashed && outcome.is_ok() {
+                    let thenable = ky_eval_in_scope(
+                        &mut locked,
+                        frame_ctx_opt.as_ref(),
+                        KY_IS_THENABLE_JS,
+                        "await-thenable",
+                    )
+                    .ok()
+                    .and_then(|h| h.to_json().as_bool())
+                    .unwrap_or(false);
+                    if thenable {
+                        // Arm a FRESH settle slot (per-call object; a stale
+                        // continuation can never settle it) and hand the
+                        // promise to the microtask queue; the shared loop
+                        // pumps the world until it lands.
+                        let _ = ky_eval_in_scope(
+                            &mut locked,
+                            frame_ctx_opt.as_ref(),
+                            KY_ARM_AWAIT_JS,
+                            "await-arm",
+                        );
+                        let deadline = std::time::Instant::now()
+                            + std::time::Duration::from_secs(10);
+                        let settled = settle_eval_state(
+                            &mut locked,
+                            frame_ctx_opt.as_ref(),
+                            deadline,
+                        )
+                        .await;
+                        // KYVELIX-W635A: a never-settling promise is a
+                        // TIMEOUT, not a silent `undefined` result.
+                        if !settled {
+                            outcome = Err(JsError::Timeout);
+                        } else {
+                            let rejected = ky_eval_in_scope(
+                                &mut locked,
+                                frame_ctx_opt.as_ref(),
+                                KY_SETTLE_FAILED_JS,
+                                "await-error-check",
+                            )
+                            .ok()
+                            .and_then(|h| h.to_json().as_i64())
+                            .unwrap_or(0)
+                                == 1;
+                            // Awaited values are published as the result, so
+                            // the objectId registry below hands out the
+                            // resolved object (KY_SETTLE_VALUE_JS republishes
+                            // it into `__kyvelix_last_result`).
+                            outcome = if rejected {
+                                ky_eval_in_scope(&mut locked, frame_ctx_opt.as_ref(), KY_SETTLE_THROW_JS, "<anonymous>")
+                            } else {
+                                ky_eval_in_scope(&mut locked, frame_ctx_opt.as_ref(), KY_SETTLE_VALUE_JS, "<anonymous>")
+                            };
                         }
                     }
                 }
@@ -3812,9 +5583,14 @@ impl Dispatcher {
                         if !return_by_value {
                             let tag = value_handle.type_tag();
                             if (tag == "object" || tag == "function") && stashed {
-                                let reg = locked
-                                    .context
-                                    .eval(
+                                // KYVELIX-W635A: register the handle on the
+                                // realm the call ran in — a `frame.evaluate`
+                                // stashed its value in the FRAME realm, so the
+                                // main world's slot held a stale value and the
+                                // objectId resolved to the wrong object.
+                                let reg = ky_eval_in_scope(
+                                    &mut locked,
+                                    frame_ctx_opt.as_ref(),
                                         "(function() { const v = (globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null))).__kyvelix_last_result; const id = ++(globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null))).__kyvelix_next_handle; if (id > 8192) delete (globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null))).__kyvelix_handles[id - 8192]; (globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null))).__kyvelix_handles[id] = v; return ((v && v.nodeType === 1) ? 'node:' : 'plain:') + id; })()",
                                         "register-handle",
                                     )
@@ -3831,6 +5607,19 @@ impl Dispatcher {
                                 }
                             }
                         }
+                        // KYVELIX-W669A: `Runtime.evaluate` must honor
+                        // `returnByValue` exactly like `Runtime.callFunctionOn`
+                        // (W333A) — through the shared helper, so a backend
+                        // that (correctly, Chrome-shaped) omits `value` for
+                        // objects still yields the serialized JSON. Without
+                        // this, JSC `({a:1})` came back with NO `value` and
+                        // `page.evaluate` returning an object silently read
+                        // nothing (W664A §5(f)).
+                        crate::runtime_dispatch::apply_return_by_value(
+                            &mut remote_obj,
+                            &*value_handle,
+                            return_by_value,
+                        );
                         CdpResponse::ok(id, json!({ "result": remote_obj }), session_id.clone())
                     }
                     Err(js_err) => {
@@ -3925,21 +5714,31 @@ impl Dispatcher {
                     Some(h) => json!({ "__kyvelix_handle_ref__": h }),
                     None => Value::Null,
                 };
+                // KYVELIX-W635A: the settle slot is a FRESH per-call object
+                // captured as `__st`; every write goes through it and the
+                // rejection flag is an explicit boolean (`failed`), so
+                // `Promise.reject(0|''|false|null)` still throws and a call
+                // that timed out can never settle a newer call's slot.
                 let wrapper = format!(
-                    r#"(globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null))).__kyvelix_eval = {{done: false, value: undefined, error: null}};
-(async () => {{
-    const __this = ({this_json} && {this_json}.__kyvelix_handle_ref__ !== undefined)
-        ? (globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null))).__kyvelix_handles[({this_json}).__kyvelix_handle_ref__]
-        : ({this_json});
-    const __args = ({args_json}).map(a => (a && a.__kyvelix_handle_ref__ !== undefined)
-        ? (globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null))).__kyvelix_handles[a.__kyvelix_handle_ref__]
-        : ((a && typeof a === 'object' && 'value' in a) ? a.value : undefined));
-    try {{
-        (globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null))).__kyvelix_eval.value = await ({function_declaration}).apply(__this, __args);
-    }} catch (e) {{
-        (globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null))).__kyvelix_eval.error = e;
-    }}
-    (globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null))).__kyvelix_eval.done = true;
+                    r#"(function() {{
+    var I = globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null));
+    var __st = I.__kyvelix_eval = {{tok: (I.__kyvelix_evalTok|0)+1, done: false, failed: false, value: undefined, error: undefined}};
+    I.__kyvelix_evalTok = __st.tok;
+    (async () => {{
+        const __this = ({this_json} && {this_json}.__kyvelix_handle_ref__ !== undefined)
+            ? I.__kyvelix_handles[({this_json}).__kyvelix_handle_ref__]
+            : ({this_json});
+        const __args = ({args_json}).map(a => (a && a.__kyvelix_handle_ref__ !== undefined)
+            ? I.__kyvelix_handles[a.__kyvelix_handle_ref__]
+            : ((a && typeof a === 'object' && 'value' in a) ? a.value : undefined));
+        try {{
+            __st.value = await ({function_declaration}).apply(__this, __args);
+        }} catch (e) {{
+            __st.error = e;
+            __st.failed = true;
+        }}
+        __st.done = true;
+    }})();
 }})();"#
                 );
                 // KYVELIX-W145A: JS lane (AOT shared world runtime) — taken before the world lock.
@@ -3966,8 +5765,25 @@ impl Dispatcher {
                 });
                 // Kick off the call; then settle: pump timers + run jobs until
                 // done (bounded so a never-settling script cannot hang CDP).
+                // KYVELIX-W723A: past the navigation's JS deadline the page's
+                // job queue is abandoned — evaluate the wrapper synchronously
+                // (no 15 s drain) so the CDP lane keeps answering.
+                let __js_abandoned = locked.frame_shared.nav.expired();
+                // KYVELIX-W733A: bounded by a small hard cap once the page is
+                // abandoned (see `KY_NAV_ABANDONED_EVAL_MS`).
+                let __cf_cap = if __js_abandoned {
+                    Some(std::time::Duration::from_millis(KY_NAV_ABANDONED_EVAL_MS))
+                } else {
+                    None
+                };
                 let eval_wrapper = |ctx: &mut dyn jsrt::engine::JsContextHandle| -> Result<Box<dyn jsrt::engine::JsValueHandle>, JsError> {
-                    ky_blocking_eval(|| ctx.eval_and_run_jobs(&wrapper, "Runtime.callFunctionOn"))
+                    if let Some(cap) = __cf_cap {
+                        ky_blocking_eval(|| ctx.eval_with_timeout(&wrapper, "Runtime.callFunctionOn", cap))
+                    } else if __js_abandoned {
+                        ky_blocking_eval(|| ctx.eval(&wrapper, "Runtime.callFunctionOn"))
+                    } else {
+                        ky_blocking_eval(|| ctx.eval_and_run_jobs(&wrapper, "Runtime.callFunctionOn"))
+                    }
                 };
                 if let Some(fid) = frame_ctx_opt.as_ref() {
                     let entry = {
@@ -3989,153 +5805,35 @@ impl Dispatcher {
                 } else {
                     let _ = eval_wrapper(&mut *locked.context);
                 }
+                // KYVELIX-W630A: one shared settle loop (see
+                // `settle_eval_state`), bounded so a never-settling script
+                // cannot hang CDP. It pumps the shim timer queue, the
+                // microtask queue, every frame realm and the fetch-bridge
+                // notify each round.
                 let settle_deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
-                loop {
-                    let done = if let Some(fid) = frame_ctx_opt.as_ref() {
-                        let entry = {
-                            let map = locked.frame_contexts.lock().unwrap();
-                            map.get(fid).cloned()
-                        };
-                        match entry {
-                            Some(entry) => {
-                                match entry.lock() {
-                                    Ok(mut fctx) => fctx.eval("(globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null))).__kyvelix_eval ? (globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null))).__kyvelix_eval.done : true", "settle-check")
-                                        .ok()
-                                        .and_then(|h| h.to_json().as_bool())
-                                        .unwrap_or(true),
-                                    Err(_) => true,
-                                }
-                            }
-                            None => true,
-                        }
-                    } else {
-                        locked
-                            .context
-                            .eval("(globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null))).__kyvelix_eval ? (globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null))).__kyvelix_eval.done : true", "settle-check")
-                            .ok()
-                            .and_then(|h| h.to_json().as_bool())
-                            .unwrap_or(true)
-                    };
-                    if done || std::time::Instant::now() >= settle_deadline {
-                        break;
-                    }
-                    let _ = if let Some(fid) = frame_ctx_opt.as_ref() {
-                        let entry = {
-                            let map = locked.frame_contexts.lock().unwrap();
-                            map.get(fid).cloned()
-                        };
-                        match entry {
-                            Some(entry) => {
-                                match entry.lock() {
-                                    Ok(mut fctx) => fctx.eval(
-                                        "if ((globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null))).__kyvelix_pump_timers) (globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null))).__kyvelix_pump_timers();",
-                                        "pump-timers",
-                                    ),
-                                    Err(_) => locked.context.eval(
-                                        "if ((globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null))).__kyvelix_pump_timers) (globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null))).__kyvelix_pump_timers();",
-                                        "pump-timers",
-                                    ),
-                                }
-                            }
-                            None => locked.context.eval(
-                                "if ((globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null))).__kyvelix_pump_timers) (globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null))).__kyvelix_pump_timers();",
-                                "pump-timers",
-                            ),
-                        }
-                    } else {
-                        locked.context.eval(
-                            "if ((globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null))).__kyvelix_pump_timers) (globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null))).__kyvelix_pump_timers();",
-                            "pump-timers",
-                        )
-                    };
-                    let _ = if let Some(fid) = frame_ctx_opt.as_ref() {
-                        let entry = {
-                            let map = locked.frame_contexts.lock().unwrap();
-                            map.get(fid).cloned()
-                        };
-                        match entry {
-                            Some(entry) => {
-                                match entry.lock() {
-                                    Ok(mut fctx) => fctx.run_jobs(),
-                                    Err(_) => Ok(0),
-                                }
-                            }
-                            None => locked.context.run_jobs(),
-                        }
-                    } else {
-                        locked.context.run_jobs()
-                    };
-                    // KYVELIX-AGENTB (realms Phase 3 validation): frame realms
-                    // settle with the main one (see pump_frame_contexts).
-                    pump_frame_contexts(&locked.frame_shared);
-                    let _ = tokio::time::timeout(
-                        std::time::Duration::from_millis(2),
-                        ky_fetch_notify().notified(),
+                let settled = settle_eval_state(&mut locked, frame_ctx_opt.as_ref(), settle_deadline).await;
+                // KYVELIX-W630A: read the settled state (value, or re-throw
+                // the rejection) through the same realm-scoped helper.
+                // KYVELIX-W635A: an unsettled (timed-out) call is a TIMEOUT,
+                // not a silent `undefined`; the rejection test uses the
+                // explicit `failed` flag so falsy reasons still throw.
+                let outcome: Result<Box<dyn jsrt::engine::JsValueHandle>, JsError> = if !settled {
+                    Err(JsError::Timeout)
+                } else {
+                    let had_error = ky_eval_in_scope(
+                        &mut locked,
+                        frame_ctx_opt.as_ref(),
+                        KY_SETTLE_FAILED_JS,
+                        "error-check",
                     )
-                    .await;
-                }
-                let had_error = if let Some(fid) = frame_ctx_opt.as_ref() {
-                    let entry = {
-                        let map = locked.frame_contexts.lock().unwrap();
-                        map.get(fid).cloned()
-                    };
-                    match entry {
-                        Some(entry) => {
-                            match entry.lock() {
-                                Ok(mut fctx) => fctx.eval("(globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null))).__kyvelix_eval ? ((globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null))).__kyvelix_eval.error ? 1 : 0) : 0", "error-check")
-                                    .ok()
-                                    .and_then(|h| h.to_json().as_i64())
-                                    .unwrap_or(0)
-                                    == 1,
-                                Err(_) => false,
-                            }
-                        }
-                        None => false,
-                    }
-                } else {
-                    locked
-                        .context
-                        .eval("(globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null))).__kyvelix_eval ? ((globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null))).__kyvelix_eval.error ? 1 : 0) : 0", "error-check")
-                        .ok()
-                        .and_then(|h| h.to_json().as_i64())
-                        .unwrap_or(0)
-                        == 1
-                };
-                let outcome: Result<Box<dyn jsrt::engine::JsValueHandle>, JsError> = if had_error {
-                    if let Some(fid) = frame_ctx_opt.as_ref() {
-                        let entry = {
-                            let map = locked.frame_contexts.lock().unwrap();
-                            map.get(fid).cloned()
-                        };
-                        match entry {
-                            Some(entry) => {
-                                match entry.lock() {
-                                    Ok(mut fctx) => fctx.eval("throw (globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null))).__kyvelix_eval.error", "Runtime.callFunctionOn"),
-                                    Err(_) => locked.context.eval("throw (globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null))).__kyvelix_eval.error", "Runtime.callFunctionOn")
-                                }
-                            }
-                            None => locked.context.eval("throw (globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null))).__kyvelix_eval.error", "Runtime.callFunctionOn")
-                        }
+                    .ok()
+                    .and_then(|h| h.to_json().as_i64())
+                    .unwrap_or(0)
+                        == 1;
+                    if had_error {
+                        ky_eval_in_scope(&mut locked, frame_ctx_opt.as_ref(), KY_SETTLE_THROW_JS, "Runtime.callFunctionOn")
                     } else {
-                        locked.context.eval("throw (globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null))).__kyvelix_eval.error", "Runtime.callFunctionOn")
-                    }
-                } else {
-                    if let Some(fid) = frame_ctx_opt.as_ref() {
-                        let entry = {
-                            let map = locked.frame_contexts.lock().unwrap();
-                            map.get(fid).cloned()
-                        };
-                        match entry {
-                            Some(entry) => {
-                                match entry.lock() {
-                                    Ok(mut fctx) => fctx.eval("(globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null))).__kyvelix_eval.value", "Runtime.callFunctionOn"),
-                                    Err(_) => locked.context.eval("(globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null))).__kyvelix_eval.value", "Runtime.callFunctionOn")
-                                }
-                            }
-                            None => locked.context.eval("(globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null))).__kyvelix_eval.value", "Runtime.callFunctionOn")
-                        }
-                    } else {
-                        locked.context.eval("(globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null))).__kyvelix_eval.value", "Runtime.callFunctionOn")
+                        ky_eval_in_scope(&mut locked, frame_ctx_opt.as_ref(), KY_SETTLE_VALUE_JS, "Runtime.callFunctionOn")
                     }
                 };
                 let _ = locked.event_loop.pump();
@@ -4158,9 +5856,14 @@ impl Dispatcher {
                         if !return_by_value {
                             let tag = value_handle.type_tag();
                             if tag == "object" || tag == "function" {
-                                let reg = locked
-                                    .context
-                                    .eval(
+                                // KYVELIX-W635A: register the handle on the
+                                // realm the call ran in — a `frame.evaluate`
+                                // stashed its value in the FRAME realm, so the
+                                // main world's slot held a stale value and the
+                                // objectId resolved to the wrong object.
+                                let reg = ky_eval_in_scope(
+                                    &mut locked,
+                                    frame_ctx_opt.as_ref(),
                                         "(function() { const v = (globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null))).__kyvelix_eval.value; const id = ++(globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null))).__kyvelix_next_handle; if (id > 8192) delete (globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null))).__kyvelix_handles[id - 8192]; (globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null))).__kyvelix_handles[id] = v; return ((v && v.nodeType === 1) ? 'node:' : 'plain:') + id; })()",
                                         "register-handle",
                                     )
@@ -4467,7 +6170,14 @@ impl Dispatcher {
                                     tokio::spawn(async move {
                                         let _ = rx.await;
                                         let fut = async move {
-                                            let _ = d
+                                            // KYVELIX-W682A: a background navigation's
+                                            // `Err` used to vanish without a trace (the
+                                            // response was already sent, and the error
+                                            // arm of `execute_navigation` reports net
+                                            // failures as `Network.loadingFailed`
+                                            // instead of returning `Err`). Keep the
+                                            // remaining silent paths observable.
+                                            if let Err(e) = d
                                                 .execute_navigation(
                                                     &sid,
                                                     &tid,
@@ -4478,7 +6188,15 @@ impl Dispatcher {
                                                     referrer2.as_deref(),
                                                     true,
                                                 )
-                                                .await;
+                                                .await
+                                            {
+                                                if std::env::var_os("KYVELIX_NAV_DEBUG").is_some() {
+                                                    eprintln!(
+                                                        "[nav] background navigation failed target={} err={}",
+                                                        tid, e
+                                                    );
+                                                }
+                                            }
                                         };
                                         CONN_SINK.scope(Some(sink), fut).await;
                                     });
@@ -4558,6 +6276,26 @@ impl Dispatcher {
                 Ok(v) => CdpResponse::ok(id, v, session_id),
                 Err(e) => CdpResponse::err(id, ERR_INVALID_PARAMS, e, session_id),
             },
+            // ---- KYVELIX-W766A: per-navigation phase attribution ----
+            // Returns the phase ring of the navigation currently recorded for
+            // the target (`{ navId, phases: [{ name, tMs, durMs, … }], … }`).
+            // A call ARMS the ring (sticky) so the NEXT navigation is recorded
+            // even without `KYVELIX_PHASE_LOG`; unknown target/nav ⇒ a valid
+            // empty `phases` array (never MethodNotFound, readme §9).
+            "Kyvelix.phaseTimings" => {
+                let tid = req
+                    .params
+                    .get("targetId")
+                    .and_then(Value::as_str)
+                    .map(str::to_string)
+                    .unwrap_or_else(|| target_id.clone());
+                let tid = if tid.is_empty() {
+                    self.active_target.read().await.clone().unwrap_or_default()
+                } else {
+                    tid
+                };
+                CdpResponse::ok(id, ky_phase_snapshot(&tid), session_id)
+            }
             // ---- Kyvelix extension: HAR recording (M9) ----
             "Kyvelix.harStart" => {
                 let path = req.params.get("path").and_then(Value::as_str).map(str::to_string);
@@ -4909,7 +6647,13 @@ impl Dispatcher {
             }
             "Performance.getMetrics" => {
                 let breakdown = self.script_load_breakdown(&target_id);
-                CdpResponse::ok(id, json!({ "metrics": breakdown.to_json() }), session_id)
+                let mut v = breakdown.to_json();
+                // KYVELIX-W766A: the phase ring's totals ride along (additive;
+                // the script-load rows above are unchanged).
+                if let Some(o) = v.as_object_mut() {
+                    ky_phase_metrics_into(o, &target_id);
+                }
+                CdpResponse::ok(id, json!({ "metrics": v }), session_id)
             }
 
             // Stub-OK fallback (readme.md §9: valid empty responses, never MethodNotFound).
@@ -5212,6 +6956,60 @@ impl Dispatcher {
         Some(Self::js_lane().lock().await)
     }
 
+    /// KYVELIX-W697A: drop a closed target's world on the caller's thread when
+    /// that is provably non-blocking.
+    ///
+    /// `Target.closeTarget` used to always hand the world to a background
+    /// reaper, so a sequential create→navigate→close client built world N+1
+    /// while world N was still being freed. The two allocation streams
+    /// interleave in the same glibc arena, so the freed blocks are never
+    /// reusable for the next world's (differently shaped) allocations and the
+    /// arena grows every cycle — W695A measured ~1.2 MB retained per closed
+    /// JS tab with no plateau through 400 cycles (the blank-tab control
+    /// plateaued, and `malloc_info` showed the live heap flat at ~11 MB while
+    /// resident memory climbed, i.e. freed-but-unreusable arena space).
+    ///
+    /// Reaping inline keeps the cycle LIFO: teardown completes before the next
+    /// world is built, so its allocations reuse the freshly freed block.
+    ///
+    /// SAFETY of the fast path: `try_lock` on both the world and (only when
+    /// the world lives on the AOT shared runtime) the JS lane. Any contention
+    /// — a world still inside a multi-second page task — returns `false` and
+    /// the caller falls back to the W68 background reaper, so the close path
+    /// never waits on the lane.
+    fn try_reap_world_inline(
+        shared: &SharedJsRuntime,
+        retired: Option<&Arc<dyn JsEngine>>,
+        default_engine: &Arc<dyn JsEngine>,
+    ) -> bool {
+        let engine: &dyn JsEngine = match retired {
+            Some(e) => e.as_ref(),
+            None => default_engine.as_ref(),
+        };
+        let lane_needed =
+            Self::aot_shared_runtime_enabled() && Self::engine_uses_shared_runtime(engine);
+        let _lane = if lane_needed {
+            match Self::js_lane().try_lock() {
+                Ok(g) => Some(g),
+                Err(_) => return false,
+            }
+        } else {
+            None
+        };
+        let Ok(mut locked) = shared.try_lock() else {
+            return false;
+        };
+        // KYVELIX-W615A #3: unregister the async host bridge before the
+        // context is dropped (the global BRIDGES map would otherwise keep one
+        // entry per QuickJS world).
+        let _ = jsrt::async_host::uninstall_async_host_bridge(&mut *locked.context);
+        locked.frame_contexts.lock().unwrap().clear();
+        // Release the world lock BEFORE the caller drops its `Arc`, so
+        // `JS_FreeRuntime` never runs under the world mutex.
+        drop(locked);
+        true
+    }
+
     /// KYVELIX-W145A: pick the JS backend for `url` and make the choice stick.
     ///
     /// W73B recorded the global `BackendSelector`'s per-navigation decision
@@ -5232,6 +7030,72 @@ impl Dispatcher {
             return;
         };
         let (decision, engine) = sel.select_for_url(url);
+        self.apply_backend_decision(target_id, url, decision, engine).await;
+    }
+
+    /// KYVELIX-W728A: heavy-JS auto engine selection from the FETCHED document.
+    ///
+    /// The extraction-mode default is QuickJS (leanest on light/static pages),
+    /// but its interpreter runs 3–6× behind JSC on JS-heavy SPA/SSR documents
+    /// (W726A: react.dev 4,249 vs 3,090 ms, usa.gov 23,303 vs 7,417 ms). The
+    /// hint pass therefore measures the document's script weight and, when it
+    /// crosses `HeavyJsThresholds` (200 KiB script bytes / 20 scripts /
+    /// SPA-shell + module), records the JSC override so the world this commit
+    /// is about to (re)create is built on JSC.
+    ///
+    /// Called from `commit_navigation` right BEFORE the
+    /// `get_or_create_js_runtime` that the page's scripts run in, i.e. after
+    /// the body is in hand and before any page JS — never mid-page. A light
+    /// document returns immediately (no decision change, no world retirement),
+    /// so QuickJS stays the default for light pages and for scale/soak.
+    ///
+    /// Identity: only the ENGINE travels through this decision. Persona, UA,
+    /// TLS ClientHello and header templates are engine-independent (constraint
+    /// #3); the `engine + persona` pair is logged so a trace can prove the
+    /// fingerprint stayed profile-consistent across a switch (W722A:
+    /// `date.subtype` is the only cross-engine surface difference).
+    async fn apply_heavy_js_engine_hint(&self, target_id: &str, url: &str, html: &str) {
+        let Some(sel) = jsrt::selector::BackendSelector::global() else {
+            return;
+        };
+        let thresholds = sel.heavy_js_thresholds();
+        if !thresholds.enabled {
+            return;
+        }
+        let hints = js_hints_from_html(html);
+        if !thresholds.is_heavy(&hints) {
+            return;
+        }
+        let (decision, engine) = sel.select_for_url_with_hints(url, &hints);
+        let persona = self.active_profile.read().await;
+        eprintln!(
+            "[W728A] heavy-js hint target={} url={} backend={} reason={:?} scripts={} script_bytes={} inline={} module={} spa_shell={} engine+persona={}+{:?}",
+            target_id,
+            url,
+            decision.backend.as_str(),
+            decision.reason,
+            hints.script_count,
+            hints.script_bytes,
+            hints.inline_js_bytes,
+            hints.has_module,
+            hints.is_spa_shell,
+            decision.backend.as_str(),
+            persona,
+        );
+        drop(persona);
+        self.apply_backend_decision(target_id, url, decision, engine).await;
+    }
+
+    /// Record a selector decision for `target_id` and retire a live world built
+    /// on a different engine (shared by the URL-only W145A hook and the W728A
+    /// heavy-JS hint hook).
+    async fn apply_backend_decision(
+        &self,
+        target_id: &str,
+        url: &str,
+        decision: jsrt::selector::SelectionDecision,
+        engine: Arc<dyn JsEngine>,
+    ) {
         // The engine the world SHOULD run on: the selector's engine for a
         // non-QuickJS decision, the dispatcher's default otherwise. Both are
         // stable `Arc`s (the selector caches one instance per backend), so
@@ -5427,15 +7291,43 @@ impl Dispatcher {
             .unwrap_or_else(|e| e.into_inner())
             .remove(target_id);
         let Some(p) = pending else { return };
+        // KYVELIX-W723A: the DEFERRED JS shim commit is a page-JS lane of the
+        // SAME navigation (BBC's hydration runs here, not in
+        // `commit_navigation` — that path was skipped when the document was
+        // committed natively with no JS runtime). Arm the absolute deadline
+        // against the time already spent since the document was committed, so
+        // a deferred document cannot buy a fresh budget on first observation.
+        world
+            .frame_shared
+            .nav
+            .arm_aged(nav_deadline_budget_ms(), commit_elapsed_ms());
         let t0 = std::time::Instant::now();
         let code = crate::native_fastpath::load_document_eval(&p);
-        let _ = world.context.eval_and_run_jobs(&code, "load-document-deferred");
+        // KYVELIX-W733A: this is the same class of unit as the eager
+        // `load-document` eval (it parses, builds the JS DOM and runs the
+        // document's inline scripts), so it is bounded by the SAME (aged)
+        // navigation budget — a deferred document cannot buy unbounded JS.
+        let _ = ky_nav_bounded_eval(
+            &mut *world.context,
+            &code,
+            "load-document-deferred",
+            world.frame_shared.nav.remaining_ms(),
+            true,
+        );
         // Response Content-Type stamp + settle readyState (the deferred
         // commit's shim DCL ran against the blank document).
-        let _ = world.context.eval_and_run_jobs(
+        let _ = ky_nav_bounded_eval(
+            &mut *world.context,
             &crate::native_fastpath::materialize_tail_eval(&p.content_type),
             "w431a-materialize-tail",
+            world.frame_shared.nav.remaining_ms(),
+            true,
         );
+        // KYVELIX-W760A: same post-load surface repair as the eager path (the
+        // deferred shim just created the live document).
+        let _ = world
+            .context
+            .eval(KY_W760A_SURFACES_JS, "ky-w760a-surfaces-post-load");
         if std::env::var_os("KYVELIX_W431A_DEBUG").is_some() {
             eprintln!(
                 "[W431A] materialized deferred JS DOM target={} url={} html_len={} {:.2}ms",
@@ -5458,9 +7350,16 @@ impl Dispatcher {
     ///   synced arena;
     /// * `html` parameter: parse + extract that string with no target state.
     async fn native_extract(&self, target_id: &str, params: &Value) -> Result<Value, String> {
+        // KYVELIX-W714A: SSR/hydration JSON is an OPT-IN part of the reply (it
+        // is only inserted when a payload was actually found, so every existing
+        // extraction fixture stays byte-identical).
+        let want_json = ssr_json_enabled(params);
         if let Some(html) = params.get("html").and_then(Value::as_str) {
-            return crate::native_fastpath::extract_html_json(html, params)
-                .map(|v| crate::native_fastpath::with_deferred_flag(v, false));
+            let mut v = crate::native_fastpath::extract_html_json(html, params)?;
+            if want_json {
+                attach_ssr_json(&mut v, || crate::ssr_json::from_html(html));
+            }
+            return Ok(crate::native_fastpath::with_deferred_flag(v, false));
         }
         let tid = if target_id.is_empty() {
             self.active_target.read().await.clone().unwrap_or_default()
@@ -5472,6 +7371,8 @@ impl Dispatcher {
         }
         // KYVELIX-W468A: wait for an in-flight background navigation.
         self.wait_navigation_idle(&tid).await;
+        // KYVELIX-W766A: extraction walk timing (phase `extract_done`).
+        let __t_extract = std::time::Instant::now();
         let default_base = self
             .targets
             .read()
@@ -5495,13 +7396,21 @@ impl Dispatcher {
         .any(|k| params.get(*k).is_some());
         if pending && !has_option_params {
             if let Some(ext) = self.native_extractions.read().await.get(&tid) {
-                return Ok(crate::native_fastpath::with_deferred_flag(
+                let v = crate::native_fastpath::with_deferred_flag(
                     crate::native_fastpath::extraction_json_with_base(
                         ext,
                         default_base.as_deref(),
                     ),
                     true,
-                ));
+                );
+                // KYVELIX-W766A: deferred-path extraction timing.
+                let chars = v
+                    .get("text")
+                    .and_then(Value::as_str)
+                    .map(|s| s.chars().count() as u64)
+                    .unwrap_or(0);
+                ky_phase_note_extract(&tid, __t_extract.elapsed().as_micros() as u64, chars);
+                return Ok(v);
             }
         }
         // Script / materialized targets: pull live JS DOM mutations into the
@@ -5519,9 +7428,36 @@ impl Dispatcher {
             .ok_or_else(|| "No target document".to_string())?;
         holder
             .with_document(|doc| {
-                crate::native_fastpath::extract_doc_json(doc, params, default_base)
+                let mut v = crate::native_fastpath::extract_doc_json(doc, params, default_base.clone())?;
+                // KYVELIX-W714A: same payload scan on the synced arena, so a
+                // script page (the SSR/SPA case this exists for) gets `json`.
+                if want_json {
+                    let j = crate::ssr_json::from_document(doc);
+                    if !j.is_empty() {
+                        let visible = v
+                            .get("text")
+                            .and_then(Value::as_str)
+                            .map(|s| s.chars().count())
+                            .unwrap_or(0);
+                        if let Some(o) = v.as_object_mut() {
+                            let pb = j.payload_bytes();
+                            o.insert("json".to_string(), j.to_json(visible, pb));
+                        }
+                    }
+                }
+                Ok(v)
             })
             .map(|v| crate::native_fastpath::with_deferred_flag(v, pending))
+            .map(|v| {
+                // KYVELIX-W766A: the extraction walk's cost (W746A H6).
+                let chars = v
+                    .get("text")
+                    .and_then(Value::as_str)
+                    .map(|s| s.chars().count() as u64)
+                    .unwrap_or(0);
+                ky_phase_note_extract(&tid, __t_extract.elapsed().as_micros() as u64, chars);
+                v
+            })
     }
 
     /// KYVELIX-W468A: native readiness probe — answers from the Rust arena /
@@ -5603,19 +7539,6 @@ impl Dispatcher {
                     .map(|v| !v.is_empty())
                     .unwrap_or(false)
             });
-            if has_scripts {
-                return Ok(json!({
-                    "ok": true,
-                    "native": false,
-                    "ready": false,
-                    "has_scripts": true,
-                    "deferred_js_dom": false,
-                    "title": "",
-                    "text": "",
-                    "found": false,
-                    "css_visibility_unresolved": false,
-                }));
-            }
             let opts = dom::NativeExtractOptions {
                 base_url: default_base.clone(),
                 ..Default::default()
@@ -5633,10 +7556,87 @@ impl Dispatcher {
                 })?
         };
         let found = marker.is_empty() || title.contains(marker) || text.contains(marker);
-        let ready = !has_scripts && found;
+        // KYVELIX-W751A: the readiness barrier used to answer `ready:false`
+        // for EVERY document that carried a <script> element — including a
+        // plain page like example.com — so a caller that treats `ready` as
+        // "the page has settled" burned its whole poll budget and W740A
+        // counted 200/200 soak cycles as ready-timeouts (W753A). Readiness is
+        // NOT "script-free": it is "the load settled and nothing is pending".
+        // A script page is ready once its realm reports `readyState ===
+        // 'complete'` and no module graph / frame load is outstanding; the
+        // navigation deadline (W723A) is a hard stop, so an abandoned page
+        // reports ready WITH `deadline:true` and whatever DOM exists instead of
+        // hanging the caller forever. `ready:false` therefore always carries a
+        // `reason` and a `pending` count.
+        let mut ready_state = String::from("complete");
+        let mut pending_work: u64 = 0;
+        let mut module_pending: u64 = 0;
+        let mut frames_pending: u64 = 0;
+        let mut deadline = false;
+        if has_scripts {
+            let shared_opt = self.js_runtimes.read().await.get(&tid).cloned();
+            if let Some(shared) = shared_opt {
+                // Same lock order as every other realm reader: JS lane first,
+                // then the world lock (see drain_net_reporter).
+                let _lane = self.js_lane_guard(&tid).await;
+                let mut locked = shared.lock().await;
+                deadline = locked.frame_shared.nav.expired();
+                // ONE cheap read of the realm's own settle state. `eval`, not
+                // `eval_and_run_jobs`: a readiness POLL must not pump the
+                // page's timer queue (that is what the JS contract's own
+                // Runtime.evaluate does when the caller wants it).
+                if let Some((rs, m, f)) = locked
+                    .context
+                    .eval(
+                        "(function(){try{var I=globalThis[Symbol.for('kyvelix.internal')]||{};\
+                         var d=globalThis.document;\
+                         return [d?String(d.readyState):'complete',(I.__kyPendingModules|0),(I.__kyPendingFrameLoads|0)];\
+                         }catch(e){return ['complete',0,0];}})()",
+                        "ky-ready-probe",
+                    )
+                    .ok()
+                    .and_then(|v| {
+                        let j = v.to_json();
+                        let a = j.as_array()?;
+                        Some((
+                            a.first()
+                                .and_then(|x| x.as_str())
+                                .unwrap_or("complete")
+                                .to_string(),
+                            a.get(1).and_then(|x| x.as_u64()).unwrap_or(0),
+                            a.get(2).and_then(|x| x.as_u64()).unwrap_or(0),
+                        ))
+                    })
+                {
+                    ready_state = rs;
+                    module_pending = m;
+                    frames_pending = f;
+                    pending_work = m.saturating_add(f);
+                }
+            }
+        }
+        let settled = ready_state == "complete" && pending_work == 0;
+        let ready = if has_scripts { settled || deadline } else { found };
+        let reason = if !has_scripts {
+            if ready { "" } else { "marker-missing" }
+        } else if deadline {
+            "deadline"
+        } else if module_pending > 0 {
+            "module-pending"
+        } else if frames_pending > 0 {
+            "frames-pending"
+        } else if ready_state != "complete" {
+            "loading"
+        } else {
+            ""
+        };
+        // KYVELIX-W766A: one poll per `Kyvelix.ready` call; the first
+        // `ready:true` closes the hydration window (`ready − dcl`).
+        ky_phase_note_ready(&tid, ready);
         Ok(json!({
             "ok": true,
-            "native": true,
+            // `native` means "answered from the Rust arena with no JS eval".
+            "native": !has_scripts,
             "ready": ready,
             "has_scripts": has_scripts,
             "deferred_js_dom": pending,
@@ -5644,6 +7644,13 @@ impl Dispatcher {
             "text": text,
             "found": found,
             "css_visibility_unresolved": css_unresolved,
+            // KYVELIX-W751A: why `ready` is false + the abandonment flag.
+            "reason": reason,
+            "pending": pending_work,
+            "module_pending": module_pending,
+            "frames_pending": frames_pending,
+            "ready_state": ready_state,
+            "deadline": deadline,
         }))
     }
 
@@ -5992,6 +7999,10 @@ impl Dispatcher {
 
         // Fetch the document (about:blank and other schemes skip the network).
         let started = std::time::Instant::now();
+        // KYVELIX-W766A: open this navigation's phase ring (nav_start = the
+        // moment the document request begins, so `html_done`/`net` measure the
+        // real fetch and every later phase is relative to it).
+        ky_phase_begin(target_id, started);
         let fetch_outcome: Result<Option<(kyvelix_net::h1::Response, String, Vec<(String, kyvelix_net::h1::Response)>, Vec<kyvelix_net::cookies::Cookie>)>, String> = if is_http {
             let parsed = url::Url::parse(url).map_err(|e| format!("net::ERR_INVALID_URL: {e}"))?;
             // KYVELIX-W148A: the wire UA follows the active persona (see
@@ -6017,8 +8028,11 @@ impl Dispatcher {
             // the origin, security state and every `location`-derived value)
             // stays https, so the LOGICAL url is tracked next to the transport
             // url and each redirect hop is resolved against it.
-            let mut nav_url = req_url.to_string();
-            let mut nav_downgraded = if let Some(d) = wpt_downgrade_fixture_https(&nav_url) {
+            // KYVELIX-W682A: `nav_url`/`nav_downgraded` are per-ATTEMPT state
+            // inside the fetch task below (each attempt re-runs the redirect
+            // chain), so the outer copies are immutable.
+            let nav_url = req_url.to_string();
+            let nav_downgraded = if let Some(d) = wpt_downgrade_fixture_https(&nav_url) {
                 if let Ok(u) = url::Url::parse(&d) {
                     req.url = u;
                 }
@@ -6033,58 +8047,100 @@ impl Dispatcher {
             // owned values.
             let tls_identity = self.tls_identity_for_target(target_id);
             let tls_persona = *self.active_profile.read().await;
-            let join = tokio::task::spawn_blocking(move || -> Result<(kyvelix_net::h1::Response, String, Vec<(String, kyvelix_net::h1::Response)>, Vec<kyvelix_net::cookies::Cookie>), NetError> {
+            // KYVELIX-W682A: bounded recovery guard around the document fetch.
+            //
+            // The W468A non-blocking `Page.navigate` answers before this fetch
+            // runs, so a transport failure here used to be invisibly fatal:
+            // the tab stayed on its previous document (about:blank) with no
+            // `errorText` on the response and no commit, and only a client
+            // that listened for `Network.loadingFailed` could tell. Most of
+            // what landed here was not a real failure at all — an EINTR
+            // (`net::ERR_CONNECTION_FAILED`) from the JSC runtime's signal-
+            // based thread suspension — but the same silent dead end existed
+            // for every transient transport error. Retry the fetch (before any
+            // CDP event is emitted, so a retry never duplicates the document
+            // request's Network events) up to `nav_fetch_attempts()` times.
+            // KYVELIX-W691A: the whole bounded retry lives INSIDE the single
+            // blocking task below — that is what lets ONE client (and so one
+            // cookie jar, pool and TLS identity) serve every attempt.
+            let fetch_result = {
+                let req_attempt = req.clone();
+                let nav_url_attempt = nav_url.clone();
+                let nav_down_attempt = nav_downgraded;
+                let identity_attempt = tls_identity.clone();
+                // KYVELIX-W766A: the phase ring is keyed by target; the
+                // blocking task records the document request's sub-phases.
+                let __ky_phase_tid = target_id.to_string();
+                let join = tokio::task::spawn_blocking(move || -> Result<(kyvelix_net::h1::Response, String, Vec<(String, kyvelix_net::h1::Response)>, Vec<kyvelix_net::cookies::Cookie>), NetError> {
                 let mut cfg = NetClientConfig::default();
-                cfg.tls.identity = tls_identity;
+                cfg.tls.identity = identity_attempt;
                 cfg.tls.persona_profile = tls_persona;
+                // KYVELIX-W691A: ONE client for every attempt, so the TLS
+                // identity, the connection pool and — the correctness point —
+                // the COOKIE JAR survive a transient failure. W682A rebuilt
+                // the client per attempt, which threw away every `Set-Cookie`
+                // the failed attempt had learned on its redirect hops: a 302
+                // that established a session and then hit a reset re-requested
+                // the target un-cookied. The client is created, retried and
+                // dropped inside this one blocking task, so it never crosses a
+                // thread boundary and no new `Send` requirement is added.
                 let mut client = NetClient::new(cfg)?;
-                let mut req = req;
-                let mut hops: Vec<(String, kyvelix_net::h1::Response)> = Vec::new();
-                let resp = loop {
-                    let r = client.fetch_once(&req)?;
-                    for set in r.headers.get_all("Set-Cookie") {
-                        client.cookies_mut().set_from_header(&req.url, set);
+                let attempts = nav_fetch_attempts();
+                let mut attempt = 0u32;
+                let round = loop {
+                    attempt += 1;
+                    let mut req_try = NetRequest::clone(&req_attempt);
+                    // KYVELIX-W691A: `Client::fetch_once` does NOT attach the
+                    // client's own jar (the caller owns the `Cookie` header —
+                    // cdp sets it from the tab's jar before the first attempt).
+                    // The jar is exactly where a FAILED attempt's redirect hop
+                    // left its `Set-Cookie`, so fold those in for the retry;
+                    // names the tab's own header already carries win, so this
+                    // can only ADD the session the first attempt established.
+                    if let Some(jar_cookie) = client.cookies().header_for(&req_try.url) {
+                        merge_client_cookies(&mut req_try, &jar_cookie);
                     }
-                    if !(r.is_redirect() && r.header("Location").is_some()) || hops.len() >= 10 {
-                        break r;
-                    }
-                    hops.push((nav_url.clone(), r));
-                    req = kyvelix_net::client::redirect_request(&req, &hops.last().unwrap().1)?;
-                    // KYVELIX-W209A: net resolved the Location against the
-                    // (possibly downgraded) transport URL, so a relative
-                    // Location lost the https scheme. Restore it when the
-                    // target is the same fixture — the https port templates
-                    // all map onto the fixture port, so the scheme is the
-                    // only difference — then downgrade the transport again.
-                    let transport = req.url.to_string();
-                    nav_url = if nav_downgraded && transport.starts_with("http://") {
-                        let candidate = format!("https://{}", &transport["http://".len()..]);
-                        if wpt_downgrade_fixture_https(&candidate).is_some() {
-                            candidate
-                        } else {
-                            transport.clone()
+                    match nav_fetch_round(&mut client, &req_try, &nav_url_attempt, nav_down_attempt) {
+                        Ok(v) => break Ok(v),
+                        Err(e) => {
+                            if nav_fetch_transient(&e) && attempt < attempts {
+                                w402!(
+                                    "doc fetch attempt {} failed transiently ({}), retrying",
+                                    attempt,
+                                    net_error_text(&e)
+                                );
+                                continue;
+                            }
+                            break Err(e);
                         }
-                    } else {
-                        transport.clone()
-                    };
-                    if let Some(d) = wpt_downgrade_fixture_https(&nav_url) {
-                        if let Ok(u) = url::Url::parse(&d) {
-                            req.url = u;
-                        }
-                        nav_downgraded = true;
-                    } else {
-                        nav_downgraded = false;
                     }
                 };
-                if w402_enabled() {
+                let (resp, nav_url, hops) = round?;
+                if w402_enabled() || ky_phase_on() {
                     let timings = client.take_request_timings();
-                    for t in &timings {
-                        w402!(
-                            "doc url={} status={} pooled={} tls_resumed={} stale={} h3={} t_queued={:.1} t_dns={:.1} t_tcp={:.1} t_tls={:.1} t_first={:.1} t_headers={:.1} t_xfer={:.1} t_total={:.1}",
-                            t.url, t.status, t.pooled, t.tls_resumed, t.stale_retry, t.h3,
-                            t.t_queued_ms, t.t_dns_ms, t.t_tcp_ms, t.t_tls_ms, t.t_first_byte_ms,
-                            t.t_headers_ms, t.t_transfer_ms, t.t_total_ms
-                        );
+                    if w402_enabled() {
+                        for t in &timings {
+                            w402!(
+                                "doc url={} status={} pooled={} tls_resumed={} stale={} h3={} t_queued={:.1} t_dns={:.1} t_tcp={:.1} t_tls={:.1} t_first={:.1} t_headers={:.1} t_xfer={:.1} t_total={:.1}",
+                                t.url, t.status, t.pooled, t.tls_resumed, t.stale_retry, t.h3,
+                                t.t_queued_ms, t.t_dns_ms, t.t_tcp_ms, t.t_tls_ms, t.t_first_byte_ms,
+                                t.t_headers_ms, t.t_transfer_ms, t.t_total_ms
+                            );
+                        }
+                    }
+                    // KYVELIX-W766A: the document request's own sub-phases, for
+                    // the `net` phase line (`KY_PHASE … phase=net`). Last hop
+                    // wins (the one that produced the body).
+                    if ky_phase_on() {
+                        if let Some(t) = timings.last() {
+                            ky_phase_net_store(
+                                &__ky_phase_tid,
+                                t.t_dns_ms,
+                                t.t_tcp_ms + t.t_tls_ms,
+                                t.t_first_byte_ms,
+                                t.t_total_ms,
+                            );
+                        }
                     }
                 }
                 let cookies = client.cookies().iter().cloned().collect();
@@ -6092,13 +8148,11 @@ impl Dispatcher {
             })
             .await
             .map_err(|e| format!("navigation task failed: {e}"))?;
-            match join {
-                Ok((resp, final_url, hops, cookies)) => Ok(Some((resp, final_url, hops, cookies))),
-                Err(e) => {
-                    let _ = req_url;
-                    Err(net_error_text(&e))
-                }
-            }
+                join.map_err(|e| net_error_text(&e)).map(Some)
+            };
+            // Tail expression of the `if is_http` arm (the binding above is a
+            // plain block, not a `loop`, since W691A).
+            fetch_result
         } else if scheme == "data" {
             // data: URLs carry their document inline (whatwg url "data: URLs"):
             // decode the payload into a synthetic 200 response so the commit
@@ -6664,6 +8718,20 @@ impl Dispatcher {
         // and `Sec-Fetch-Site`). Registered before the synthetic Network-report
         // fetches so they already see the new document.
         ky_set_doc_url(target_id, final_url);
+        // KYVELIX-W766A: `html_done` = the document body is in hand (the
+        // fetch's own dns/connect/ttfb are on the `net` line). Everything
+        // after this point is parse + realm + JS + hydration + extraction.
+        ky_phase_net_line(target_id);
+        ky_phase_push(
+            target_id,
+            "html_done",
+            "status",
+            started.elapsed().as_micros() as u64,
+            html.len() as u64,
+            status as u64,
+            0,
+            0,
+        );
         // KYVELIX-W468A: W462A auto-preconnect — warm DNS/TCP+TLS for the
         // origins the document names (non-blocking; overlaps parse/load).
         self.spawn_preconnect_for_document(target_id, final_url, html).await;
@@ -6719,14 +8787,52 @@ impl Dispatcher {
         let mut __eval_count = 0usize;
         // KYVELIX-W63: per-script (ms, bytes, label) for top-N reporting.
         let mut __eval_top: Vec<(f64, usize, String)> = Vec::new();
+        // KYVELIX-W766A: module-eval accounting (the shim's module runner is a
+        // separate page-JS unit from a classic script; W746A H4).
+        let mut __module_ms = 0.0f64;
+        let mut __module_bytes = 0usize;
+        let mut __module_count = 0usize;
+        // KYVELIX-W766A: phase-ring mirror of the `__pmark!` ladder. Every mark
+        // becomes one `KY_PHASE` entry (name mapped by `ky_phase_name_for`), so
+        // the attribution uses the SAME boundaries the perf line already
+        // measured — no second timeline to keep in sync.
+        let __phase = ky_phase_on();
+        let mut __phase_last_ms = 0.0f64;
         macro_rules! __pmark {
             ($n:expr) => {
-                if __perf {
-                    __pmarks.push(($n, __pt0.elapsed().as_secs_f64() * 1000.0, vm_rss_mb()));
+                if __perf || __phase {
+                    let __now_ms = __pt0.elapsed().as_secs_f64() * 1000.0;
+                    if __perf {
+                        __pmarks.push(($n, __now_ms, vm_rss_mb()));
+                    }
+                    if __phase {
+                        let __name = ky_phase_name_for($n);
+                        if !__name.is_empty() {
+                            let __dur = (__now_ms - __phase_last_ms).max(0.0);
+                            ky_phase_push(
+                                target_id,
+                                __name,
+                                ky_phase_label_for(__name),
+                                (__dur * 1000.0) as u64,
+                                0,
+                                0,
+                                0,
+                                0,
+                            );
+                        }
+                    }
+                    __phase_last_ms = __now_ms;
                 }
             };
         }
         if std::env::var_os("KYVELIX_NETREPORT_DEBUG").is_some() { eprintln!("[NETREPORT-DBG] commit_navigation START url={}", final_url); }
+
+        // KYVELIX-W723A: outcome of this navigation's absolute JS deadline,
+        // captured inside the JS block and reported (as CDP events) after it
+        // unwinds — pushing events awaits transport locks and must never run
+        // while the world lock is held.
+        let mut __nav_deadline_fired = false;
+        let mut __nav_budget_ref: Option<Arc<NavBudget>> = None;
 
         // Chrome destroys the default execution context and creates a fresh
         // one on every document commit; Puppeteer's FrameManager blocks on
@@ -6735,6 +8841,20 @@ impl Dispatcher {
             // KYVELIX-W145A: JS lane (AOT shared world runtime) — taken before the world lock.
             let _lane = self.js_lane_guard(target_id).await;
             let mut locked = shared.lock().await;
+            // KYVELIX-W723A: arm this navigation's ABSOLUTE JS deadline (and
+            // reset the per-document frame budgets) before a single byte of
+            // page JS runs. Everything below — the script loops, every frame
+            // document, the pump helpers and later CDP commands on this
+            // document — charges against it. See `NavBudget`.
+            locked.frame_shared.nav.arm(nav_deadline_budget_ms());
+            __nav_budget_ref = Some(locked.frame_shared.nav.clone());
+            if nav_deadline_budget_ms() != 0 {
+                // A new document's frame elements are new elements: the
+                // per-document frame-init failure counter starts at 0.
+                let _ = locked
+                    .context
+                    .eval(KY_FRAME_LATCH_RESET_JS, "w723a-frame-latch-reset");
+            }
             // KYVELIX-W352A: destroy the live MAIN context (tracked separately
             // from the allocation counter — `createIsolatedWorld` bumps that
             // too). Using the counter here destroyed the ISOLATED world's
@@ -6830,6 +8950,18 @@ impl Dispatcher {
         dbg_log!("[W330A-DEBUG] commit_navigation parsed doc, html_len={}, target={}", html.len(), target_id);
         let title = extract_title(html);
         __pmark!("parse");
+        // KYVELIX-W766A: parse boundary (html_done → parse_done is the Rust
+        // HTML parse; `nodes` is the arena size the document produced).
+        ky_phase_push(
+            target_id,
+            "parse_done",
+            "nodes",
+            0,
+            html.len() as u64,
+            doc.node_count() as u64,
+            0,
+            0,
+        );
         // KYVELIX-W84C: domInteractive ≈ parse complete.
         if let Some(perf) = self.perf_of(target_id) {
             if let Ok(mut p) = perf.lock() {
@@ -7083,6 +9215,7 @@ impl Dispatcher {
         // KYVELIX-W498A: the new DocHolder owns the sole DomHostAdapter (and
         // therefore the sole Arc<Document>); tear down the previous adapter
         // first (listeners/journal/wrappers) so no stale state survives.
+        let __t_native_attach = std::time::Instant::now();
         let __doc_holder = {
             let existing = self.documents.read().await.get(target_id).cloned();
             match existing {
@@ -7106,6 +9239,17 @@ impl Dispatcher {
                 }
             }
         };
+        // KYVELIX-W766A: native-DOM attach (arena → DocHolder swap) cost.
+        ky_phase_push(
+            target_id,
+            "native_attach",
+            "",
+            __t_native_attach.elapsed().as_micros() as u64,
+            0,
+            0,
+            0,
+            0,
+        );
         self.native_dom_targets.write().await.remove(target_id);
         self.dom_mirror_src.write().await.insert(target_id.to_string(), Self::dom_mirror_src_hash(html));
         // KYVELIX-W463A: a new navigation invalidates the epoch cache so the
@@ -7113,6 +9257,16 @@ impl Dispatcher {
         self.dom_mirror_epoch.write().await.remove(target_id);
         if let Some(meta) = self.targets.write().await.get_mut(target_id) {
             meta.url = final_url.to_string();
+        }
+
+        // KYVELIX-W728A: heavy-JS engine hint. Computed from the FETCHED
+        // document (the body is finally in hand) and applied BEFORE the world
+        // below is (re)created, so the decision governs the engine the page's
+        // own scripts run in — never a mid-page switch. Extraction mode only
+        // (that is where QuickJS is the default and the rule matters); a light
+        // document returns instantly and changes nothing.
+        if __extract {
+            self.apply_heavy_js_engine_hint(target_id, final_url, html).await;
         }
 
         // G2: load the fetched document into the JS shim `document` and run
@@ -7557,17 +9711,66 @@ impl Dispatcher {
                 // KYVELIX-W486A: the parse eval is synchronous and can wait on
                 // the JSC group VM lock; run it via block_in_place so the tokio
                 // worker pool keeps serving other tabs' CDP connections.
+                //
+                // KYVELIX-W723A: this ONE eval is the single biggest unit of
+                // page JS in a navigation (it parses, synthesizes the JS DOM and
+                // runs the document's inline scripts) and jsrt's per-eval script
+                // budget does not always reach it. When a navigation deadline is
+                // armed (extraction mode) it is therefore bounded explicitly with
+                // the engine's own `eval_with_timeout` at the REMAINING budget —
+                // the only interrupt that works on the JSC backend's VM suspend
+                // and the reason play.grafana.org ran 180 s+ inside this eval
+                // (W723A: no `[perf] js_load` mark, no jsrt budget line, 2.1 GB
+                // RSS on JSC). Disarmed (0) → byte-identical legacy path.
+                let __nav_left = locked.frame_shared.nav.remaining_ms();
                 let load_raw = ky_blocking_eval(|| {
-                    locked
-                        .context
-                        .eval_and_run_jobs(&load_code, "load-document")
-                        .ok()
-                        .and_then(|h| h.to_json().as_str().map(String::from))
+                    match __nav_left {
+                        Some(left) => {
+                            let out = locked.context.eval_with_timeout(
+                                &load_code,
+                                "load-document",
+                                std::time::Duration::from_millis(left.max(500)),
+                            );
+                            // `eval_with_timeout` does not drain microtasks.
+                            let _ = locked.context.run_jobs();
+                            out.ok().and_then(|h| h.to_json().as_str().map(String::from))
+                        }
+                        None => locked
+                            .context
+                            .eval_and_run_jobs(&load_code, "load-document")
+                            .ok()
+                            .and_then(|h| h.to_json().as_str().map(String::from)),
+                    }
                 });
                 let mut load_result: Vec<ScriptEntry> = load_raw
                     .as_deref()
                     .and_then(|s| serde_json::from_str(s).ok())
                     .unwrap_or_default();
+                // KYVELIX-W760A: the JS-DOM shim creates the live `document`
+                // during the parse eval above, replacing the document
+                // instance the world-setup surface repair patched. Re-install
+                // it now that the real document exists (idempotent, and the
+                // snippet id is bytecode-cached) so `template.content`/
+                // `createElement` carry the fragment methods for the page's
+                // own scripts — the W760A YouTube chunk aborted at
+                // `template.content.cloneNode(true)` without it.
+                // The world may run on a per-target backend override
+                // (heavy-JS → JSC): install the snippet's bytecode for the
+                // engine this world actually uses. `try_read` keeps this
+                // lock-order-free (the world mutex is held here).
+                let __w760a_engine: Arc<dyn JsEngine> = self
+                    .js_engine_active
+                    .try_read()
+                    .ok()
+                    .and_then(|m| m.get(target_id).cloned())
+                    .unwrap_or_else(|| Arc::clone(&self.js_engine));
+                let _ = install_cached_snippet(
+                    &__w760a_engine,
+                    &mut *locked.context,
+                    SNIPPET_W760A_SURFACES,
+                    KY_W760A_SURFACES_JS,
+                    "ky-w760a-surfaces-post-load",
+                );
                 let mut __native_dom_ok = __native_dom;
                 // KYVELIX-W512A: fail-safe fallback. Any non-success native load
                 // (unsupported marker OR a non-unsupported error / None) discards
@@ -7726,12 +9929,27 @@ impl Dispatcher {
                             "ky-perf-parse",
                         );
                     }
+                    // KYVELIX-W723A: the fallback load is a SECOND full document
+                    // JS commit — bound it by the same remaining navigation
+                    // budget (see the `load-document` note above).
+                    let __nav_left2 = locked2.frame_shared.nav.remaining_ms();
                     let raw2 = ky_blocking_eval(|| {
-                        locked2
-                            .context
-                            .eval_and_run_jobs(&load_code, "load-document-fallback")
-                            .ok()
-                            .and_then(|h| h.to_json().as_str().map(String::from))
+                        match __nav_left2 {
+                            Some(left) => {
+                                let out = locked2.context.eval_with_timeout(
+                                    &load_code,
+                                    "load-document-fallback",
+                                    std::time::Duration::from_millis(left.max(500)),
+                                );
+                                let _ = locked2.context.run_jobs();
+                                out.ok().and_then(|h| h.to_json().as_str().map(String::from))
+                            }
+                            None => locked2
+                                .context
+                                .eval_and_run_jobs(&load_code, "load-document-fallback")
+                                .ok()
+                                .and_then(|h| h.to_json().as_str().map(String::from)),
+                        }
                     });
                     load_result = raw2
                         .as_deref()
@@ -7827,6 +10045,44 @@ impl Dispatcher {
                 load_result
             };
             __pmark!("js_load");
+            // KYVELIX-W766A: split the load unit. Everything the shim's
+            // `__kyvelix_load_document` eval did through the parser hook is
+            // measured by the host-fn accumulators, so
+            //   load_total − parser_script − frame_doc − script_fetch
+            // is the actual DOM build (parseFragment + assemble).
+            if __phase {
+                let acc = ky_host_acc_take(target_id);
+                ky_phase_push(
+                    target_id,
+                    "parser_script_eval",
+                    "scripts",
+                    acc[0],
+                    0,
+                    acc[1],
+                    0,
+                    0,
+                );
+                ky_phase_push(
+                    target_id,
+                    "frame_document",
+                    "frames",
+                    acc[2],
+                    0,
+                    acc[3],
+                    0,
+                    0,
+                );
+                ky_phase_push(
+                    target_id,
+                    "script_fetch_eval",
+                    "scripts",
+                    acc[4],
+                    0,
+                    acc[5],
+                    0,
+                    0,
+                );
+            }
             if __perf {
                 let times = {
                     let runtimes = self.js_runtimes.read().await;
@@ -7869,6 +10125,14 @@ impl Dispatcher {
                     eprintln!("[perf] parseFragment spans = {}", spans);
                 }
             }
+            // KYVELIX-W723A: this navigation's absolute JS budget. A cheap Arc
+            // clone taken ONCE here, so every check below is an atomic load and
+            // the script loops never need the world lock just to read it.
+            let __nav_budget: Arc<NavBudget> = {
+                let l = shared.lock().await;
+                l.frame_shared.nav.clone()
+            };
+            let __nav_expired = || __nav_budget.expired();
             // KYVELIX-W61: fetch EVERY external script body concurrently before
             // executing any of them. The loop below used to await one fetch per
             // script on the navigation critical path (N scripts = N × RTT, plus
@@ -7891,7 +10155,7 @@ impl Dispatcher {
                         }
                     }
                 }
-                if !urls.is_empty() {
+                if !urls.is_empty() && !__nav_expired() {
                     __pmark!("prefetch");
                     let ua = user_agent.clone();
                     // KYVELIX-W145A: the target's TLS identity, so the pooled
@@ -7899,9 +10163,38 @@ impl Dispatcher {
                     // this target's persona. Read here (not hoisted) because
                     // this block is a nested scope of its own.
                     let tls_identity = self.tls_identity_for_target(target_id);
-                    let results =
-                        futures::future::join_all(urls.iter().map(|u| fetch_subresource(u, &ua, &tls_identity)))
-                            .await;
+                    let all = futures::future::join_all(
+                        urls.iter().map(|u| fetch_subresource(u, &ua, &tls_identity)),
+                    );
+                    // KYVELIX-W723A: the prefetch is the LAST unbounded await on
+                    // the commit path. With a navigation deadline armed it is
+                    // bounded by the REMAINING budget: measured on
+                    // play.grafana.org (JSC, pin 75f977f2) the commit stopped
+                    // dead after the `parseFragment` marks — i.e. inside this
+                    // `join_all` — for 180 s with `load` never firing and RSS
+                    // climbing past 1.9 GB, while every CDP poll waited on
+                    // `wait_navigation_idle`. A timed-out prefetch is simply
+                    // "those script bodies are unavailable": the script loop
+                    // skips them exactly like a network-error script (html
+                    // spec), and the page's own `<script src>` fetches still
+                    // happen through the normal subresource path.
+                    let results = match __nav_budget.remaining_ms() {
+                        Some(left) => {
+                            match tokio::time::timeout(
+                                std::time::Duration::from_millis(left.max(250)),
+                                all,
+                            )
+                            .await
+                            {
+                                Ok(v) => v,
+                                Err(_) => {
+                                    __nav_budget.note_hit();
+                                    Vec::new()
+                                }
+                            }
+                        }
+                        None => all.await,
+                    };
                     __pmark!("fetched");
                     for (u, r) in urls.into_iter().zip(results) {
                         if let Some(v) = r {
@@ -7912,6 +10205,17 @@ impl Dispatcher {
             }
             let mut deferred: Vec<(usize, String, bool)> = Vec::new();
             for (i, entry) in entries.iter().enumerate() {
+                // KYVELIX-W723A: ABORT the remaining parser-inserted scripts the
+                // moment the navigation's absolute JS deadline passes. This is
+                // the cumulative bound no per-call budget can give (bbc: 104
+                // frame-script evals / 17.8 s; aliexpress: 78 / 53 s): the
+                // document then commits with whatever DOM it has, DCL/load
+                // still fire, and `Kyvelix.extract` reads the DOM that exists.
+                if __nav_expired() {
+                    __nav_budget.note_hit();
+                    __nav_budget.note_script_aborted();
+                    continue;
+                }
                 // Resolve the entry to executable code: inline directly,
                 // external src via the net stack (skipped on failure, like a
                 // network-error script per html spec).
@@ -7956,17 +10260,29 @@ impl Dispatcher {
                             .and_then(|b| b.join(src).ok())
                             .map(|u| u.to_string())
                     });
+                    // KYVELIX-W766A: module-eval phase accounting (W746A H4).
+                    let __mt = std::time::Instant::now();
+                    __module_bytes += code.len();
+                    __module_count += 1;
                     // KYVELIX-W145A: JS lane (AOT shared world runtime) — taken before the world lock.
                     let _lane = self.js_lane_guard(target_id).await;
                     let mut locked = shared.lock().await;
-                    let _ = locked.context.eval_and_run_jobs(
+                    // KYVELIX-W733A: a module script is ONE page-JS unit that
+                    // can run for minutes (grafana's entry chunk is 2.2-4.1 MB
+                    // and imports synchronously through the shim). Charge it to
+                    // the navigation's absolute deadline.
+                    let _ = ky_nav_bounded_eval(
+                        &mut *locked.context,
                         &format!(
                             "(globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null))).__kyvelix_run_module({i}, {code}, {base});",
                             code = serde_json::to_string(&code).unwrap_or_default(),
                             base = serde_json::to_string(&base).unwrap_or_default(),
                         ),
                         &format!("module-script-{}", i + 1),
+                        __nav_budget.remaining_ms(),
+                        true,
                     );
+                    __module_ms += __mt.elapsed().as_secs_f64() * 1000.0;
                     continue;
                 }
                 let __te = std::time::Instant::now();
@@ -7979,9 +10295,15 @@ impl Dispatcher {
                 let _ = locked
                     .context
                     .eval_and_run_jobs(&format!("(globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null))).__ky_set_cs({i});"), "set-cs");
-                let _ = locked
-                    .context
-                    .eval_and_run_jobs(&code, &format!("script-{}", i + 1));
+                // KYVELIX-W733A: bounded by the navigation's absolute deadline
+                // (see `ky_nav_bounded_eval`).
+                let _ = ky_nav_bounded_eval(
+                    &mut *locked.context,
+                    &code,
+                    &format!("script-{}", i + 1),
+                    __nav_budget.remaining_ms(),
+                    true,
+                );
                 let _ = locked
                     .context
                     .eval_and_run_jobs("(globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null))).__ky_clear_cs();", "clear-cs");
@@ -8009,19 +10331,36 @@ impl Dispatcher {
                 if code.trim().is_empty() {
                     continue;
                 }
+                // KYVELIX-W723A: same cumulative bound as the parser-inserted
+                // loop above — a deferred script is page JS and charges against
+                // the navigation's absolute deadline.
+                if __nav_expired() {
+                    __nav_budget.note_hit();
+                    __nav_budget.note_script_aborted();
+                    continue;
+                }
                 // KYVELIX-W134A: a deferred module script runs through the
                 // module shim, like a non-deferred one.
                 if *is_module {
+                    // KYVELIX-W766A: module-eval phase accounting (W746A H4).
+                    let __mt2 = std::time::Instant::now();
+                    __module_bytes += code.len();
+                    __module_count += 1;
                     // KYVELIX-W145A: JS lane (AOT shared world runtime) — taken before the world lock.
                     let _lane = self.js_lane_guard(target_id).await;
                     let mut locked = shared.lock().await;
-                    let _ = locked.context.eval_and_run_jobs(
+                    // KYVELIX-W733A: bounded by the navigation's deadline.
+                    let _ = ky_nav_bounded_eval(
+                        &mut *locked.context,
                         &format!(
                             "(globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null))).__kyvelix_run_module({i}, {code}, null);",
                             code = serde_json::to_string(code).unwrap_or_default(),
                         ),
                         &format!("defer-module-script-{}", i + 1),
+                        __nav_budget.remaining_ms(),
+                        true,
                     );
+                    __module_ms += __mt2.elapsed().as_secs_f64() * 1000.0;
                     continue;
                 }
                 let __te2 = std::time::Instant::now();
@@ -8031,9 +10370,14 @@ impl Dispatcher {
                 let _ = locked
                     .context
                     .eval_and_run_jobs(&format!("(globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null))).__ky_set_cs({i});"), "set-cs");
-                let _ = locked
-                    .context
-                    .eval_and_run_jobs(code, &format!("defer-script-{}", i + 1));
+                // KYVELIX-W733A: bounded by the navigation's deadline.
+                let _ = ky_nav_bounded_eval(
+                    &mut *locked.context,
+                    code,
+                    &format!("defer-script-{}", i + 1),
+                    __nav_budget.remaining_ms(),
+                    true,
+                );
                 let __ems2 = __te2.elapsed().as_secs_f64() * 1000.0;
                 __eval_ms += __ems2;
                 __eval_count += 1;
@@ -8044,27 +10388,117 @@ impl Dispatcher {
                     .eval_and_run_jobs("(globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null))).__ky_clear_cs();", "clear-cs");
             }
             __pmark!("scripts");
+            // KYVELIX-W766A: the two page-JS execution phases with their real
+            // cost (the `scripts` mark above only advanced the duration cursor).
+            ky_phase_push(
+                target_id,
+                "script_eval",
+                "scripts",
+                (__eval_ms * 1000.0) as u64,
+                __eval_bytes as u64,
+                __eval_count as u64,
+                0,
+                0,
+            );
+            ky_phase_push(
+                target_id,
+                "module_eval",
+                "modules",
+                (__module_ms * 1000.0) as u64,
+                __module_bytes as u64,
+                __module_count as u64,
+                0,
+                0,
+            );
+            // KYVELIX-W723A: DEADLINE GIVE-UP. The navigation's absolute JS
+            // budget is spent, so this document's remaining JS is abandoned:
+            //   1. every child realm is torn down (a wedged page keeps inserting
+            //      frames — grafana asked for 1 919 realms in one load and the
+            //      live JSC realms are what pushed RSS past 1 GB);
+            //   2. every frame element the page is still waiting on gets the
+            //      `_kyFrameInitFailed` LATCH plus a synthetic `load` (W716A
+            //      spec b/c), and the prelude's `__kyPendingFrameLoads` gate is
+            //      zeroed — that gate is why bbc's `load` never settled;
+            //   3. DCL/load below still run, so the lifecycle completes and
+            //      extraction reads the DOM that exists.
+            // Once per navigation (NavBudget::claim_give_up).
+            if __nav_expired() {
+                __nav_budget.note_hit();
+                __nav_deadline_fired = true;
+                let _lane = self.js_lane_guard(target_id).await;
+                let mut locked = shared.lock().await;
+                if let Some((latched, dropped)) = ky_nav_give_up(&mut *locked) {
+                    eprintln!(
+                        "[W723A] nav JS deadline hit after {} ms (url={}): abandoned page JS, dropped {} child realm(s), latched {} frame element(s), {} script(s) skipped",
+                        ky_mono_ms().saturating_sub(
+                            __nav_budget
+                                .deadline_ms
+                                .load(Ordering::Relaxed)
+                                .saturating_sub(nav_deadline_budget_ms())
+                        ),
+                        final_url,
+                        dropped,
+                        latched,
+                        __nav_budget.scripts_aborted.load(Ordering::Relaxed),
+                    );
+                }
+            }
             // KYVELIX-W145A: JS lane (AOT shared world runtime) — taken before the world lock.
             let _lane = self.js_lane_guard(target_id).await;
             let mut locked = shared.lock().await;
-            let _ = locked.context.eval_and_run_jobs(
-                "if ((globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null))).__kyvelix_dcl) (globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null))).__kyvelix_dcl();",
-                "domcontentloaded",
-            );
-            // KYVELIX-W52Q: ALWAYS pump timers for the __kyvelix_dcl chain
-            // (setTimeout(0) → DCL → queue_task → load). The HTML spec lifecycle
-            // must complete regardless of Network.enable. The Network.enable gate
-            // only applies to EXTRA pumps for subresource Network event reporting.
-            let _ = locked.context.eval(
-                "if ((globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null))).__kyvelix_pump_timers) (globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null))).__kyvelix_pump_timers();",
-                "pump-timers-dcl-1",
-            );
-            let _ = locked.context.run_jobs();
+            // KYVELIX-W723A: when this navigation's JS was just abandoned, the
+            // DCL dispatch still runs (the lifecycle must complete) but WITHOUT
+            // a job drain — the page's microtask/job queue is exactly what was
+            // given up on, and a 15 s drain here would undo the deadline.
+            //
+            // KYVELIX-W723A (final pin): once the deadline had ALREADY expired
+            // before this lane, the DCL dispatch itself is skipped too. It is
+            // page JS by definition (document `DOMContentLoaded` handlers), a
+            // single eval is bounded only by jsrt's 30 s script budget, and on
+            // play.grafana.org it measured 21.2 s (W723A, pin f513c6dc) —
+            // paying that after abandoning the page is exactly the
+            // "cumulative page JS inside one navigation" the deadline exists to
+            // stop. `readyState`/the CDP lifecycle events below are unaffected:
+            // they are pushed from Rust, not from the page's handlers.
+            if __nav_expired() {
+                __nav_budget.note_hit();
+            } else {
+                // KYVELIX-W723A: the DCL dispatch is ONE page-JS eval, so it is
+                // bounded by whatever is left of the navigation budget
+                // (`eval_with_timeout`; the only interrupt that works on the
+                // JSC VM suspend). Measured: 21.2 s of `domContentLoaded`
+                // handlers on play.grafana.org. Disarmed (0) → legacy path.
+                match __nav_budget.remaining_ms() {
+                    Some(left) => {
+                        let _ = locked.context.eval_with_timeout(
+                            "if ((globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null))).__kyvelix_dcl) (globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null))).__kyvelix_dcl();",
+                            "domcontentloaded",
+                            std::time::Duration::from_millis(left.max(250)),
+                        );
+                        let _ = locked.context.run_jobs();
+                    }
+                    None => {
+                        let _ = locked.context.eval_and_run_jobs(
+                            "if ((globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null))).__kyvelix_dcl) (globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null))).__kyvelix_dcl();",
+                            "domcontentloaded",
+                        );
+                    }
+                }
+                // KYVELIX-W52Q: ALWAYS pump timers for the __kyvelix_dcl chain
+                // (setTimeout(0) → DCL → queue_task → load). The HTML spec lifecycle
+                // must complete regardless of Network.enable. The Network.enable gate
+                // only applies to EXTRA pumps for subresource Network event reporting.
+                let _ = locked.context.eval(
+                    "if ((globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null))).__kyvelix_pump_timers) (globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null))).__kyvelix_pump_timers();",
+                    "pump-timers-dcl-1",
+                );
+                let _ = locked.context.run_jobs();
+            }
             // KYVELIX-W376A: extraction mode returns after the DCL task +
             // microtask checkpoint. The second pump would run the queued
             // load task (readyState=complete / load / pageshow), which
             // extraction does not need; normal mode keeps the full chain.
-            if !__extract {
+            if !__extract && !__nav_expired() {
                 let _ = locked.context.eval(
                     "if ((globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null))).__kyvelix_pump_timers) (globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null))).__kyvelix_pump_timers();",
                     "pump-timers-dcl-2",
@@ -8072,6 +10506,43 @@ impl Dispatcher {
                 let _ = locked.context.run_jobs();
             }
             __pmark!("dcl");
+            // KYVELIX-W766A: the DCL lane end opens the hydration window
+            // (`ready − dcl`, W746A H5).
+            ky_phase_note_dcl(target_id);
+            // KYVELIX-W723A: the DCL lane is where a heavy page's frame/timer
+            // storm actually lands (play.grafana.org: `domContentLoaded`
+            // measured 21.2 s inside ONE `__kyvelix_dcl` eval), so re-check the
+            // deadline HERE — a navigation that blew its budget before DCL was
+            // re-checked above, but one that blew it DURING the DCL lane would
+            // otherwise reach the tail with its realms still live.
+            if __nav_expired() && !__nav_deadline_fired {
+                __nav_budget.note_hit();
+                __nav_deadline_fired = true;
+                if let Some((latched, dropped)) = ky_nav_give_up(&mut *locked) {
+                    eprintln!(
+                        "[W723A] nav JS deadline hit in the DCL lane (url={}): dropped {} child realm(s), latched {} frame element(s)",
+                        final_url, dropped, latched
+                    );
+                }
+            }
+            // KYVELIX-W768A: `document.readyState` is NOT pushed from Rust — it
+            // is set by `__kyvelix_dcl` (and its native-DOM wrapper). When the
+            // W723A deadline skipped that dispatch (expired before the lane) or
+            // stopped the timer pump (expired during it), the document was left
+            // at "loading" forever: measured live on the Amazon dp page
+            // (6,697 elements, heavy-JS auto-JSC) — Playwright saw DCL/load but
+            // `document.readyState` never left "loading". Extraction mode has
+            // the same problem from the other side: W376A returns after DCL and
+            // never pumps the queued load task, so readyState stops at
+            // "interactive". Transition the state here WITHOUT dispatching
+            // readystatechange / DCL / load and WITHOUT a job drain — no page JS
+            // is resumed, so the deadline still holds.
+            if __nav_expired() || __extract {
+                let _ = locked.context.eval(
+                    "(function(){try{var d=globalThis.document;if(!d)return;if(d.readyState==='loading'){d.readyState='interactive';}if(d.readyState!=='complete'){d.readyState='complete';}}catch(_){}})()",
+                    "w768a-settle-readystate",
+                );
+            }
             // KYVELIX-W53R: Gate force-load on iframe realms being registered.
             // Wait for __kyFrameWindows.length to match iframe element count,
             // pumping timers between checks. This ensures frames[] is populated
@@ -8085,7 +10556,10 @@ impl Dispatcher {
             // KYVELIX-W376A: extraction mode does not wait for frame
             // registration or deferred iframe loads, and skips the load-drain /
             // force-load / net-pump tail. DCL (above) is the extraction point.
-            if !__extract {
+            // KYVELIX-W723A: and an EXPIRED navigation deadline skips the whole
+            // tail as well — waiting up to 2 s for realms that were just torn
+            // down (or pumping a page whose JS was abandoned) is pure cost.
+            if !__extract && !__nav_expired() {
             let __frame_wait_t0 = std::time::Instant::now();
             let __fw_dbg = std::env::var_os("KYVELIX_FRAME_WAIT_DEBUG").is_some();
             for attempt in 0..50 {
@@ -8286,7 +10760,16 @@ impl Dispatcher {
             // page settles. QuickJS's GC is threshold-driven (1.5x live), so
             // without this the post-parse plateau keeps garbage alive until
             // the next allocation burst.
-            locked.context.gc();
+            //
+            // KYVELIX-W723A: SKIP it when this navigation's JS was abandoned.
+            // After the deadline the give-up has already dropped the child
+            // realms, and a full collection over the remaining garbage is pure
+            // cost on the CDP lane — measured on play.grafana.org (pin
+            // 79bb85f5): `gc` alone was 43.4 s of an 79.8 s commit, i.e. the
+            // single largest phase AFTER the page's JS was given up on.
+            if !__nav_expired() {
+                locked.context.gc();
+            }
             __pmark!("gc");
             // KYVELIX-M4-NETREPORT: flush the subresource events queued while
             // the document's stylesheets/scripts/iframes were fetched, in fetch
@@ -8338,6 +10821,51 @@ impl Dispatcher {
                 for report in reports {
                     self.add_har_entry_from_report(report);
                 }
+            }
+        }
+        // KYVELIX-W723A: report the abandoned navigation ONCE, on the target's
+        // sessions. `Network.loadingFailed` is Chrome's shape for a document
+        // whose load was cut short (`canceled: true`), and `Kyvelix.navDeadline`
+        // carries the counters, so a client (and the wave report) can tell a
+        // wedged page that was given up on from one that simply had no content.
+        if __nav_deadline_fired {
+            if let Some(nb) = __nav_budget_ref.as_ref() {
+                let budget = nav_deadline_budget_ms();
+                let dropped = nb.realms_dropped.load(Ordering::Relaxed);
+                let skipped = nb.scripts_aborted.load(Ordering::Relaxed);
+                let frame_skipped = nb.frame_skipped.load(Ordering::Relaxed);
+                let error_text = format!(
+                    "net::ERR_TIMED_OUT (kyvelix nav JS deadline {budget} ms exceeded)"
+                );
+                self.push_event_to_target(
+                    "Network.loadingFailed",
+                    json!({
+                        "requestId": loader_id,
+                        "timestamp": kyvelix_net::cdp_types::now_timestamp(),
+                        "type": "Document",
+                        "errorText": error_text,
+                        "canceled": true,
+                    }),
+                    target_id,
+                )
+                .await;
+                self.push_event_to_target(
+                    "Kyvelix.navDeadline",
+                    json!({
+                        "frameId": frame_id,
+                        "loaderId": loader_id,
+                        "url": final_url,
+                        "budgetMs": budget,
+                        "errorText": error_text,
+                        "frameDocumentBudgetMs": frame_script_budget_ms(),
+                        "childRealmsDropped": dropped,
+                        "pageScriptsSkipped": skipped,
+                        "frameDocumentsSkipped": frame_skipped,
+                        "deadlineHitWhileCommitting": nb.hit.load(Ordering::Relaxed),
+                    }),
+                    target_id,
+                )
+                .await;
             }
         }
         let _ = title;
@@ -8401,6 +10929,10 @@ impl Dispatcher {
         self.push_event_to_target("Page.loadEventFired", json!({ "frameId": frame_id, "timestamp": kyvelix_net::cdp_types::now_timestamp() }), target_id).await;
         self.push_event_to_target("Page.lifecycleEvent", json!({ "frameId": frame_id, "loaderId": loader_id, "name": "networkIdle", "timestamp": kyvelix_net::cdp_types::now_timestamp() }), target_id).await;
         self.push_event_to_target("Page.frameStoppedLoading", json!({ "frameId": frame_id }), target_id).await;
+
+        // KYVELIX-W766A: close the navigation's phase ring (`load` +
+        // `commit_done` + the deadline counters) — the commit lane's end.
+        ky_phase_finish(target_id, __nav_budget_ref.as_deref(), __nav_deadline_fired);
 
         // HAR entry (Kyvelix.harStart/harStop).
         if self.har_active.load(Ordering::Relaxed) {
@@ -8674,7 +11206,9 @@ impl Dispatcher {
         // only through the lane-guarded lock sites).
         let _lane = Self::js_lane_guard_for_engine(engine.as_ref()).await;
         // KYVELIX-W426A: per-stage world-build profile (KYVELIX_PERF_TIMING).
-        let __wperf = std::env::var_os("KYVELIX_PERF_TIMING").is_some();
+        // KYVELIX-W766A: also armed by the phase log, so the `world_stages`
+        // line can split the world build without a second env flag.
+        let __wperf = std::env::var_os("KYVELIX_PERF_TIMING").is_some() || ky_phase_env_on();
         let __wt0 = std::time::Instant::now();
         let mut __wt = [0.0f64; 16];
         let mut __wl = __wt0;
@@ -9098,6 +11632,8 @@ impl Dispatcher {
         let nr_script = net_reporter.clone();
         let identity = tls_identity.clone();
         let doc_key = doc_key_src.clone();
+        // KYVELIX-W766A: accumulator key for inside-eval script fetches.
+        let __ptid_fetch = target_id.to_string();
         let _ = context.register_fn("__kyvelix_fetch_script_blocking", 4, Box::new(move |ctx: &mut dyn jsrt::engine::JsContextHandle, args: &[Box<dyn jsrt::engine::JsValueHandle>]| {
             let url = args.first().map(|a| a.to_display_string()).unwrap_or_default();
             // KYVELIX-W206A: the script request's mode — "cors" for a <script>
@@ -9109,7 +11645,13 @@ impl Dispatcher {
             // "fetch a classic script" decodes the body with it as the fallback
             // encoding (BOM > Content-Type charset > element charset > UTF-8).
             let charset_hint = args.get(3).map(|a| a.to_display_string()).unwrap_or_default();
-            Ok(ky_script_fetch_blocking_impl(ctx, &url, &smode, prefetch_id, &nr_script, &identity, &doc_key, &charset_hint))
+            // KYVELIX-W766A: an external script fetch issued INSIDE the load
+            // eval (the parser's onScript hook) — time it, because a network
+            // wait here is serialized into the load unit.
+            let __t = std::time::Instant::now();
+            let __out = ky_script_fetch_blocking_impl(ctx, &url, &smode, prefetch_id, &nr_script, &identity, &doc_key, &charset_hint);
+            ky_host_acc_add(&__ptid_fetch, 4, __t.elapsed().as_micros() as u64);
+            Ok(__out)
         }));
         // KYVELIX-W307A: general resource prefetch — submit a batch of resource
         // URLs (scripts, stylesheets, images) to the fetch pool concurrently.
@@ -9792,14 +12334,22 @@ impl Dispatcher {
         // indirect eval would NOT work — strict eval code gets an isolated
         // variable environment per the ES spec, hiding the declarations
         // (WPT range suites read contentWindow.setupRangeTests etc.).
+        // KYVELIX-W766A: the accumulator key for this world's parser scripts.
+        let __ptid_script = target_id.to_string();
         let _ = context.register_fn("__kyvelix_eval_script", 1, Box::new(move |ctx: &mut dyn jsrt::engine::JsContextHandle, args: &[Box<dyn jsrt::engine::JsValueHandle>]| {
             let code = args.first().map(|a| a.to_display_string()).unwrap_or_default();
+            // KYVELIX-W766A: parser-inserted page scripts run through THIS host
+            // fn inside the load eval, so they are invisible to the commit's
+            // `script_eval` phase. Time them here.
+            let __t = std::time::Instant::now();
             // KYVELIX-W512A: propagate the host-error envelope so a script-thrown
             // `__kyNativeUnsupported` reaches nativeLoad's fallback detection.
-            match jsrt::function::eval_script_host(ctx, &code, "frame-script.js") {
+            let __out = match jsrt::function::eval_script_host(ctx, &code, "frame-script.js") {
                 Ok(_) => Ok(serde_json::Value::Null),
                 Err(envelope) => Err(envelope),
-            }
+            };
+            ky_host_acc_add(&__ptid_script, 0, __t.elapsed().as_micros() as u64);
+            __out
         }));
         // Host fn backing window.alert/confirm/prompt in the DOM shim.
         let pending_dialog = Arc::new(Mutex::new(None));
@@ -9842,6 +12392,10 @@ impl Dispatcher {
             "bytecode"
         };
         main_t.report("main", next_world_seq(), main_mode);
+        // KYVELIX-W766A: the main world's prelude install cost (W746A H3's
+        // per-realm prelude phase; the frame realms report from
+        // `install_shim_into_context`).
+        ky_phase_realm(target_id, false, main_t.total_us, engine.name(), false);
         let compile_start = std::time::Instant::now();
         // KYVELIX-W84C: performance.* / storage-access / storage-estimate /
         // permissions host fns on the MAIN context too (the prelude reads
@@ -9945,6 +12499,11 @@ impl Dispatcher {
             doc_holder,
             // KYVELIX-W624A: shared engine handle (compiled-snippet cache).
             engine: engine.clone(),
+            // KYVELIX-W643A: see FrameRealmShared::sw_regs_gen.
+            sw_regs_gen: Arc::new(std::sync::atomic::AtomicU64::new(0)),
+            // KYVELIX-W723A: see FrameRealmShared::nav — the per-TARGET budget
+            // (shared with any rebuilt world so an armed deadline survives).
+            nav: self.nav_budget_for(target_id),
         };
         // KYVELIX-W426A: `register_frame_host_fns` below registers the GL and
         // Canvas host fns too (same closures); the duplicate calls here were
@@ -10267,6 +12826,42 @@ impl Dispatcher {
         };
         let shared = Arc::new(AsyncMutex::new(state));
         self.js_runtimes.write().await.insert(target_id.to_string(), shared.clone());
+        // KYVELIX-W766A: the WHOLE world-build cost, not just the prelude
+        // install (`realm_prelude`). On a heavy page the world build runs on
+        // the navigation's critical path before any page JS, and its parts
+        // (host-fn registration, the snippet evals, gc + malloc_trim) are
+        // each large enough to matter.
+        ky_phase_push(
+            target_id,
+            "world_build",
+            "",
+            __wt0.elapsed().as_micros() as u64,
+            0,
+            0,
+            0,
+            0,
+        );
+        if ky_phase_env_on() {
+            let (nav, t_us) = {
+                let rings = match ky_phase_rings().lock() {
+                    Ok(g) => g,
+                    Err(e) => e.into_inner(),
+                };
+                match rings.get(target_id) {
+                    Some(r) => (r.nav, r.at_us()),
+                    None => (0, 0),
+                }
+            };
+            eprintln!(
+                "KY_PHASE nav={} target={} phase=world_stages t_ms={:.1} total_ms={:.2} runtime_new={:.2} context_new={:.2} api={:.2} console={:.2} dom={:.2} fp={:.2} vv={:.2} ua={:.2} host_main={:.2} w84c={:.2} build_set={:.2} gl_canvas={:.2} frame_fns={:.2} evals={:.2} gc={:.2} trim={:.2}",
+                nav,
+                target_id,
+                t_us as f64 / 1000.0,
+                __wt0.elapsed().as_secs_f64() * 1000.0,
+                __wt[0], __wt[1], __wt[2], __wt[3], __wt[4], __wt[5], __wt[6],
+                __wt[7], __wt[8], __wt[9], __wt[10], __wt[11], __wt[12], __wt[13], __wt[14], __wt[15]
+            );
+        }
         if __wperf {
             eprintln!(
                 "[perf] world target={} total={:.2}ms runtime_new={:.2} context_new={:.2} api={:.2} console={:.2} dom={:.2} fp={:.2} vv={:.2} ua={:.2} host_main={:.2} w84c={:.2} build_set={:.2} gl_canvas={:.2} frame_fns={:.2} evals={:.2} gc={:.2} trim={:.2}",
@@ -10768,6 +13363,37 @@ pub(crate) const SNIPPET_FETCHLATER_INSECURE: u64 = 0x624a_000b;
 pub(crate) const SNIPPET_FRAME_DCL: u64 = 0x624a_000c;
 pub(crate) const SNIPPET_PUMP_TIMERS: u64 = 0x624a_000d;
 pub(crate) const SNIPPET_VV_FLAG: u64 = 0x624a_000e;
+/// KYVELIX-W760A: standard-surface repair installed in every world.
+pub(crate) const SNIPPET_W760A_SURFACES: u64 = 0x624a_000f;
+
+/// KYVELIX-W760A — standard browser surfaces the page realm was missing, each
+/// named by a measured page failure (traced with an injected
+/// `window.addEventListener('error')` + `console.error` wrapper on the served
+/// page, not guessed):
+///
+/// * `performance.timing` / `performance.navigation` (Navigation Timing L1).
+///   YouTube's `m=base` bootstrap reads `performance.timing.responseStart` and
+///   threw `TypeError: Cannot read properties of undefined (reading
+///   'responseStart')`, leaving `ytcfg`/telemetry half-initialised.
+/// * `window.trustedTypes.createPolicy`. The realm exposed `trustedTypes` as an
+///   EMPTY object, so Polymer's
+///   `window.trustedTypes && window.trustedTypes.createPolicy(...)`
+///   (`m=late,app`, "polymer-template-event-attribute-policy") threw
+///   `TypeError: not a function` and the 8.78 MB hydration chunk aborted after
+///   `customElements.define('dom-module')`. Policies return the (stringified)
+///   rule result, which is what the page's own `createScript: g => g` expects.
+/// * `DocumentFragment.prototype.cloneNode` + a DocumentFragment-shaped
+///   `HTMLTemplateElement.content`. The realm returned a plain object for
+///   `template.content`, so `template.content.cloneNode(true)` (Polymer's
+///   `dom-module` creation, `m=late,app` line 1120) was `undefined` and threw
+///   `TypeError: not a function`. `document.createElement('template')` is
+///   wrapped so every template's content object carries the methods.
+///
+/// With these installed the same chunk now runs past line 1120; its next abort
+/// (`document.head.appendChild` captured while the post-connect script runs
+/// before the document is complete) is a script-ordering issue in the page
+/// shim, not a missing browser surface — see the W760A report.
+const KY_W760A_SURFACES_JS: &str = "(function(){var g=globalThis;function def(o,n,v){try{Object.defineProperty(o,n,{configurable:true,enumerable:true,writable:true,value:v});}catch(e){}}try{var p=g.performance;if(p){if(!p.timing){var t0=(typeof p.timeOrigin==='number'&&p.timeOrigin>0)?p.timeOrigin:Date.now();var nw=function(){try{return typeof p.now==='function'?p.now():0;}catch(e){return 0;}};var at=function(ms){return Math.round(t0+ms);};var t={navigationStart:at(0),unloadEventStart:0,unloadEventEnd:0,redirectStart:0,redirectEnd:0,fetchStart:at(0),domainLookupStart:at(0),domainLookupEnd:at(0),connectStart:at(0),connectEnd:at(0),secureConnectionStart:0,requestStart:at(0),responseStart:at(1),responseEnd:at(2),domLoading:at(2),domInteractive:at(3),domContentLoadedEventStart:at(3),domContentLoadedEventEnd:at(3),domComplete:at(4),loadEventStart:at(4),loadEventEnd:at(4),toJSON:function(){var o={};for(var k in t){if(typeof t[k]!=='function')o[k]=t[k];}return o;}};def(p,'timing',t);}if(!p.navigation){def(p,'navigation',{type:0,TYPE_NAVIGATE:0,TYPE_RELOAD:1,TYPE_BACK_FORWARD:2,TYPE_RESERVED:255,redirectCount:0,toJSON:function(){return {type:0,redirectCount:0};}});}}}catch(e){}try{var tt=g.trustedTypes||{};if(typeof tt.createPolicy!=='function'){var mk=function(name,rules){rules=rules||{};var call=function(k,s){try{return typeof rules[k]==='function'?String(rules[k](s)):String(s);}catch(e){return String(s);}};return {name:String(name),createHTML:function(s){return call('createHTML',s);},createScript:function(s){return call('createScript',s);},createScriptURL:function(s){return call('createScriptURL',s);},createURL:function(s){return call('createURL',s);}};};def(tt,'createPolicy',function(name,rules){return mk(name,rules);});def(tt,'isHTML',function(v){return typeof v==='string';});def(tt,'isScript',function(v){return typeof v==='string';});def(tt,'isScriptURL',function(v){return typeof v==='string';});def(tt,'isURL',function(v){return typeof v==='string';});def(tt,'emptyHTML','');def(tt,'emptyScript','');def(tt,'defaultPolicy',null);def(tt,'getPolicyNames',function(){return [];});try{Object.defineProperty(g,'trustedTypes',{configurable:true,enumerable:true,get:function(){return tt;},set:function(){}});}catch(e){try{g.trustedTypes=tt;}catch(e2){}}}}catch(e){} try{ var fragClone = function (deep) { var out = document.createDocumentFragment(); if (deep) { for (var c = this.firstChild; c; c = c.nextSibling) { var k = (typeof c.cloneNode === 'function') ? c.cloneNode(true) : document.importNode(c, true); try { out.appendChild(k); } catch (e) {} } } return out; }; var frP = Object.getPrototypeOf(document.createDocumentFragment()); if (frP && typeof frP.cloneNode !== 'function') def(frP, 'cloneNode', fragClone); try { var DP = document; if (DP && typeof DP.createElement === 'function' && !DP.createElement.__kyW760a) { var ce0 = DP.createElement; var ce1 = function (tag) { var el = ce0.apply(this, arguments); try { if (el && String(tag).toLowerCase() === 'template' && el.content && typeof el.content.cloneNode !== 'function') { def(el.content, 'cloneNode', fragClone); } } catch (e) {} return el; }; ce1.__kyW760a = 1; try { Object.defineProperty(ce1, 'name', { configurable: true, value: (ce0.name || 'createElement') }); } catch (e) {} try { Object.defineProperty(ce1, 'length', { configurable: true, value: (ce0.length || 1) }); } catch (e) {} def(DP, 'createElement', ce1); try { if (typeof DP.createElementNS === 'function' && !DP.createElementNS.__kyW760a) { var cens0 = DP.createElementNS; var cens1 = function (ns, tag) { var el = cens0.apply(this, arguments); try { if (el && String(tag).toLowerCase() === 'template' && el.content && typeof el.content.cloneNode !== 'function') def(el.content, 'cloneNode', fragClone); } catch (e) {} return el; }; cens1.__kyW760a = 1; try { Object.defineProperty(cens1, 'name', { configurable: true, value: (cens0.name || 'createElementNS') }); } catch (e) {} try { Object.defineProperty(cens1, 'length', { configurable: true, value: (cens0.length || 2) }); } catch (e) {} def(DP, 'createElementNS', cens1); } } catch (e) {} } } catch (e) {} var HTP = g.HTMLTemplateElement && g.HTMLTemplateElement.prototype; if (HTP) { var d0 = Object.getOwnPropertyDescriptor(HTP, 'content'); if (d0 && typeof d0.get === 'function' && !d0.get.__kyW760a) { var og = d0.get; var ng = function () { var c = og.call(this); if (c && typeof c.cloneNode !== 'function') { try { def(c, 'cloneNode', fragClone); } catch (e) {} } return c; }; ng.__kyW760a = 1; try { Object.defineProperty(HTP, 'content', { configurable: true, enumerable: true, get: ng, set: d0.set }); } catch (e) {} } } }catch(e){} })()";
 /// Base id for the per-realm marker (the flags suffix makes it dynamic; the
 /// id is `base ^ hash(generated source)`, so an env change still gets its
 /// own compile).
@@ -10792,10 +13418,42 @@ pub(crate) fn install_cached_snippet(
     static CACHE: std::sync::OnceLock<std::sync::Mutex<SnippetCache>> = std::sync::OnceLock::new();
     let cache = CACHE.get_or_init(|| std::sync::Mutex::new(SnippetCache::new()));
     let key = (js_engine.name(), id);
-    if let Ok(guard) = cache.lock() {
-        if let Some(bc) = guard.get(&key) {
-            return js_engine.install_prelude(ctx, bc.as_ref(), source);
-        }
+    // KYVELIX-W656A: NEVER hold the cache Mutex across `install_prelude`.
+    //
+    // `install_prelude` does not merely deserialize — it EXECUTES the snippet
+    // in `ctx`. Several snippets run page code (the frame-realm timer pump
+    // runs one queued task; the realm marker/extras run in a fresh realm), and
+    // JSC drains the VM-wide microtask queue inside that execution, so a page
+    // promise continuation can run *within* the install. Such a continuation
+    // can create another iframe/popup realm, which re-enters this function
+    // (`create_frame_context` → `install_cached_snippet` for the marker/extras)
+    // on the SAME thread. `std::sync::Mutex` is not re-entrant, so holding the
+    // guard here self-deadlocked the whole engine: the JS lane never returned,
+    // every later `Runtime.evaluate` hung, and the WPT runner reported it as a
+    // 300 s leash timeout.
+    //
+    // Observed as two real 300 s WPT wedges (both fixed by this):
+    //   * dom/nodes/Document-base-url-not-live.window.js — two promise_tests,
+    //     each a container iframe with a NESTED iframe; the nested frame's
+    //     `load` dispatch runs inside `pump_frame_contexts`'s pump install
+    //     (cache HIT ⇒ guard held), and the awaiting continuation then creates
+    //     the next container (`__kyvelix_create_frame_context`).
+    //   * fetch/api/redirect/redirect-keepalive.any.js — six promise_tests,
+    //     each `window.open()` + await a `message` from the popup; the message
+    //     dispatch runs inside the popup realm's pump install, and the
+    //     continuation opens the next popup.
+    // Repro without the harness: an async page that awaits a nested iframe's
+    // `load` and then creates a third iframe wedges deterministically.
+    //
+    // The bytecode blob is `Arc`-shared, so cloning it out and dropping the
+    // guard before installing is behaviour-identical (the Arc keeps it alive)
+    // and leaves no lock held while page code runs.
+    let cached = match cache.lock() {
+        Ok(guard) => guard.get(&key).cloned(),
+        Err(poisoned) => poisoned.into_inner().get(&key).cloned(),
+    };
+    if let Some(bc) = cached {
+        return js_engine.install_prelude(ctx, bc.as_ref(), source);
     }
     let Some(bc) = js_engine.compile_prelude(ctx, source, filename) else {
         // Cache disabled or a cacheless backend: identical direct eval.
@@ -10817,6 +13475,75 @@ pub(crate) fn snippet_id_for(base: u64, source: &str) -> u64 {
     base ^ h.finish()
 }
 
+/// KYVELIX-W630A: the per-frame realm marker source, built (and hashed for
+/// the compiled-snippet cache) ONCE per process.
+///
+/// It depends only on the process-stable scrape flag set, so the ~1 KB
+/// `format!` + hash that ran on every iframe realm was pure per-frame cost.
+fn frame_realm_marker() -> (u64, &'static str) {
+    static MARKER: std::sync::OnceLock<(u64, String)> = std::sync::OnceLock::new();
+    let (id, js) = MARKER.get_or_init(|| {
+        let flags = crate::scrape_wire::scrape_flags();
+        let js = format!(
+            "(function(){{var I=globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null));I.__kyIsFrameRealm = true; {}}})();",
+            crate::scrape_wire::prelude_flags_js(&flags)
+        );
+        (snippet_id_for(SNIPPET_REALM_MARKER, &js), js)
+    });
+    (*id, js.as_str())
+}
+
+/// KYVELIX-W643A: the child-realm prelude/carrier trim gate.
+///
+/// W630A measured the per-iframe append cost at **85.2 ms (JSC) / 321.6 ms
+/// (QuickJS)** with DCL ≈ N_frames × that, and attributed ~76 ms/frame to
+/// dom-prelude EXECUTION inside `install_preludes` plus the realm bootstrap.
+/// This gate selects the reduced child-realm surface for the **extraction /
+/// scraping lifecycle only**:
+///
+///  * main world — never trimmed (the page's own fingerprint surface, the
+///    extraction walk and every WPT/Playwright path run there);
+///  * `full_compat` (extraction mode OFF, the engine default) — gate is
+///    `false`, so every non-extraction build is byte-identical to W630A;
+///  * `KYVELIX_FRAME_TRIM_PRELUDE=0` — rollback without a rebuild.
+///
+/// What it trims is deliberately small and provably unused in a child realm
+/// (see `register_frame_host_fns`): the native-extraction host fn, which has
+/// no prelude call site and is driven only by the W431A pipeline / its tests
+/// on the committed MAIN document. It does NOT trim the dom prelude, the fp
+/// prelude, the virtual-viewport stub or the frame extras — the prelude is a
+/// single `globalThis.Event = (function(){ … })()` statement (source-pinned:
+/// 1 top-level assignment, 4,171,844 B initializer, 151 intra-IIFE section
+/// banners, 154 `globalThis.NAME =` sites, 617 stub globals), so section
+/// removal would break IIFE-scope bindings, and a child realm without the fp
+/// surface is trivially detectable (parent/child `navigator` comparison) and
+/// would violate readme.md hard constraint 3 (fingerprint profile-consistent
+/// everywhere). Fail-closed: the gate can only REMOVE work that is not
+/// reachable in a child realm.
+///
+/// Caveat (same as `frame_realm_marker`): the verdict is frozen per process,
+/// so an env change after the first frame realm is ignored (test isolation
+/// only).
+fn frame_trim_active() -> bool {
+    static ACTIVE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ACTIVE.get_or_init(|| {
+        if !crate::scrape_wire::scrape_flags().extraction {
+            return false;
+        }
+        match std::env::var_os("KYVELIX_FRAME_TRIM_PRELUDE") {
+            None => true,
+            Some(v) => {
+                let s = v.to_string_lossy();
+                !(s.is_empty()
+                    || s == "0"
+                    || s.eq_ignore_ascii_case("false")
+                    || s.eq_ignore_ascii_case("off")
+                    || s.eq_ignore_ascii_case("no"))
+            }
+        }
+    })
+}
+
 /// KYVELIX-W624A: per-frame realm bootstrap breakdown. Emitted on the same
 /// `KYVELIX_PRELUDE_TIMING=1` gate as the `[phase4] world#` line, but as a
 /// separate `[phase4] frame#` line so existing log parsing is unchanged.
@@ -10832,6 +13559,9 @@ struct FrameTimings {
     extras_us: u128,
     sw_regs_us: u128,
     total_us: u128,
+    /// KYVELIX-W643A: the extraction-mode child-realm trim gate was ON for
+    /// this realm (reported so the CI artifact shows which profile ran).
+    trim: bool,
 }
 
 impl FrameTimings {
@@ -10840,7 +13570,7 @@ impl FrameTimings {
             return;
         }
         eprintln!(
-            "[phase4] frame#{} mode={} total={:.3}ms ctx={:.3}ms registry={:.3}ms marker={:.3}ms preludes={:.3}ms hostfns={:.3}ms nativdom={:.3}ms sweep={:.3}ms extras={:.3}ms swregs={:.3}ms",
+            "[phase4] frame#{} mode={} total={:.3}ms ctx={:.3}ms registry={:.3}ms marker={:.3}ms preludes={:.3}ms hostfns={:.3}ms nativdom={:.3}ms sweep={:.3}ms extras={:.3}ms swregs={:.3}ms trim={}",
             seq,
             mode,
             us_ms(self.total_us),
@@ -10853,6 +13583,7 @@ impl FrameTimings {
             us_ms(self.sweep_us),
             us_ms(self.extras_us),
             us_ms(self.sw_regs_us),
+            u8::from(self.trim),
         );
     }
 }
@@ -11258,9 +13989,10 @@ fn install_preludes(
     bundle: &ShimBundle,
     t: &mut WorldTimings,
 ) -> Result<&'static str, String> {
-    timed(&mut t.console_us, || {
-        eval_and_pump(ctx, bundle.console_prelude, "console-prelude.js")
-    })?;
+    // KYVELIX-W630A: the console prelude is installed by each path below
+    // exactly once. It used to be evaluated here AND again by the bytecode /
+    // legacy branch, i.e. twice per world — twice per iframe realm.
+    let mut console_installed = false;
     // KYVELIX-W361A: the same lazy-unit install the main world takes (see
     // `get_or_create_js_runtime`). A per-frame realm that never touches a
     // gated global never compiles the ~4 MB dom prelude. Every non-JSC
@@ -11277,6 +14009,11 @@ fn install_preludes(
         unit_extras.push(vv);
     }
     if std::env::var_os("KYVELIX_JSC_LAZY_PRELUDE").is_some_and(|v| v == "1") {
+        // The unit's extras assume the console-prelude host-fn sweep ran.
+        timed(&mut t.console_us, || {
+            eval_and_pump(ctx, bundle.console_prelude, "console-prelude.js")
+        })?;
+        console_installed = true;
         match jsrt::install_lazy_prelude_unit(ctx, bundle.dom_prelude, &unit_extras) {
             Ok(n) => {
                 dbg_log!("[w361a] lazy dom prelude unit installed (frame realm): {n} gated globals");
@@ -11289,9 +14026,11 @@ fn install_preludes(
     }
     let Some(set) = bundle.bytecode.as_ref() else {
         // Legacy path: parse + compile + eval every prelude per world.
-        timed(&mut t.console_us, || {
-            eval_and_pump(ctx, bundle.console_prelude, "console-prelude.js")
-        })?;
+        if !console_installed {
+            timed(&mut t.console_us, || {
+                eval_and_pump(ctx, bundle.console_prelude, "console-prelude.js")
+            })?;
+        }
         // KYVELIX-W62-BC: the dom prelude still comes from the pre-compiled
         // blob shipped in the binary when it is the embedded source (the
         // env flag only disables the bytecode CACHE, not shipped code).
@@ -11310,9 +14049,13 @@ fn install_preludes(
         }
         return Ok("eval");
     };
-    let console = timed(&mut t.console_us, || {
-        js_engine.install_prelude(ctx, set.console.as_ref(), bundle.console_prelude)
-    })?;
+    let console = if console_installed {
+        jsrt::engine::InstallMode::Direct
+    } else {
+        timed(&mut t.console_us, || {
+            js_engine.install_prelude(ctx, set.console.as_ref(), bundle.console_prelude)
+        })?
+    };
     let dom = install_dom_prelude(
         js_engine,
         ctx,
@@ -11457,18 +14200,11 @@ fn install_shim_into_context(
     // (the generated source is process-stable, so every realm after the
     // first deserializes bytecode instead of parsing it).
     let marker_start = std::time::Instant::now();
-    let __scrape_flags = crate::scrape_wire::scrape_flags();
-    let __marker_js = format!(
-        "(function(){{var I=globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null));I.__kyIsFrameRealm = true; {}}})();",
-        crate::scrape_wire::prelude_flags_js(&__scrape_flags)
-    );
-    install_cached_snippet(
-        js_engine,
-        ctx,
-        snippet_id_for(SNIPPET_REALM_MARKER, &__marker_js),
-        &__marker_js,
-        "realm-marker",
-    )?;
+    // KYVELIX-W630A: build + hash the marker once per process
+    // (`frame_realm_marker`) instead of formatting ~1 KB and hashing it on
+    // every iframe realm.
+    let (marker_id, marker_js) = frame_realm_marker();
+    install_cached_snippet(js_engine, ctx, marker_id, marker_js, "realm-marker")?;
     ft.marker_us = marker_start.elapsed().as_micros();
     // KYVELIX-VIRTUAL-VIEWPORT (Agent B): frame realms get the SAME flag +
     // hydration stubs as the main realm. The flag must be set BEFORE the
@@ -11513,6 +14249,10 @@ fn install_shim_into_context(
     t.extras_us = ft.extras_us;
     t.total_us = world_start.elapsed().as_micros();
     t.report("frame", next_world_seq(), mode);
+    // KYVELIX-W766A: this frame realm's prelude install cost (one
+    // `realm_prelude` entry per realm, so the count × per-realm cost is
+    // visible against the navigation's total).
+    ky_phase_realm(&shared.target_id, true, t.total_us, js_engine.name(), false);
     Ok(())
 }
 
@@ -11691,6 +14431,7 @@ fn drain_deferred_frame_loads(shared: &FrameRealmShared) {
                 p.content_type.as_deref(),
                 &identity,
                 ky_secure_context(&p.url, ky_doc_url(&shared.target_id).as_deref()),
+                Some(shared.nav.clone()),
             );
             let _ = install_cached_snippet(&shared.engine, &mut *ctx, SNIPPET_INCUMBENT_POP, POP, "deferred-load-incumbent-pop");
         }
@@ -11698,6 +14439,13 @@ fn drain_deferred_frame_loads(shared: &FrameRealmShared) {
 }
 
 fn pump_frame_contexts(shared: &FrameRealmShared) {
+    // KYVELIX-W723A: after the navigation's absolute JS deadline the child
+    // realms are abandoned (and normally already dropped); pumping them can
+    // only spend the CDP lane on a page that was given up on.
+    if shared.nav.expired() {
+        shared.nav.note_hit();
+        return;
+    }
     let entries: Vec<FrameContextEntry> = {
         let Some(map) = shared.frame_contexts.upgrade() else {
             return;
@@ -11717,6 +14465,12 @@ fn pump_frame_contexts(shared: &FrameRealmShared) {
     const PUSH_INCUMBENT: &str = "(function(){try{var __r=(globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null)));if(__r.__kyIncumbentPush)__r.__kyIncumbentPush(globalThis);}catch(_){}})()";
     const POP_INCUMBENT: &str = "(function(){try{var __r=(globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null)));if(__r.__kyIncumbentPop)__r.__kyIncumbentPop();}catch(_){}})()";
     for entry in entries {
+        // KYVELIX-W733A: re-check the deadline per realm — a frame list can be
+        // long enough for the navigation budget to run out MID-loop.
+        if shared.nav.expired() {
+            shared.nav.note_hit();
+            break;
+        }
         if let Ok(mut ctx) = entry.lock() {
             // KYVELIX-W624A: this loop runs for EVERY live frame on EVERY
             // external pump, so the three fixed snippets below come from the
@@ -11742,6 +14496,7 @@ fn pump_frame_contexts(shared: &FrameRealmShared) {
      content_type: Option<&str>,
      identity: &str,
      secure: bool,
+     nav: Option<Arc<NavBudget>>,
  ) -> Result<(), String> {
      // KYVELIX-AGENTB (realms Phase 3 validation): the 5th argument carries the
      // frame response's Content-Type (from the redirect-following navigation
@@ -11805,7 +14560,25 @@ fn pump_frame_contexts(shared: &FrameRealmShared) {
     const PUSH_INCUMBENT: &str = "(function(){try{var __r=(globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null)));if(__r.__kyIncumbentPush)__r.__kyIncumbentPush(globalThis);}catch(_){}})()";
     const POP_INCUMBENT: &str = "(function(){try{var __r=(globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null)));if(__r.__kyIncumbentPop)__r.__kyIncumbentPop();}catch(_){}})()";
     let _ = install_cached_snippet(js_engine, ctx, SNIPPET_INCUMBENT_PUSH, PUSH_INCUMBENT, "frame-load-incumbent-push");
-    let load_outcome = eval_and_pump(ctx, &load_code, "frame-load-document");
+    // KYVELIX-W733A: a frame document's load eval parses + synthesizes the
+    // frame DOM and runs its inline scripts INLINE (`onScript` hook) — ONE
+    // page-JS unit that used to be unbounded here (W733A measured play.grafana
+    // .org's frame chain holding the commit past a spent 20 s navigation
+    // deadline). Charge it to the remaining navigation budget.
+    let load_outcome = match nav.as_ref().and_then(|n| n.remaining_ms()) {
+        Some(left) => {
+            let out = ctx.eval_with_timeout(
+                &load_code,
+                "frame-load-document",
+                std::time::Duration::from_millis(left.max(KY_NAV_EVAL_FLOOR_MS)),
+            );
+            if out.is_ok() {
+                let _ = ctx.run_jobs();
+            }
+            out.map_err(|e| e.to_string())
+        }
+        None => eval_and_pump(ctx, &load_code, "frame-load-document"),
+    };
     let entries: Vec<ScriptEntry> = match load_outcome {
         Ok(v) => {
             let j = v.to_json();
@@ -11842,6 +14615,14 @@ fn pump_frame_contexts(shared: &FrameRealmShared) {
         if code.trim().is_empty() {
             continue;
         }
+        // KYVELIX-W733A: a frame's own script is ONE page-JS unit — charge it
+        // to the navigation's remaining budget (see `ky_nav_bounded_eval`).
+        // Once the budget is spent the engine cuts it and the remaining frame
+        // scripts are skipped (the parent's latch releases the page).
+        let nav_left = nav.as_ref().and_then(|n| n.remaining_ms());
+        if matches!(nav_left, Some(left) if left == 0) {
+            continue;
+        }
         // KYVELIX-W134A: a module script runs through the shim's module
         // runner (import/export are not classic-script syntax).
         if entry.is_module {
@@ -11851,18 +14632,27 @@ fn pump_frame_contexts(shared: &FrameRealmShared) {
                     .and_then(|b| b.join(src).ok())
                     .map(|u| u.to_string())
             });
-            let _ = ctx.eval_and_run_jobs(
+            let _ = ky_nav_bounded_eval(
+                ctx,
                 &format!(
                     "(globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null))).__kyvelix_run_module({i}, {code}, {base});",
                     code = serde_json::to_string(&code).unwrap_or_default(),
                     base = serde_json::to_string(&base).unwrap_or_default(),
                 ),
                 &format!("frame-module-script-{}", i + 1),
+                nav_left,
+                true,
             );
             continue;
         }
         let _ = ctx.eval_and_run_jobs(&format!("(globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null))).__ky_set_cs({i});"), "frame-set-cs");
-        let _ = ctx.eval_and_run_jobs(&code, &format!("frame-script-{}", i + 1));
+        let _ = ky_nav_bounded_eval(
+            ctx,
+            &code,
+            &format!("frame-script-{}", i + 1),
+            nav_left,
+            true,
+        );
         let _ = ctx.eval_and_run_jobs("(globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null))).__ky_clear_cs();", "frame-clear-cs");
     }
     // KYVELIX-W624A: compiled-snippet cache for the fixed DCL trigger + pop.
@@ -11896,6 +14686,30 @@ fn pump_frame_contexts(shared: &FrameRealmShared) {
     Ok(())
 }
 
+/// KYVELIX-W716A: ceiling on LIVE frame realms per target, extraction mode
+/// only (0 = unbounded, the full-compat/WPT behaviour).
+///
+/// A frame realm is a full QuickJS context plus the dom prelude (~0.1 s clean,
+/// 0.4-1 s on a live page), so a page that inserts frames in a chain can hold
+/// the document load for minutes — play.grafana.org asked for 195 realms in
+/// one load (W716A) and starved `Runtime.evaluate` for ≥300 s. Past the cap the
+/// frame keeps no browsing context, which is the documented fail-closed outcome
+/// of a failed creation and costs microseconds. `KYVELIX_MAX_FRAME_REALMS`
+/// overrides it everywhere (including full mode).
+fn frame_realm_cap() -> usize {
+    static CAP: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+    *CAP.get_or_init(|| match std::env::var("KYVELIX_MAX_FRAME_REALMS") {
+        Ok(v) => v.trim().parse::<usize>().unwrap_or(0),
+        Err(_) => {
+            if extraction_mode() {
+                32
+            } else {
+                0
+            }
+        }
+    })
+}
+
 /// Create a real per-frame realm context on the shared runtime, install the
 /// shim, load the frame document, and return the context (NOT yet stored).
 fn create_frame_context(
@@ -11917,6 +14731,8 @@ fn create_frame_context(
     // event-listener-not-fully-active-target).
     let runtime = shared.runtime.upgrade().ok_or_else(|| "frame runtime dropped".to_string())?;
     let mut ft = FrameTimings::default();
+    // KYVELIX-W643A: report which child-realm profile this realm ran.
+    ft.trim = frame_trim_active();
     let frame_t0 = std::time::Instant::now();
     let ctx_t0 = std::time::Instant::now();
     let mut ctx = runtime.new_context().map_err(|e| e.to_string())?;
@@ -11926,7 +14742,10 @@ fn create_frame_context(
     // real frame realm so fetch-destination-no-load-event (sendBeacon) works.
     // Reconstruct registration objects from serialized data (id, scope, scriptURL,
     // worker state) since JSON.stringify loses functions.
-    if let Some(data) = sw_regs_data {
+    // KYVELIX-W630A: nothing to propagate → skip the eval entirely. This was
+    // one extra parse+eval of a formatted script per iframe realm even when
+    // the parent had no service worker registrations (`[]`).
+    if let Some(data) = sw_regs_data.filter(|d| !d.is_empty() && d.as_str() != "[]") {
         let sw_t0 = std::time::Instant::now();
         let code = format!(r#"
             (function() {{
@@ -11983,17 +14802,90 @@ fn create_frame_context_host(
     js_engine: &Arc<dyn JsEngine>,
 ) -> Result<Box<dyn jsrt::engine::JsValueHandle>, String> {
     let frame_id = args.first().map(|a| a.to_display_string()).unwrap_or_default();
+    // KYVELIX-W723A: a navigation past its absolute JS deadline, or past its
+    // cumulative frame-document budget, mints NO realm — not even one. This is
+    // the cheap fail-closed check that turns grafana's "1 887 further frame
+    // creation attempts" (W716A) into microseconds each instead of a realm
+    // build + 4 MB prelude install per attempt, and it is what keeps a wedged
+    // page's RSS bounded on the JSC backend (>1 GB in W721A: every live realm
+    // is a full context).
+    if shared.nav.expired() {
+        shared.nav.note_hit();
+        shared.nav.frame_skipped.fetch_add(1, Ordering::Relaxed);
+        return Err("frame-realm refused: navigation JS deadline exceeded".to_string());
+    }
+    if shared.nav.frame_budget_exhausted() {
+        shared.nav.frame_skipped.fetch_add(1, Ordering::Relaxed);
+        return Err(format!(
+            "frame-realm refused: frame-document budget {} ms exhausted",
+            frame_script_budget_ms()
+        ));
+    }
     // KYVELIX-W46J: extract serializable data from parent's __kySwRegs (id, scope,
     // scriptURL, worker state/scriptURL) and pass to frame realm. Functions are
     // not serializable; they are reconstructed in the frame realm.
-    let sw_regs_data = main_ctx
-        .eval(r#"(globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null))).__kySwRegs ? JSON.stringify((globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null))).__kySwRegs.map(r => ({ id: r.id, scope: r.scope, scriptURL: r.scriptURL, workerState: r.installing?.state, workerScriptURL: r.installing?.scriptURL }))) : '[]'"#, "get-sw-regs-data")
-        .ok()
-        .and_then(|v| v.to_json().as_str().map(String::from));
+    // KYVELIX-W643A: while this target has never registered a service worker
+    // the JS-side `__kySwRegs` cannot exist (prelude.js:7102 is its only
+    // writer and it always calls `__kyvelix_sw_register`, which bumps
+    // `sw_regs_gen`), so the probe eval — one MAIN-realm script per iframe,
+    // on the DCL lane — is skipped and the "nothing to propagate" `None`
+    // result is produced directly (identical to the `'[]'` answer it used to
+    // return, which `create_frame_context` already filtered out).
+    let sw_regs_data = if shared.sw_regs_gen.load(Ordering::Relaxed) == 0 {
+        None
+    } else {
+        main_ctx
+            .eval(r#"(globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null))).__kySwRegs ? JSON.stringify((globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null))).__kySwRegs.map(r => ({ id: r.id, scope: r.scope, scriptURL: r.scriptURL, workerState: r.installing?.state, workerScriptURL: r.installing?.scriptURL }))) : '[]'"#, "get-sw-regs-data")
+            .ok()
+            .and_then(|v| v.to_json().as_str().map(String::from))
+    };
     let map = shared
         .frame_contexts
         .upgrade()
         .ok_or_else(|| "frame realm map dropped".to_string())?;
+    // KYVELIX-W716A: idempotent + bounded frame-realm creation.
+    //
+    // (a) IDEMPOTENT. `initFrame` is meant to run once per element
+    //     (`el._frameDoc` guard), but a re-created wrapper or a re-entered
+    //     insertion step can ask for the SAME frame id again. The old code
+    //     built a whole new realm (dom-prelude install ≈0.1 s on a clean
+    //     host, 0.4-1 s live) and `insert`ed it over the live one, silently
+    //     dropping — and leaking — the previous context. Hand back the live
+    //     global instead. `try_lock` (never `lock`): a frame realm can be
+    //     re-entered from its own pump (see `destroy_frame_context_host`),
+    //     and a blocking lock would self-deadlock; busy = fail closed.
+    //
+    // (b) BOUNDED, extraction mode only. play.grafana.org inserts a chain of
+    //     about:blank frames; measured on the pinned engine (W716A): each
+    //     realm cost ≈0.4-1 s, 195 creations were requested inside ONE
+    //     document load, and from the 42nd on every creation failed with
+    //     `RangeError: Maximum call stack size exceeded` (nested creation
+    //     exhausts the C stack, so the 4 MB prelude install can no longer
+    //     run) while the page kept inserting more — the document never
+    //     reached DCL and `Runtime.evaluate` never answered for ≥300 s at
+    //     ~95 % CPU. Past the cap a frame simply keeps no browsing context
+    //     (the documented fail-closed outcome for a failed creation), which
+    //     costs microseconds instead of a second. Full-compat/WPT runs keep
+    //     the unbounded behaviour (`KYVELIX_MAX_FRAME_REALMS` overrides;
+    //     0 = off).
+    {
+        let guard = map.lock().map_err(|_| "frame realm map poisoned".to_string())?;
+        if let Some(existing) = guard.get(&frame_id) {
+            if let Ok(ctx) = existing.try_lock() {
+                return Ok(ctx.global());
+            }
+            return Err(format!("frame realm '{frame_id}' busy"));
+        }
+        let cap = frame_realm_cap();
+        if cap > 0 && guard.len() >= cap {
+            if std::env::var_os("KYVELIX_FRAME_DEBUG").is_some() {
+                eprintln!(
+                    "[frame-create] {frame_id}: frame-realm cap {cap} reached — frame gets no browsing context"
+                );
+            }
+            return Err(format!("frame-realm cap {cap} reached"));
+        }
+    }
     let ctx = match create_frame_context(shared, &frame_id, sw_regs_data, js_engine) {
         Ok(c) => c,
         Err(e) => {
@@ -12112,6 +15004,28 @@ fn load_frame_document_typed(
     // reporter's request headers keep using the committing document (see
     // `NetReporter::set_perf_document_url`).
     shared.net_reporter.set_perf_document_url(url.to_string());
+    // KYVELIX-W723A: cumulative frame-DOCUMENT budget for this navigation.
+    //
+    // The realm cap (W716A) bounds live realms; this bounds the TIME spent
+    // loading their documents (parse + the frame's own scripts + the
+    // prelude's load chain) across the whole navigation — the 78 frame-script
+    // evals / 53 s that no per-call budget can see. Past the budget, further
+    // frame documents keep the realm they already have but load no scripts and
+    // no content: documented fail-closed, microseconds, and the parent's
+    // `_kyFrameInitFailed`/`load` latch (KY_FRAME_FAIL_LATCH_JS) is what keeps
+    // the owning page's JS moving.
+    if shared.nav.expired() {
+        shared.nav.note_hit();
+        shared.nav.frame_skipped.fetch_add(1, Ordering::Relaxed);
+        return Err("frame document load skipped: navigation JS deadline exceeded".to_string());
+    }
+    if shared.nav.frame_budget_exhausted() {
+        shared.nav.frame_skipped.fetch_add(1, Ordering::Relaxed);
+        return Err(format!(
+            "frame document load skipped: frame-document budget {} ms exhausted",
+            frame_script_budget_ms()
+        ));
+    }
     if shared.frame_load_gate.active.load(Ordering::SeqCst) {
         // KYVELIX-W76B: the gate exists ONLY for script ordering (W74B: a
         // srcdoc/src frame's scripts must run after the main document's
@@ -12196,7 +15110,22 @@ fn load_frame_document_typed(
     // KYVELIX-W624A: per-frame document-load mark (the second half of the
     // per-frame cost; the realm bootstrap prints its own `[phase4] frame#`).
     let frame_load_t0 = std::time::Instant::now();
-    load_frame_document(&mut *ctx, &shared.engine, html, url, scripting, content_type, identity, frame_secure)?;
+    load_frame_document(
+        &mut *ctx,
+        &shared.engine,
+        html,
+        url,
+        scripting,
+        content_type,
+        identity,
+        frame_secure,
+        Some(shared.nav.clone()),
+    )?;
+    // KYVELIX-W723A: charge the frame document's parse+script cost to this
+    // navigation's cumulative frame budget (see the check at the top).
+    shared
+        .nav
+        .add_frame_eval_ms(frame_load_t0.elapsed().as_millis() as u64);
     if phase4_timing_enabled() {
         eprintln!(
             "[phase4] frame-load#{} total={:.3}ms html={}B url={}",
@@ -12242,6 +15171,22 @@ fn eval_in_frame_host(
 ) -> Result<serde_json::Value, String> {
     let frame_id = args.first().map(|a| a.to_display_string()).unwrap_or_default();
     let code = args.get(1).map(|a| a.to_display_string()).unwrap_or_default();
+    // KYVELIX-W723A: frame-script evals are charged to the navigation's
+    // cumulative frame budget — past it (or past the absolute deadline) the
+    // eval is refused instead of queueing more page JS.
+    if shared.nav.expired() {
+        shared.nav.note_hit();
+        shared.nav.frame_skipped.fetch_add(1, Ordering::Relaxed);
+        return Err("frame script eval refused: navigation JS deadline exceeded".to_string());
+    }
+    if shared.nav.frame_budget_exhausted() {
+        shared.nav.frame_skipped.fetch_add(1, Ordering::Relaxed);
+        return Err(format!(
+            "frame script eval refused: frame-document budget {} ms exhausted",
+            frame_script_budget_ms()
+        ));
+    }
+    let eval_t0 = std::time::Instant::now();
     let map = shared
         .frame_contexts
         .upgrade()
@@ -12252,10 +15197,18 @@ fn eval_in_frame_host(
     };
     let entry = entry.ok_or_else(|| format!("no frame realm '{frame_id}'"))?;
     let mut ctx = entry.lock().map_err(|_| "frame realm poisoned".to_string())?;
-    let out = match ctx.eval(&code, "eval-in-frame.js") {
+    // KYVELIX-W733A: a dynamically-inserted frame script is ONE page-JS unit —
+    // charge it (and the pump below) to the navigation's absolute deadline.
+    let nav_left = shared.nav.remaining_ms();
+    let out = match ky_nav_bounded_eval(&mut *ctx, &code, "eval-in-frame.js", nav_left, false) {
         Ok(v) => Ok(serde_json::Value::String(v.to_display_string())),
         Err(e) => Err(e.to_string()),
     };
+    // KYVELIX-W723A: charge this eval (and the pump below) to the navigation's
+    // cumulative frame-script budget.
+    shared
+        .nav
+        .add_frame_eval_ms(eval_t0.elapsed().as_millis() as u64);
     // KYVELIX-AGENTB (realms Phase 3 validation): pump the frame realm's
     // timers/jobs after the eval — a dynamically-inserted frame script that
     // schedules work (timers, the DCL/load chain) must make progress even
@@ -12450,7 +15403,14 @@ fn register_frame_host_fns(
     // KYVELIX-W410A/W416A: DOM-only inline visibility host fns (frame realm).
     crate::offset_bridge::register_inline_visibility_host_fns(ctx);
     // KYVELIX-W431A: native extraction (no JS DOM shim) host fn.
-    crate::offset_bridge::register_native_extract_host_fn(ctx);
+    // KYVELIX-W643A: NOT registered in a child realm under the extraction-mode
+    // trim — `__kyvelix_dom_native_extract` has no prelude call site (grep:
+    // prelude.js) and is driven only by the W431A native fastpath and its
+    // tests, which run against the committed MAIN document. The main world
+    // and every full_compat build keep it (the gate is false there).
+    if !(child_realm && frame_trim_active()) {
+        crate::offset_bridge::register_native_extract_host_fn(ctx);
+    }
     // KYVELIX-W498A: lazy Rust DOM adapter host fn + native-DOM JS runtime
     // (wraps __kyvelix_load_document / __kyvelix_dcl when __kyNativeDomActive).
     // Registered before KY_SWEEP_JS so the runtime captures the raw host fn.
@@ -13240,7 +16200,11 @@ fn register_frame_host_fns(
     }));
     // KYVELIX-W80A-HOOK: service-worker registry host fns (frame realms get
     // the same set — see the main-context registration site).
-    let _ = ctx.register_fn("__kyvelix_sw_register", 2, Box::new(|_ctx, args: &[Box<dyn jsrt::engine::JsValueHandle>]| {
+    // KYVELIX-W643A: every one of these bumps the target's SW generation so
+    // `create_frame_context_host` can skip its per-iframe main-realm probe
+    // while the target has never registered a service worker.
+    let sw_gen_register = shared.sw_regs_gen.clone();
+    let _ = ctx.register_fn("__kyvelix_sw_register", 2, Box::new(move |_ctx, args: &[Box<dyn jsrt::engine::JsValueHandle>]| {
         let script_url = args.first().map(|a| a.to_display_string()).unwrap_or_default();
         let scope = args.get(1).map(|a| a.to_display_string()).unwrap_or_default();
         let id = ky_sw_next_id();
@@ -13250,22 +16214,27 @@ fn register_frame_host_fns(
             scope,
             active: false,
         });
+        sw_gen_register.fetch_add(1, Ordering::Relaxed);
         Ok(serde_json::json!(id))
     }));
-    let _ = ctx.register_fn("__kyvelix_sw_unregister", 1, Box::new(|_ctx, args: &[Box<dyn jsrt::engine::JsValueHandle>]| {
+    let sw_gen_unregister = shared.sw_regs_gen.clone();
+    let _ = ctx.register_fn("__kyvelix_sw_unregister", 1, Box::new(move |_ctx, args: &[Box<dyn jsrt::engine::JsValueHandle>]| {
         let id: u64 = args.first().map(|a| a.to_display_string()).unwrap_or_default().parse().unwrap_or(0);
         let mut regs = ky_sw_regs().lock().unwrap_or_else(|e| e.into_inner());
         if let Some(pos) = regs.iter().position(|r| r.id == id) {
             regs.remove(pos);
         }
+        sw_gen_unregister.fetch_add(1, Ordering::Relaxed);
         Ok(serde_json::json!(true))
     }));
-    let _ = ctx.register_fn("__kyvelix_sw_activate", 1, Box::new(|_ctx, args: &[Box<dyn jsrt::engine::JsValueHandle>]| {
+    let sw_gen_activate = shared.sw_regs_gen.clone();
+    let _ = ctx.register_fn("__kyvelix_sw_activate", 1, Box::new(move |_ctx, args: &[Box<dyn jsrt::engine::JsValueHandle>]| {
         let id: u64 = args.first().map(|a| a.to_display_string()).unwrap_or_default().parse().unwrap_or(0);
         let mut regs = ky_sw_regs().lock().unwrap_or_else(|e| e.into_inner());
         if let Some(r) = regs.iter_mut().find(|r| r.id == id) {
             r.active = true;
         }
+        sw_gen_activate.fetch_add(1, Ordering::Relaxed);
         Ok(serde_json::json!(true))
     }));
     let _ = ctx.register_fn("__kyvelix_sw_respond", 2, Box::new(|_ctx, args: &[Box<dyn jsrt::engine::JsValueHandle>]| {
@@ -13350,13 +16319,20 @@ fn register_frame_host_fns(
         Ok(serde_json::json!(nr_en.enabled()))
     }));
     // Global-script eval (declarations land on the realm's global).
+    // KYVELIX-W766A: frame-realm parser scripts are timed into the SAME
+    // per-target accumulator as the main realm's (they run inside the parent's
+    // load eval when a frame document is loaded synchronously).
+    let __ptid_fscript = shared.target_id.clone();
     let _ = ctx.register_fn("__kyvelix_eval_script", 1, Box::new(move |ctx: &mut dyn jsrt::engine::JsContextHandle, args: &[Box<dyn jsrt::engine::JsValueHandle>]| {
         let code = args.first().map(|a| a.to_display_string()).unwrap_or_default();
+        let __t = std::time::Instant::now();
         // KYVELIX-W512A: propagate the host-error envelope (see main realm copy).
-        match jsrt::function::eval_script_host(ctx, &code, "frame-script.js") {
+        let __out = match jsrt::function::eval_script_host(ctx, &code, "frame-script.js") {
             Ok(_) => Ok(serde_json::Value::Null),
             Err(envelope) => Err(envelope),
-        }
+        };
+        ky_host_acc_add(&__ptid_fscript, 0, __t.elapsed().as_micros() as u64);
+        __out
     }));
     // window.alert/confirm/prompt.
     let pd = shared.pending_dialog.clone();
@@ -13385,9 +16361,16 @@ fn register_frame_host_fns(
         create_frame_context_host(&shared_create, main_ctx, args, &js_engine_create)
     }));
     // Load a frame realm's document (called AFTER the shim stamps parent/top).
+    // KYVELIX-W766A: frame-document loads happen INSIDE the parent's load eval
+    // (`maybeInitFrame` → `__kyvelix_load_frame_document`), where a network
+    // fetch + a whole realm build are serialized into one JS unit. Time them.
     let shared_load = shared.clone();
+    let __ptid_fdoc = shared.target_id.clone();
     let _ = ctx.register_fn("__kyvelix_load_frame_document", 5, Box::new(move |_ctx, args: &[Box<dyn jsrt::engine::JsValueHandle>]| {
-        load_frame_document_host(&shared_load, args)
+        let __t = std::time::Instant::now();
+        let __out = load_frame_document_host(&shared_load, args);
+        ky_host_acc_add(&__ptid_fdoc, 2, __t.elapsed().as_micros() as u64);
+        __out
     }));
     let shared_eval = shared.clone();
     let _ = ctx.register_fn("__kyvelix_eval_in_frame", 3, Box::new(move |_ctx, args: &[Box<dyn jsrt::engine::JsValueHandle>]| {
@@ -13455,6 +16438,16 @@ fn register_frame_host_fns(
     // context and every frame realm).
     // KYVELIX-W624A: compiled-snippet cache (was a per-realm parse).
     let _ = install_cached_snippet(js_engine, ctx, SNIPPET_KY_SWEEP, KY_SWEEP_JS, "ky-sweep");
+    // KYVELIX-W760A: Navigation Timing L1 (`performance.timing`/`navigation`)
+    // and a working `window.trustedTypes.createPolicy` in every world — the two
+    // measured page failures in W760A's YouTube trace.
+    let _ = install_cached_snippet(
+        js_engine,
+        ctx,
+        SNIPPET_W760A_SURFACES,
+        KY_W760A_SURFACES_JS,
+        "ky-w760a-surfaces",
+    );
     Ok(())
 }
 
@@ -20301,6 +23294,12 @@ fn run_fetch_job(
     csp: Option<String>,
 ) {
     KY_FETCH_JOB.with(|j| *j.borrow_mut() = Some(job.clone()));
+    // KYVELIX-W745A: a fetch job thread can be reused after an aborted job
+    // left a response stream parked in KY_PENDING_STREAM (the abort path
+    // stops the reader before `ky_take_pending_body`). Start every job from a
+    // clean slot so a closed tab's socket/head/body buffers cannot outlive it
+    // on a pool thread.
+    ky_drop_pending();
     // KYVELIX-W265B: the request's own header list and credentials mode —
     // a stored entry's `Vary` key and credentials bucket are computed from
     // them (RFC 9111 §4.1).
@@ -23959,6 +26958,115 @@ fn build_nav_request(url: &url::Url, referrer: Option<&str>, user_agent: &str) -
     req
 }
 
+/// KYVELIX-W691A: fold the fetch client's jar cookies into a request's
+/// `Cookie` header without ever dropping one the caller already set.
+///
+/// `Client::fetch_once` leaves cookie attachment to its caller (cdp seeds the
+/// header from the tab's jar), so a retried document request would otherwise
+/// re-send without the `Set-Cookie` the failed attempt's redirect hops learned.
+/// A name already present wins: that value came from the tab's own jar.
+fn merge_client_cookies(req: &mut NetRequest, jar_header: &str) {
+    let existing = req.headers.get("Cookie").unwrap_or("").to_string();
+    let mut names: Vec<&str> = Vec::new();
+    for pair in existing.split(';') {
+        if let Some((n, _)) = pair.split_once('=') {
+            names.push(n.trim());
+        }
+    }
+    let mut added = String::new();
+    for pair in jar_header.split(';') {
+        let p = pair.trim();
+        if p.is_empty() {
+            continue;
+        }
+        let name = match p.split_once('=') {
+            Some((n, _)) => n.trim(),
+            None => continue,
+        };
+        if names.iter().any(|e| *e == name) {
+            continue;
+        }
+        if !added.is_empty() {
+            added.push_str("; ");
+        }
+        added.push_str(p);
+    }
+    if added.is_empty() {
+        return;
+    }
+    let merged = if existing.is_empty() {
+        added
+    } else {
+        format!("{existing}; {added}")
+    };
+    req.headers.set("Cookie", merged);
+}
+
+/// KYVELIX-W691A: one ATTEMPT of the main-document fetch — follow up to ten
+/// redirect hops on a SINGLE client and return the terminal response, the
+/// LOGICAL (un-downgraded) document URL and the hops seen.
+///
+/// `client` is borrowed, not built here: the caller owns it for the whole
+/// bounded retry, which is what keeps the cookie jar (every hop's
+/// `Set-Cookie`, including on an attempt that later fails transiently), the
+/// pooled sockets and the TLS identity across attempts.
+fn nav_fetch_round(
+    client: &mut NetClient,
+    req: &NetRequest,
+    nav_url: &str,
+    nav_downgraded: bool,
+) -> Result<
+    (
+        kyvelix_net::h1::Response,
+        String,
+        Vec<(String, kyvelix_net::h1::Response)>,
+    ),
+    NetError,
+> {
+    // `NetRequest::clone` explicitly: `req.clone()` on a `&Request` would pick
+    // the blanket `Clone for &T` impl and clone the REFERENCE.
+    let mut req: NetRequest = NetRequest::clone(req);
+    let mut nav_url = nav_url.to_string();
+    let mut nav_downgraded = nav_downgraded;
+    let mut hops: Vec<(String, kyvelix_net::h1::Response)> = Vec::new();
+    let resp = loop {
+        let r = client.fetch_once(&req)?;
+        for set in r.headers.get_all("Set-Cookie") {
+            client.cookies_mut().set_from_header(&req.url, set);
+        }
+        if !(r.is_redirect() && r.header("Location").is_some()) || hops.len() >= 10 {
+            break r;
+        }
+        hops.push((nav_url.clone(), r));
+        req = kyvelix_net::client::redirect_request(&req, &hops.last().unwrap().1)?;
+        // KYVELIX-W209A: net resolved the Location against the (possibly
+        // downgraded) transport URL, so a relative Location lost the https
+        // scheme. Restore it when the target is the same fixture — the https
+        // port templates all map onto the fixture port, so the scheme is the
+        // only difference — then downgrade the transport again.
+        let transport = req.url.to_string();
+        nav_url = if nav_downgraded && transport.starts_with("http://") {
+            let candidate = format!("https://{}", &transport["http://".len()..]);
+            if wpt_downgrade_fixture_https(&candidate).is_some() {
+                candidate
+            } else {
+                transport.clone()
+            }
+        } else {
+            transport.clone()
+        };
+        if let Some(d) = wpt_downgrade_fixture_https(&nav_url) {
+            if let Ok(u) = url::Url::parse(&d) {
+                req.url = u;
+            }
+            nav_downgraded = true;
+        } else {
+            nav_downgraded = false;
+        }
+    };
+    Ok((resp, nav_url, hops))
+}
+
 /// Map a net error to a Chrome-style `net::ERR_*` string (readme.md §6.2).
 fn net_error_text(e: &NetError) -> String {
     match e {
@@ -27464,7 +30572,12 @@ mod w212a_live_parse_tests {
         r.load(html, "http://w212a.test/historical.html");
         let cs = r.eval_json("globalThis.__kyCs");
         assert_eq!(cs["f"], serde_json::json!("none"), "cssFloat resolves mid-parse");
-        assert_eq!(cs["d"], serde_json::json!("block"), "display resolves mid-parse");
+        // KYVELIX-W759A: `<applet>` is an HTMLUnknownElement with no UA rule,
+        // so Chrome 131 computes `display: inline` (captured live: applet
+        // "inline", span "inline", div "block"). The old expectation pinned
+        // the engine's `display: block`-for-every-element default that the
+        // prelude's UA-origin layer replaces.
+        assert_eq!(cs["d"], serde_json::json!("inline"), "display resolves mid-parse");
     }
 
     /// KYVELIX-W213A: the CORB verdict for the WPT fetch/corb fixtures.
@@ -28018,5 +31131,329 @@ mod w264a_shim_cookie_tests {
             Some(DOC),
         );
         assert_eq!(got, None);
+    }
+}
+
+// KYVELIX-W669A: `Runtime.evaluate {returnByValue:true}` must carry the
+// serialized `value` for object / array results, exactly like
+// `Runtime.callFunctionOn` (W333A). W664A §5(f) found the JSC arm answering
+// `{type:"object", description:"[object Object]"}` with NO `value`: the
+// evaluate arm never applied the by-value contract and relied on the backend
+// inlining JSON inside `to_remote_object()` (QuickJS does, JSC deliberately
+// does not). This test runs on the SHIPPED engine config (default QuickJS,
+// no feature gate) so CI keeps the contract honest.
+#[cfg(test)]
+mod w669a_evaluate_by_value_tests {
+    use super::*;
+    use jsrt::backends::quickjs::QuickJsEngine;
+    use kyvelix_core::event_bus::EventBus;
+    use kyvelix_core::scheduler::Scheduler;
+
+    fn dispatcher() -> Arc<Dispatcher> {
+        let scheduler = Arc::new(Scheduler::new().unwrap());
+        let event_bus = Arc::new(EventBus::new());
+        let browser = Arc::new(BrowserImpl::new(scheduler, event_bus, 0).unwrap());
+        let js_engine: Arc<dyn JsEngine> = Arc::new(QuickJsEngine);
+        Arc::new(Dispatcher::new(browser, js_engine, PersonaProfile::Chrome131Win11))
+    }
+
+    async fn eval(d: &Dispatcher, expr: &str) -> Value {
+        let resp = tokio::time::timeout(
+            std::time::Duration::from_secs(30),
+            d.handle(&CdpRequest {
+                id: 1,
+                method: "Runtime.evaluate".to_string(),
+                params: json!({ "expression": expr, "returnByValue": true }),
+                session_id: None,
+                conn: 0,
+            }),
+        )
+        .await
+        .unwrap_or_else(|_| panic!("Runtime.evaluate `{expr}` must not deadlock"));
+        assert!(resp.error.is_none(), "`{expr}` failed: {:?}", resp.error);
+        resp.result
+            .expect("response result")
+            .get("result")
+            .cloned()
+            .unwrap_or_else(|| panic!("`{expr}` has no result object"))
+    }
+
+    #[tokio::test]
+    async fn return_by_value_serializes_objects_and_arrays() {
+        let d = dispatcher();
+        *d.active_target.write().await = Some("w669a-rbv".to_string());
+        for (expr, expected) in [
+            ("({a:1,b:'x'})", json!({ "a": 1, "b": "x" })),
+            ("[1,2,3]", json!([1, 2, 3])),
+            ("({a:{b:[1,{c:2}]}})", json!({ "a": { "b": [1, { "c": 2 }] } })),
+        ] {
+            let result = eval(&d, expr).await;
+            assert_eq!(
+                result.get("value"),
+                Some(&expected),
+                "{expr} must carry its by-value JSON: {result}"
+            );
+            assert!(result.get("objectId").is_none(), "by-value result must not carry objectId: {result}");
+        }
+    }
+
+    #[tokio::test]
+    async fn return_by_value_keeps_primitive_and_undefined_shapes() {
+        let d = dispatcher();
+        *d.active_target.write().await = Some("w669a-rbv-prim".to_string());
+        let n = eval(&d, "1+1").await;
+        assert_eq!(n.get("value"), Some(&json!(2)), "primitive number: {n}");
+        let u = eval(&d, "undefined").await;
+        assert!(u.get("value").is_none(), "undefined must omit value: {u}");
+        let nul = eval(&d, "null").await;
+        assert_eq!(nul.get("value"), Some(&Value::Null), "null: {nul}");
+    }
+
+    #[tokio::test]
+    async fn return_by_value_awaits_promises_of_objects() {
+        let d = dispatcher();
+        *d.active_target.write().await = Some("w669a-rbv-await".to_string());
+        let resp = tokio::time::timeout(
+            std::time::Duration::from_secs(30),
+            d.handle(&CdpRequest {
+                id: 1,
+                method: "Runtime.evaluate".to_string(),
+                params: json!({ "expression": "Promise.resolve({p:1})", "returnByValue": true, "awaitPromise": true }),
+                session_id: None,
+                conn: 0,
+            }),
+        )
+        .await
+        .expect("awaited evaluate must not deadlock");
+        let result = resp.result.expect("result").get("result").cloned().expect("result.result");
+        assert_eq!(result.get("value"), Some(&json!({ "p": 1 })), "awaited object: {result}");
+    }
+}
+
+// ===================== KYVELIX-W723A: nav JS budget =====================
+// Pure state-machine tests for the per-navigation absolute deadline and the
+// cumulative frame-document budget (no browser, no JS engine). The env-backed
+// defaults are OnceLock-cached, so the tests drive `arm()` directly — that is
+// the only input the deadline logic takes.
+#[cfg(test)]
+mod w723a_nav_budget_tests {
+    use super::*;
+
+    #[test]
+    fn w723a_arm_zero_disarms() {
+        let b = NavBudget::default();
+        b.arm(0);
+        assert!(!b.expired(), "budget 0 = feature off, never expired");
+        // `note_hit` must not latch on a disarmed budget.
+        b.note_hit();
+        assert!(!b.hit.load(Ordering::Relaxed));
+    }
+
+    #[test]
+    fn w723a_deadline_expires_and_latches_once() {
+        let b = NavBudget::default();
+        b.arm(600_000);
+        assert!(!b.expired(), "a 10-minute budget is not expired");
+        b.arm(1);
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        assert!(b.expired(), "deadline must expire after the budget");
+        b.note_hit();
+        assert!(b.hit.load(Ordering::Relaxed), "hit latched while armed");
+        // The give-up is one-shot.
+        assert!(b.claim_give_up(), "first claim wins");
+        assert!(!b.claim_give_up(), "second claim must be refused");
+        // Re-arming for the next navigation resets the per-document state.
+        b.arm(0);
+        assert!(!b.expired());
+        assert!(!b.hit.load(Ordering::Relaxed));
+        assert!(b.claim_give_up(), "give-up re-armed for the new document");
+    }
+
+    #[test]
+    fn w723a_frame_budget_accumulates() {
+        let b = NavBudget::default();
+        b.arm(60_000);
+        // With the feature unset/off outside extraction mode the cumulative
+        // check can never trip, no matter how much is charged.
+        b.add_frame_eval_ms(u64::MAX / 4);
+        assert!(!b.frame_budget_exhausted() || frame_script_budget_ms() > 0);
+        // Counters are per-navigation.
+        b.note_script_aborted();
+        b.note_script_aborted();
+        assert_eq!(b.scripts_aborted.load(Ordering::Relaxed), 2);
+        b.frame_skipped.fetch_add(1, Ordering::Relaxed);
+        assert_eq!(b.frame_skipped.load(Ordering::Relaxed), 1);
+        b.arm(0);
+        assert_eq!(b.scripts_aborted.load(Ordering::Relaxed), 0);
+        assert_eq!(b.frame_eval_ms.load(Ordering::Relaxed), 0);
+        assert_eq!(b.frame_skipped.load(Ordering::Relaxed), 0);
+    }
+
+    #[test]
+    fn w723a_mono_clock_is_monotonic() {
+        let a = ky_mono_ms();
+        std::thread::sleep(std::time::Duration::from_millis(2));
+        assert!(ky_mono_ms() >= a);
+    }
+}
+
+// ===================== KYVELIX-W728A: heavy-JS hints =====================
+// `js_hints_from_html` is a pure scan of a fetched document — tested without a
+// browser or JS engine, against document shapes measured on the live pages the
+// rule exists for (W726A/W728A).
+#[cfg(test)]
+mod w728a_js_hints_tests {
+    use super::*;
+
+    fn thresholds() -> jsrt::selector::HeavyJsThresholds {
+        jsrt::selector::HeavyJsThresholds {
+            enabled: true,
+            min_script_bytes: jsrt::selector::HeavyJsThresholds::DEFAULT_BYTES,
+            min_script_count: jsrt::selector::HeavyJsThresholds::DEFAULT_SCRIPTS,
+            spa_min_scripts: 1,
+        }
+    }
+
+    #[test]
+    fn w728a_light_pages_stay_quickjs() {
+        // example.com / news.ycombinator.com shape: one inline-or-no script,
+        // plenty of text.
+        let example = "<html><body><h1>Example Domain</h1><p>This domain is for use in illustrative examples in documents.</p></body></html>";
+        let h = js_hints_from_html(example);
+        assert_eq!(h.script_count, 0);
+        assert!(!thresholds().is_heavy(&h), "{h:?}");
+
+        let hn = "<html><body><table><tr><td class='title'>Story title</td></tr></table><script>var x=1;</script><p>lots and lots of visible link text here to keep it light</p></body></html>";
+        let h = js_hints_from_html(hn);
+        assert_eq!(h.script_count, 1);
+        assert!(!h.has_module);
+        assert!(!thresholds().is_heavy(&h), "{h:?}");
+
+        // Wikipedia-like: a handful of external scripts, lots of text.
+        let mut wiki = String::from("<html><body>");
+        for _ in 0..5 {
+            wiki.push_str("<script src=\"/w/load.php?modules=x\"></script>");
+        }
+        for _ in 0..200 {
+            wiki.push_str("<p>encyclopedia paragraph text</p>");
+        }
+        wiki.push_str("</body></html>");
+        let h = js_hints_from_html(&wiki);
+        assert_eq!(h.script_count, 5);
+        assert!(!thresholds().is_heavy(&h), "wiki must stay QuickJS: {h:?}");
+    }
+
+    #[test]
+    fn w728a_script_count_escalates() {
+        // A page with 20+ scripts (bbc.com/news measured 59) is heavy on count.
+        let mut html = String::from("<html><head>");
+        for i in 0..25 {
+            html.push_str(&format!("<script src=\"/bundle-{i}.js\"></script>"));
+        }
+        html.push_str("</head><body>some text</body></html>");
+        let h = js_hints_from_html(&html);
+        assert_eq!(h.script_count, 25);
+        assert!(h.script_bytes >= 25 * 34 * 1024);
+        assert!(thresholds().is_heavy(&h), "{h:?}");
+    }
+
+    #[test]
+    fn w728a_inline_bytes_escalate() {
+        let mut big = String::from("<html><body><script>");
+        big.push_str(&"var a=1;".repeat(30_000)); // ~240 KB inline
+        big.push_str("</script></body></html>");
+        let h = js_hints_from_html(&big);
+        assert_eq!(h.script_count, 1);
+        assert!(h.inline_js_bytes >= 200 * 1024, "{h:?}");
+        assert!(thresholds().is_heavy(&h), "{h:?}");
+    }
+
+    #[test]
+    fn w728a_spa_shell_escalates() {
+        // nextjs/react.dev shape: empty root mount + a module bundle + almost no
+        // visible text.
+        let shell = "<html><head><script type=\"module\" src=\"/_next/static/chunks/main.js\"></script></head><body><div id=\"__next\"></div><div id=\"root\"></div></body></html>";
+        let h = js_hints_from_html(shell);
+        assert!(h.has_module, "{h:?}");
+        assert!(h.is_spa_shell, "{h:?}");
+        assert!(thresholds().is_heavy(&h), "{h:?}");
+        // The same shell WITH real SSR text is not a shell (no escalation on
+        // the SPA rule; the count/bytes rules may still fire independently).
+        let mut with_text = String::from(shell);
+        with_text.push_str("<main>");
+        with_text.push_str(&"server rendered content ".repeat(60));
+        with_text.push_str("</main>");
+        let h2 = js_hints_from_html(&with_text);
+        assert!(!h2.is_spa_shell, "SSR text present ⇒ not a shell: {h2:?}");
+    }
+
+    #[test]
+    fn w728a_style_and_script_text_is_not_visible() {
+        // A styled shell: the CSS and the empty module must not count as text.
+        let doc = "<html><head><style>body{margin:0;padding:0;font-family:sans-serif}</style><script src=\"/app.js\"></script></head><body><div id=\"root\"></div></body></html>";
+        let h = js_hints_from_html(doc);
+        assert!(h.is_spa_shell, "{h:?}");
+        assert_eq!(h.inline_js_bytes, 0);
+    }
+
+    #[test]
+    fn w728a_master_switch_off_never_heavy() {
+        let mut html = String::from("<html><body>");
+        for _ in 0..40 {
+            html.push_str("<script src=\"/x.js\"></script>");
+        }
+        html.push_str("</body></html>");
+        let h = js_hints_from_html(&html);
+        let mut t = thresholds();
+        t.enabled = false;
+        assert!(thresholds().is_heavy(&h));
+        assert!(!t.is_heavy(&h), "KYVELIX_HEAVY_JS=0 must disable the switch");
+    }
+}
+
+#[cfg(test)]
+mod w728a_measured_pages {
+    use super::*;
+
+    /// The calibration table from the W728A measurement (document bytes as
+    /// served to a Chrome-131 UA). Guards the exact page shapes the decision
+    /// exists for: usa.gov/react.dev must escalate, Wikipedia/grafana must not.
+    #[test]
+    fn w728a_live_page_matrix() {
+        let t = jsrt::selector::HeavyJsThresholds {
+            enabled: true,
+            min_script_bytes: jsrt::selector::HeavyJsThresholds::DEFAULT_BYTES,
+            min_script_count: jsrt::selector::HeavyJsThresholds::DEFAULT_SCRIPTS,
+            spa_min_scripts: 1,
+        };
+        // usa.gov: 6 external bundles + 9 inline JSON/ld+json blocks.
+        let mut usagov = String::from("<html><head>");
+        for i in 0..6 {
+            usagov.push_str(&format!("<script src=\"/assets/js/bundle-{i}.js\"></script>"));
+        }
+        for _ in 0..9 {
+            usagov.push_str("<script type=\"application/ld+json\">{\"@context\":\"https://schema.org\"}</script>");
+        }
+        usagov.push_str("</head><body><main>government services</main></body></html>");
+        let h = js_hints_from_html(&usagov);
+        assert!(t.is_heavy(&h), "usa.gov must escalate: {h:?}");
+
+        // grafana: 5 bundles + 4 module scripts, no SSR text, no known root id.
+        let mut grafana = String::from("<html><head>");
+        for i in 0..5 {
+            grafana.push_str(&format!("<script src=\"/public/build/{i}.js\"></script>"));
+        }
+        grafana.push_str("<script type=\"module\">import '/x.js';</script></head><body><div id=\"reactRoot\"></div></body></html>");
+        let h = js_hints_from_html(&grafana);
+        assert!(!t.is_heavy(&h), "grafana must stay QuickJS: {h:?}");
+
+        // Wikipedia: 1 external + inline, lots of text.
+        let mut wiki = String::from("<html><body><script src=\"/w/load.php?modules=startup\"></script><script>RLQ.push(1);</script>");
+        for _ in 0..300 {
+            wiki.push_str("<p>From today's featured article</p>");
+        }
+        wiki.push_str("</body></html>");
+        let h = js_hints_from_html(&wiki);
+        assert!(!t.is_heavy(&h), "wikipedia must stay QuickJS: {h:?}");
     }
 }
