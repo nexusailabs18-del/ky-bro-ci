@@ -24,10 +24,15 @@ const CERT_PEM: &str = include_str!("../examples/ja3_prototype_cert.pem");
 const KEY_PEM: &str = include_str!("../examples/ja3_prototype_key.pem");
 
 /// Chrome 131 JA4 target when no SNI is sent (bare IP literal).
-const JA4_NO_SNI: &str = "t13i1515h2_8daaf6152771_02713d6af862";
+///
+/// W778A: `d8a2da3f94cd` is Chrome 131.0.6778.204's *measured* JA4
+/// (`tls.peet.ws` on that binary, same wave as our engine's) — the ALPS
+/// codepoint 17613 (0x44cd) is part of the extension hash. The previous
+/// `02713d6af862` was the 17513-era value (W769A).
+const JA4_NO_SNI: &str = "t13i1515h2_8daaf6152771_d8a2da3f94cd";
 /// Same persona with SNI present: `server_name` is counted (extension count
 /// 15 -> 16).
-const JA4_WITH_SNI: &str = "t13d1516h2_8daaf6152771_02713d6af862";
+const JA4_WITH_SNI: &str = "t13d1516h2_8daaf6152771_d8a2da3f94cd";
 
 /// Payload echoed over the TLS connection to prove the handshake completed.
 const ECHO: &[u8] = b"KYVELIX-LIVE-JA4";
