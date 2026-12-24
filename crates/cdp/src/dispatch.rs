@@ -2918,6 +2918,29 @@ fn wka4_inline_text_len(doc: &dom::Document) -> usize {
     total
 }
 
+/// KYVELIX-WKA4: JS-visible text length (script/style/noscript/template/
+/// hidden excluded) — the same walk the W453A readiness contract uses. It
+/// reads the wrappers the PAGE sees, so unlike an arena walk it cannot be
+/// fooled by an arena/holder mismatch. Returns a number.
+const KY_WKA4_VISIBLE_TEXT_JS: &str = r#"(function(){
+  var b = document.body; if (!b) return 0;
+  var n = 0;
+  var w = function (r) {
+    var k; try { k = r.childNodes || []; } catch (e) { return; }
+    for (var i = 0; i < k.length; i++) {
+      var x = k[i]; if (!x) continue;
+      if (x.nodeType === 3) { n += String(x.nodeValue || '').replace(/\s+/g, ' ').trim().length; continue; }
+      if (x.nodeType !== 1) continue;
+      var t = String(x.localName || x.nodeName || '').toLowerCase();
+      if (t === 'script' || t === 'style' || t === 'noscript' || t === 'template') continue;
+      try { if (x.hasAttribute && x.hasAttribute('hidden')) continue; } catch (e) {}
+      w(x);
+    }
+  };
+  w(b);
+  return n;
+})()"#;
+
 /// KYVELIX-W405A: opt-in visual-resource block for extraction replay mode B.
 /// When KYVELIX_BLOCK_VISUAL_RESOURCES=1, subresource requests whose
 /// destination is stylesheet/image/font/media (or whose URL carries a visual
@@ -9182,6 +9205,9 @@ impl Dispatcher {
         // enhancement); a script-built shell keeps the JS shim, which is what
         // client-rendered apps need. `KYVELIX_NATIVE_DOM_CONTENT_GATE=0`
         // disables the gate (measurement escape).
+        // KYVELIX-WKA4: inline-visible text of the parsed document, measured
+        // by the content gate (used by the wipe check after the native load).
+        let mut __wka4_before_text: usize = 0;
         let __native_dom = __extract
             && !__w431_defer
             && __w431_html
@@ -9192,10 +9218,15 @@ impl Dispatcher {
             // Content gate: native only when the HTML already carries visible
             // text, OR the page is not script-heavy (< 8 scripts: a tiny fixture/anchor
             // page cannot hydrate a whole app, and this keeps the cdp fixture
-            // suite on the native path).
-            && (!native_dom_content_gate()
-                || wka4_inline_text_len(&doc) >= 200
-                || js_hints_from_html(html).script_count < 8)
+            // suite on the native path). The measured value is kept for the
+            // WKA4 wipe check below.
+            && {
+                let t = wka4_inline_text_len(&doc);
+                __wka4_before_text = t;
+                !native_dom_content_gate()
+                    || t >= 200
+                    || js_hints_from_html(html).script_count < 8
+            }
             && doc
                 .query_selector_all("frame")
                 .map(|v| v.is_empty())
@@ -9919,17 +9950,88 @@ impl Dispatcher {
                 // buffer, network reporter) and retries the legacy JS shim load
                 // in a FRESH world — never replaying a partially executed page in
                 // the same realm.
-                if __native_dom && load_raw.as_deref() != Some("[]") {
-                    __native_dom_ok = false;
-                    let reason = locked
-                        .context
-                        .eval(
-                            "(function(){var I=globalThis[Symbol.for('kyvelix.internal')];return (I&&(I.__kyNativeDomFallback||I.__kyNativeDomError))||'';})()",
-                            "ky-native-dom-reason",
-                        )
+                // KYVELIX-WKA4: wipe check. A client-rendered app deletes the
+                // server-rendered content and rebuilds it from JS. When that
+                // rebuild depends on a surface the native path cannot serve
+                // post-load (unknown names answer `undefined` there instead of
+                // falling back) the page silently ends up EMPTY. Measured
+                // react.dev: 8,383 chars of SSR text -> 0 after the page's own
+                // scripts, 99 elements forever, 0 extracted chars, no
+                // exception. So if the native attempt destroyed most of the
+                // inline-visible text, treat it exactly like an unsupported
+                // API: one fresh-realm fallback to the JS shim (which is what
+                // client-rendered apps need).
+                let mut __wka4_wiped = false;
+                let mut __wka4_after_text = usize::MAX;
+                if __native_dom && __native_dom_ok && __wka4_before_text >= 200 {
+                    // POST-LOAD TEXT PROBE on the JS-visible document (the one
+                    // the page's own scripts see), not the arena. A
+                    // client-rendered app wipes the server-rendered DOM on a
+                    // TIMER, so the probe pumps the page's own timer/microtask
+                    // queue in short slices (early exit the moment the text
+                    // collapses). Script-heavy pages only: light pages pay
+                    // nothing, and the whole pump is bounded by
+                    // KYVELIX_NATIVE_DOM_WIPE_MS (default 120 ms).
+                    let __wka4_heavy = js_hints_from_html(html).script_count >= 8;
+                    let __wka4_ms = std::env::var("KYVELIX_NATIVE_DOM_WIPE_MS")
                         .ok()
-                        .and_then(|v| v.to_json().as_str().map(String::from))
-                        .unwrap_or_default();
+                        .and_then(|v| v.parse::<u64>().ok())
+                        .unwrap_or(120);
+                    let __wka4_deadline = if __wka4_heavy {
+                        Some(std::time::Instant::now() + std::time::Duration::from_millis(__wka4_ms))
+                    } else {
+                        None
+                    };
+                    loop {
+                        __wka4_after_text = locked
+                            .context
+                            .eval(KY_WKA4_VISIBLE_TEXT_JS, "ky-wka4-visible-text")
+                            .ok()
+                            .and_then(|h| h.to_json().as_u64())
+                            .map(|n| n as usize)
+                            .unwrap_or(usize::MAX);
+                        if __wka4_after_text != usize::MAX
+                            && __wka4_after_text * 2 < __wka4_before_text
+                        {
+                            __wka4_wiped = true;
+                            break;
+                        }
+                        match __wka4_deadline {
+                            Some(dl) if std::time::Instant::now() < dl => {
+                                let _ = locked.context.eval(
+                                    "if ((globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null))).__kyvelix_pump_timers) (globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null))).__kyvelix_pump_timers();",
+                                    "wka4-pump",
+                                );
+                                let _ = locked.context.run_jobs();
+                                std::thread::sleep(std::time::Duration::from_millis(8));
+                            }
+                            _ => break,
+                        }
+                    }
+                    if __wka4_wiped
+                        && std::env::var_os("KYVELIX_NATIVE_DOM_DEBUG").is_some()
+                    {
+                        eprintln!(
+                            "[WKA4] native-dom wipe target={} url={} before={} after={}",
+                            target_id, final_url, __wka4_before_text, __wka4_after_text
+                        );
+                    }
+                }
+                if __native_dom && (load_raw.as_deref() != Some("[]") || __wka4_wiped) {
+                    __native_dom_ok = false;
+                    let reason = if __wka4_wiped && load_raw.as_deref() == Some("[]") {
+                        "page scripts wiped the server-rendered content".to_string()
+                    } else {
+                        locked
+                            .context
+                            .eval(
+                                "(function(){var I=globalThis[Symbol.for('kyvelix.internal')];return (I&&(I.__kyNativeDomFallback||I.__kyNativeDomError))||'';})()",
+                                "ky-native-dom-reason",
+                            )
+                            .ok()
+                            .and_then(|v| v.to_json().as_str().map(String::from))
+                            .unwrap_or_default()
+                    };
                     // KYVELIX-WKA4: bounded-fallback instrumentation. The ring
                     // row records how much work the discarded attempt burned
                     // (native_attach -> here: the wasted native pass) so the
@@ -10171,10 +10273,12 @@ impl Dispatcher {
                             .and_then(|v| v.to_json().as_str().map(String::from))
                             .unwrap_or_default();
                         eprintln!(
-                            "[WKA4] native-dom ok target={} url={} degraded={} elapsed_ms={:.1}",
+                            "[WKA4] native-dom ok target={} url={} degraded={} text_before={} text_after={} elapsed_ms={:.1}",
                             target_id,
                             final_url,
                             d,
+                            __wka4_before_text,
+                            __wka4_after_text,
                             __t_native_attach.elapsed().as_secs_f64() * 1000.0
                         );
                     }
