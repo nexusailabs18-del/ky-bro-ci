@@ -67,13 +67,14 @@ pub fn install_lazy_prelude_unit(
     if let Some(reason) = &scan.reject_reason {
         return Err(reason.clone());
     }
-    let large: Vec<(String, String)> = scan
-        .assignments
-        .iter()
-        .filter(|(_, initializer)| initializer.len() >= LAZY_UNIT_MIN_INITIALIZER)
-        .cloned()
+    // KYVELIX-W697A: names only — the unit SOURCE is memoized process-wide
+    // (one `Arc<str>`, built on first world) instead of a per-world 4 MB
+    // initializer clone + a fresh `String` grown by repeated `realloc`.
+    let large_names: Vec<String> = scan
+        .large_assignments()
+        .map(|(name, _)| name.to_string())
         .collect();
-    if large.is_empty() {
+    if large_names.is_empty() {
         return Err(format!(
             "quickjs: no lazy unit — every initializer is smaller than {LAZY_UNIT_MIN_INITIALIZER} B \
              (use the per-assignment path)"
@@ -96,7 +97,7 @@ pub fn install_lazy_prelude_unit(
     // 2. Gate every global the deferred initializer defines plus the large
     // assignments' own names.
     let mut names: Vec<String> = scan.triggers.clone();
-    for (name, _) in &large {
+    for name in &large_names {
         if !names.iter().any(|n| n == name) {
             names.push(name.clone());
         }
@@ -117,21 +118,17 @@ pub fn install_lazy_prelude_unit(
     let settle_key = format!("__kySettle{seq}");
     let settle_for_fn = settle_key.clone();
     let owned_extras: Vec<String> = extras.iter().map(|s| (*s).to_string()).collect();
+    // KYVELIX-W697A: the deferred-unit source is an `Arc<str>` shared by
+    // every world in the process (memoized on the W345A scan), so the unit
+    // host fn no longer rebuilds ~4 MB of source per world.
+    let unit_source: std::sync::Arc<str> = scan.lazy_unit_source();
     let unit_fn = move |c: &mut dyn JsContextHandle,
                         _args: &[Box<dyn crate::engine::JsValueHandle>]|
           -> Result<serde_json::Value, String> {
-        let mut unit = String::with_capacity(1 << 16);
-        for (name, initializer) in &large {
-            unit.push_str("globalThis.");
-            unit.push_str(name);
-            unit.push_str(" = (");
-            unit.push_str(initializer.trim_end_matches(';').trim());
-            unit.push_str(");\n");
-        }
         // KYVELIX-W377A: install the deferred unit from the process-wide
         // bytecode cache (compile once per persona/process, then
         // `JS_ReadObject` + `JS_EvalFunction`).
-        crate::snapshot::install_cached(c, &unit, "<quickjs-lazy-unit>")
+        crate::snapshot::install_cached(c, &unit_source, "<quickjs-lazy-unit>")
             .map_err(|e| format!("quickjs: lazy prelude unit evaluation failed: {e}"))?;
         // KYVELIX-W394A: settle gated names before extras (fp wraps getter
         // globals; settle to pre-lazy descriptors first).

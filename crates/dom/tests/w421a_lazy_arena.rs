@@ -129,9 +129,14 @@ fn w421a_bulk_reads_and_visible_extraction_snapshot() {
     assert!(all_text.len() > visible.len());
 
     // Snapshot: visible-only text/attrs/links, base-URL resolution, no CSS.
+    // KYVELIX-W760A: the extraction `text` is the *rendered* text (the shared
+    // html innerText rules of `dom::inner_text`), so it equals
+    // `inner_text(root)` rather than the raw `collect_text_into` concatenation
+    // this assertion compared before the wave.
     let snap = doc.extraction_snapshot(root);
     assert_eq!(snap.root, root);
-    assert_eq!(snap.text, visible);
+    assert_eq!(snap.text, doc.inner_text(root));
+    assert!(snap.text.contains("One") && snap.text.contains("Two"));
     assert!(snap.elements_visited > 0);
     assert!(snap.hidden_nodes_skipped > 0);
     let links: Vec<_> = snap.links.iter().map(|l| (l.href.as_str(), l.resolved.as_deref(), l.text.as_str())).collect();
