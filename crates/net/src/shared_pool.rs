@@ -80,6 +80,16 @@ fn coalesce_window() -> Duration {
 /// Hard cap on jobs coalesced into one batch (matches the h2 batch ceiling).
 const MAX_COALESCE: usize = 128;
 
+/// KYVELIX-W747A: how recently this connection must have dispatched a group
+/// for a lone arriving request to be treated as the first of a burst (and so
+/// given the coalesce window). Measured on usa.gov: the document fetch
+/// dispatches at t≈0 and its five parser-blocking scripts at t≈313 ms, so the
+/// window has to span a document fetch to cover the page-load phase; 1 s does
+/// that while leaving a page's later sequential XHR chain (measured gap
+/// ≈200 ms after the load phase, and only +4 ms per request when it does
+/// apply) essentially untouched.
+const BURST_HOT: Duration = Duration::from_millis(1000);
+
 // W407A defaults live in envcfg: max h2 connections per (identity, origin)
 // = 6 (burst only), in-flight streams before opening another connection = 4.
 
@@ -320,11 +330,17 @@ fn driver(
     inflight: Arc<AtomicUsize>,
 ) {
     let coalesce = coalesce_window();
+    // KYVELIX-W747A: when this driver last dispatched a group (see BURST_HOT).
+    let mut last_dispatch: Option<Instant> = None;
     loop {
         let first = match rx.recv_timeout(DRIVER_IDLE) {
             Ok(job) => job,
             Err(RecvTimeoutError::Timeout) | Err(RecvTimeoutError::Disconnected) => break,
         };
+        // KYVELIX-W747A: start of this dispatch cycle (diagnostics only) —
+        // taken once the first job of the cycle has arrived, so the idle wait
+        // is not reported as coalescing.
+        let loop_start = Instant::now();
         let mut singles: Vec<(Request, Sender<SharedReply>)> = Vec::new();
         let mut batches: Vec<(Vec<Request>, Sender<SharedBatch>)> = Vec::new();
         enqueue(first, &mut singles, &mut batches);
@@ -336,16 +352,42 @@ fn driver(
                 Err(_) => break,
             }
         }
-        // KYVELIX-W502A: only wait for more when another request is already
-        // reserved/submitted on this connection (a concurrent burst). A lone
-        // request is dispatched immediately — the old unconditional 4 ms
-        // window added 4 ms to every single request.
-        if singles.len() == 1
-            && inflight.load(Ordering::Acquire) > 1
+        // KYVELIX-W747A: a concurrent burst reserves its stream slot BEFORE
+        // submitting (`SharedH2::reserve_slot`), so the driver can see how
+        // many jobs are still on their way to it. Wait for the reservations
+        // it has not collected yet — bounded by the coalesce window — instead
+        // of dispatching a partial batch: measured on a 5-script burst
+        // (usa.gov) the old "dispatch the moment one job is in the channel"
+        // rule answered the burst in three round trips (2+2+1) because the
+        // later jobs arrived a few hundred µs after the first. A lone
+        // request (reserved == collected) is still dispatched immediately, and
+        // a `fetch_many` group already multiplexes, so it is never delayed.
+        let reserved = inflight.load(Ordering::Acquire);
+        // KYVELIX-W747A: a lone request that arrives on a connection which
+        // just served another one is almost always the first of a burst whose
+        // siblings are still on their way: measured on usa.gov, 5
+        // parser-blocking scripts started within 4 ms of each other, but the
+        // driver woke on the first submit and saw `reserved == 1`, so the
+        // other four paid a second and third round trip (3 waves, 410 ms
+        // instead of 180 ms). Give such a request the coalesce window so the
+        // whole burst rides ONE stream group. A request on an idle connection
+        // (`hot == false`) is still dispatched immediately, and so is one that
+        // is genuinely alone (`reserved == 1` on a cold driver).
+        let hot = last_dispatch.is_some_and(|t: Instant| t.elapsed() < BURST_HOT);
+        if batches.is_empty()
             && !coalesce.is_zero()
+            && singles.len() < MAX_COALESCE
+            && (hot || reserved > singles.len())
         {
+            // A "hot" driver waits the whole window (the burst's siblings are
+            // microseconds behind the first); otherwise only until every
+            // already-reserved caller has been collected.
+            let target = if hot { MAX_COALESCE } else { reserved };
             let deadline = Instant::now() + coalesce;
-            while singles.len() < MAX_COALESCE {
+            loop {
+                if singles.len() >= target || singles.len() >= MAX_COALESCE {
+                    break;
+                }
                 let left = deadline.saturating_duration_since(Instant::now());
                 if left.is_zero() {
                     break;
@@ -355,9 +397,27 @@ fn driver(
                     Err(RecvTimeoutError::Timeout) => break,
                     Err(RecvTimeoutError::Disconnected) => break,
                 }
+                // A batch job reserves one slot per request, so it satisfies
+                // every outstanding reservation on its own.
+                if !batches.is_empty() {
+                    break;
+                }
             }
         }
+        if crate::envcfg::env().driver_debug && (!singles.is_empty() || !batches.is_empty()) {
+            eprintln!(
+                "[kydrv] singles={} batches={} reserved={} hot={} waited_ms={:.2}",
+                singles.len(),
+                batches.len(),
+                reserved,
+                hot,
+                loop_start.elapsed().as_secs_f64() * 1e3
+            );
+        }
         if !singles.is_empty() {
+            // KYVELIX-W747A: this group just went out, so a request arriving
+            // within BURST_HOT of it is treated as another member of the burst.
+            last_dispatch = Some(Instant::now());
             {
                 // KYVELIX-W502A: borrow the requests instead of cloning them
                 // into a second Vec for every batch.

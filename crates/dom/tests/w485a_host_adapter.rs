@@ -437,7 +437,13 @@ fn w485a_bridge_read_ops() {
         p
     })));
     assert!(vis2);
-    assert_eq!(text2, direct.inner_text(d_div).unwrap());
+    // KYVELIX-W758A: the `Text` payload's visible variant is the
+    // *inline-visible concatenation* (`collect_text_into`, unchanged
+    // contract), while `innerText` is now the Chrome rendered-text
+    // collection (block line breaks, `<script>`/`<style>` excluded). The two
+    // intentionally differ, so the bridge is pinned to the payload contract.
+    assert_eq!(text2, "hello worldsecondOne");
+    assert_eq!(direct.inner_text(d_div).unwrap(), "hello world\n\nsecond\n\nOne");
 
     // WrapMetadata / Subtree.
     let body = dec_handle(&frame(&ok(&a, DomOp::Body, &[]))).unwrap();

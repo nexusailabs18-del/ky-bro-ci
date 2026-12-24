@@ -27,6 +27,7 @@ pub mod logical;
 pub mod prop_intern;
 pub mod scrape;
 pub mod shorthand;
+pub mod ua;
 mod vis_import;
 mod vis_media;
 
@@ -2108,6 +2109,17 @@ pub fn desugar_nested(parent: &Selector, nested: &Selector) -> Selector {
         }
         dst.classes.extend(src.classes.iter().cloned());
         dst.attrs.extend(src.attrs.iter().cloned());
+        // KYVELIX-W765A: merge the `&` compound's pseudo-classes and
+        // pseudo-element too. Without this, `.a { &:hover { … } }` desugared to
+        // `.a` (dropping the dynamic `:hover`, so the rule wrongly matched every
+        // `.a`) and `.a { &:not(.x) { … } }` dropped the `:not`. Appending keeps
+        // specificity (the desugared selector's parts now carry the pseudos) and
+        // makes `&:hover` never match in a static cascade, exactly as `:hover`
+        // alone does.
+        dst.pseudos.extend(src.pseudos.iter().cloned());
+        if src.pseudo_element.is_some() {
+            dst.pseudo_element = src.pseudo_element.clone();
+        }
     }
 
     let has_parent = nested.parts.iter().any(|(_, c)| c.parent);
@@ -2396,6 +2408,430 @@ impl MediaQuery {
 /// `@media <mediaText> {\n}` (WPT serialize-media-rule.html).
 pub fn serialize_media_rule(media: &MediaQueryList) -> String {
     format!("@media {} {{\n}}", media.media_text())
+}
+
+// ---------------------------------------------------------------------------
+// KYVELIX-W765A: conditional group rules (@media / @container) for the cascade
+// ---------------------------------------------------------------------------
+//
+// The engine's wired cascade (this module) previously dropped every at-rule
+// block, so `@container`-gated (and nested `@media`-gated) declarations never
+// reached computed style. W765A evaluates those conditions at parse time and
+// flattens the inner style rules into the existing `StyleRule` model — no
+// parallel rule path and `StyleRule`/the cascade plan stay cheap.
+//
+// KYVELIX-W768A: `@container` is no longer decided at parse time. A top-level
+// `@container` block's rules keep their condition (`StyleRule::container`) and
+// are evaluated **per element** during the cascade:
+//   * extraction lane (`compute_document_styles`, no provider) — against the
+//     deterministic **persona-viewport** stub proxy, no layout, no ancestor
+//     walk (fast, reproducible across worlds);
+//   * full-compat lane (`compute_document_styles_with_containers`) — against
+//     the nearest eligible query-container ancestor's measured content box,
+//     supplied by the layout crate through [`ContainerSizeProvider`].
+// Nested `@media`/`@container` inside a style-rule body keeps the W765A
+// parse-time stub evaluation (hoisted in place); deferring *those* would need
+// the parent rule to split around the block, which is a follow-up.
+//
+// Unsupported conditions (`style(…)`, unknown features, a malformed prelude)
+// evaluate to "not applied" — never a panic.
+
+/// Deterministic stub viewport used to evaluate nested `@media` in the cascade
+/// (matches [`crate::scrape::VisScanOptions::default`]).
+const STUB_VIEWPORT_W: f32 = 1280.0;
+const STUB_VIEWPORT_H: f32 = 720.0;
+/// KYVELIX-W768A: fallback stub container proxy (the pre-W768A fixed
+/// 1280×720). The extraction lane uses the **persona viewport** when one is
+/// published (see [`set_container_stub_viewport`] /
+/// [`container_stub_viewport`]); this constant only survives as the last-resort
+/// default when no persona viewport is available at all.
+const STUB_CONTAINER_W: f32 = 1280.0;
+const STUB_CONTAINER_H: f32 = 720.0;
+
+/// KYVELIX-W768A: packed `(w, h)` f32-bits of the persona viewport used by the
+/// extraction-lane stub container proxy. `0` = unset. Set once by layout from
+/// its persona-derived `StubGeometryConfig`; the value is stable for the life
+/// of the process, so every world sees the same stub container geometry.
+static STUB_CONTAINER_VP: AtomicU64 = AtomicU64::new(0);
+/// Cold env snapshot fallback (`KYVELIX_SCRAPE_VIEWPORT_SPEC` /
+/// `KYVELIX_SCRAPE_VIEWPORT_WIDTH|HEIGHT`), read once.
+static STUB_CONTAINER_VP_ENV: OnceLock<(f32, f32)> = OnceLock::new();
+
+/// Publish the persona viewport the extraction-lane stub container proxy should
+/// use. Non-finite / non-positive values are ignored. Idempotent: repeated
+/// calls with the same persona viewport leave the value unchanged, so the stub
+/// is stable across worlds.
+pub fn set_container_stub_viewport(width: f32, height: f32) {
+    if !(width.is_finite() && width > 0.0 && height.is_finite() && height > 0.0) {
+        return;
+    }
+    let packed = ((width.to_bits() as u64) << 32) | height.to_bits() as u64;
+    STUB_CONTAINER_VP.store(packed, Ordering::Relaxed);
+}
+
+/// The stub container viewport: the published persona viewport, else the cold
+/// `KYVELIX_SCRAPE_VIEWPORT_SPEC` / `…_WIDTH|HEIGHT` env snapshot, else
+/// 1280×720. Read once per process ⇒ stable across worlds.
+pub fn container_stub_viewport() -> (f32, f32) {
+    let packed = STUB_CONTAINER_VP.load(Ordering::Relaxed);
+    if packed != 0 {
+        return (
+            f32::from_bits((packed >> 32) as u32),
+            f32::from_bits(packed as u32),
+        );
+    }
+    *STUB_CONTAINER_VP_ENV.get_or_init(|| {
+        // Packed persona spec first (`"w,h,0xseed"`, W542A), then the legacy
+        // per-axis vars (the layout stub's cold-config contract).
+        if let Ok(spec) = std::env::var("KYVELIX_SCRAPE_VIEWPORT_SPEC") {
+            let mut it = spec.split(',');
+            let w = it.next().and_then(|v| v.trim().parse::<f32>().ok());
+            let h = it.next().and_then(|v| v.trim().parse::<f32>().ok());
+            if let (Some(w), Some(h)) = (w, h) {
+                if w.is_finite() && h.is_finite() && w > 0.0 && h > 0.0 {
+                    return (w, h);
+                }
+            }
+        }
+        let axis = |k: &str| {
+            std::env::var(k)
+                .ok()
+                .and_then(|v| v.trim().parse::<f32>().ok())
+                .filter(|v| v.is_finite() && *v > 0.0)
+        };
+        (
+            axis("KYVELIX_SCRAPE_VIEWPORT_WIDTH").unwrap_or(STUB_CONTAINER_W),
+            axis("KYVELIX_SCRAPE_VIEWPORT_HEIGHT").unwrap_or(STUB_CONTAINER_H),
+        )
+    })
+}
+
+/// A query container's measured content box, as reported by the layout crate.
+///
+/// Physical `width`/`height` (the shared media evaluator works on the physical
+/// features after the logical `inline-size`/`block-size` rewrite).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ContainerSize {
+    pub width: f32,
+    pub height: f32,
+    /// `container-type: size` ⇒ the block axis is queryable (and size
+    /// containment was applied). `container-type: inline-size` ⇒ `false`:
+    /// `height` / `block-size` / `orientation` / `aspect-ratio` queries are
+    /// *unknown* against such a container (css-contain-3 §3.1), so the rule
+    /// does not apply.
+    pub block_axis: bool,
+}
+
+/// KYVELIX-W768A: measurement hook for `@container` evaluation.
+///
+/// css owns the DOM semantics (nearest eligible ancestor, `container-name`
+/// matching, no self-matching); layout owns the geometry. The layout crate
+/// implements this over its box tree (`layout::container::ContainerGeometry`)
+/// — css itself never sees a box or a layout type (readme.md §5.0 seam).
+pub trait ContainerSizeProvider {
+    /// Content-box size of the query container generated by `node`, or `None`
+    /// when the node has no box (so it cannot be queried).
+    fn container_size(&self, node: NodeId) -> Option<ContainerSize>;
+}
+
+/// The `container-type` of an element's computed style (`normal` when absent).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ContainerType {
+    Normal,
+    Size,
+    InlineSize,
+}
+
+impl ContainerType {
+    /// Does this container type establish a query container at all?
+    #[inline]
+    pub fn is_container(self) -> bool {
+        !matches!(self, ContainerType::Normal)
+    }
+}
+
+/// Read `container-type` (or the `container` shorthand's `/ <type>` half) from
+/// a computed style. The shorthand is not expanded into longhands by the
+/// cascade, so both spellings are honoured here.
+pub fn container_type(style: &ComputedStyle) -> ContainerType {
+    if let Some(v) = style.get("container-type") {
+        return match v.trim() {
+            "size" => ContainerType::Size,
+            "inline-size" => ContainerType::InlineSize,
+            _ => ContainerType::Normal,
+        };
+    }
+    if let Some(v) = style.get("container") {
+        if let Some((_, ty)) = v.split_once('/') {
+            return match ty.trim() {
+                "size" => ContainerType::Size,
+                "inline-size" => ContainerType::InlineSize,
+                _ => ContainerType::Normal,
+            };
+        }
+    }
+    ContainerType::Normal
+}
+
+/// Does `style`'s `container-name` (or the `container` shorthand's name half)
+/// list `name`? `container-name: none` never matches.
+pub fn container_has_name(style: &ComputedStyle, name: &str) -> bool {
+    if let Some(v) = style.get("container-name") {
+        return v
+            .split_whitespace()
+            .any(|n| n.eq_ignore_ascii_case(name));
+    }
+    if let Some(v) = style.get("container") {
+        let first = v.split('/').next().unwrap_or("").trim();
+        return first.split_whitespace().any(|n| n.eq_ignore_ascii_case(name));
+    }
+    false
+}
+
+/// One `@container` condition attached to a [`StyleRule`]: the optional
+/// container name, the (already-split) condition text and whether it queries
+/// the block axis. `inner` chains a `@container` nested inside another
+/// `@container` block (all layers must match).
+#[derive(Debug, Clone)]
+pub struct ContainerCond {
+    /// `container-name` filter (`None` = any container).
+    pub name: Option<Box<str>>,
+    /// The condition text, evaluated by the shared media-query evaluator.
+    pub prelude: Box<str>,
+    /// True when the condition queries the block axis (`height` /
+    /// `block-size` / `orientation` / `aspect-ratio`) — such a query is
+    /// unknown against an `inline-size` container.
+    pub needs_block: bool,
+    /// An enclosing `@container` block's condition.
+    pub inner: Option<Box<ContainerCond>>,
+}
+
+impl ContainerCond {
+    /// Parse a `@container` prelude. `None` for an unparseable/empty prelude
+    /// (the block is then dropped, exactly as before).
+    pub fn parse(prelude: &str) -> Option<Self> {
+        let (cond, name) = container_prelude(prelude)?;
+        Some(Self {
+            name: name.map(Into::into),
+            prelude: cond.into(),
+            needs_block: cond_needs_block(cond),
+            inner: None,
+        })
+    }
+
+    /// Wrap this condition in an enclosing `@container` block's condition.
+    pub fn wrap_outer(self, outer: ContainerCond) -> ContainerCond {
+        let mut outer = outer;
+        outer.inner = Some(Box::new(self));
+        outer
+    }
+}
+
+/// Does the condition text query the block axis? Textual scan of the closed
+/// feature vocabulary (the evaluator is string based).
+fn cond_needs_block(cond: &str) -> bool {
+    let lower = cond.to_ascii_lowercase();
+    ["height", "block-size", "orientation", "aspect-ratio"]
+        .iter()
+        .any(|f| lower.contains(f))
+}
+
+/// The extraction-lane stub container: a persona-viewport-sized proxy with both
+/// axes queryable (the pre-W768A semantics, now persona derived).
+fn stub_container_size() -> ContainerSize {
+    let (w, h) = container_stub_viewport();
+    ContainerSize { width: w, height: h, block_axis: true }
+}
+
+/// Split an at-rule prelude (`@name rest`) into `(name, rest)` (name without
+/// the leading `@`).
+fn split_at_rule_name(prelude: &str) -> (&str, &str) {
+    let b = prelude.as_bytes();
+    if b.is_empty() {
+        return ("", "");
+    }
+    let mut i = 1usize;
+    while i < b.len() && (b[i].is_ascii_alphanumeric() || b[i] == b'-' || b[i] == b'_') {
+        i += 1;
+    }
+    // `i` starts at 1 and never exceeds `b.len()`, so both slices are valid.
+    (&prelude[1..i], &prelude[i..])
+}
+
+/// Evaluate an `@media` prelude against the stub viewport. Empty prelude → true
+/// (a bare `@media { … }` is invalid CSS, but treating it as "all" is safe).
+fn media_condition_matches(prelude: &str, w: f32, h: f32) -> bool {
+    let mut opts = crate::scrape::VisScanOptions::default();
+    opts.viewport_w = w;
+    opts.viewport_h = h;
+    crate::vis_media::media_list_matches(prelude.trim(), &opts)
+}
+
+/// Is `s` the identifier `word` (ASCII-case-insensitive) followed by a
+/// non-ident character (or the end)?
+fn starts_with_word_ic(s: &str, word: &str) -> bool {
+    s.len() >= word.len()
+        && s.as_bytes()[..word.len()].eq_ignore_ascii_case(word.as_bytes())
+        && s[word.len()..]
+            .chars()
+            .next()
+            .map_or(true, |c| !(c.is_ascii_alphanumeric() || c == '-' || c == '_'))
+}
+
+/// Split a `@container` prelude into `(condition, optional name)`.
+///
+/// `@container card (min-width: 400px)` → `("(min-width: 400px)", Some("card"))`
+/// `@container (min-width: 400px)` → `("(min-width: 400px)", None)`
+/// `@container not (width > 10px)` → `("not (width > 10px)", None)`
+/// An empty/odd prelude → `None` (the block is then not applied).
+fn container_prelude(prelude: &str) -> Option<(&str, Option<&str>)> {
+    let t = prelude.trim();
+    if t.is_empty() {
+        return None;
+    }
+    // A condition starts with `(` or `not`; otherwise the first ident is a
+    // container name (or a `style(…)` query, which is treated as a condition
+    // and evaluated as unsupported → not applied).
+    if t.starts_with('(') || starts_with_word_ic(t, "not") {
+        return Some((t, None));
+    }
+    let b = t.as_bytes();
+    let mut end = 0usize;
+    while end < b.len() && (b[end].is_ascii_alphanumeric() || b[end] == b'-' || b[end] == b'_') {
+        end += 1;
+    }
+    if end == 0 {
+        return None;
+    }
+    let name = &t[..end];
+    let rest = t[end..].trim_start();
+    if rest.is_empty() {
+        // A bare name with no condition is not a valid container query.
+        return None;
+    }
+    Some((rest, Some(name)))
+}
+
+/// Rewrite the logical-size container features `inline-size` / `block-size`
+/// (and `inline-size`/`block-size` variants of min-/max-) to the physical
+/// `width`/`height` the shared media evaluator understands. Values never carry
+/// these words, so a case-insensitive whole-text replace is safe here.
+fn normalize_container_features(text: &str) -> String {
+    let lower = text.to_ascii_lowercase();
+    if !lower.contains("inline-size") && !lower.contains("block-size") {
+        return text.to_string();
+    }
+    lower
+        .replace("inline-size", "width")
+        .replace("block-size", "height")
+}
+
+/// Evaluate a `@container` prelude against a container size. Unsupported
+/// conditions evaluate to `false` (rule not applied) — the required
+/// fail-open-to-inert behaviour, never a crash.
+fn container_condition_matches(prelude: &str, w: f32, h: f32) -> bool {
+    let Some((cond, _name)) = container_prelude(prelude) else {
+        return false;
+    };
+    let normalized = normalize_container_features(cond);
+    let mut opts = crate::scrape::VisScanOptions::default();
+    opts.viewport_w = w;
+    opts.viewport_h = h;
+    // Unsupported feature ⇒ not applied (the media evaluator's Include policy
+    // would over-apply `style(…)`/unknown features, so Exclude is required).
+    opts.unknown_media = crate::scrape::VisUnknownMedia::Exclude;
+    crate::vis_media::media_list_matches(&normalized, &opts)
+}
+
+/// Does a conditional group-rule prelude (`@media` / `@container` name + rest)
+/// apply under the stub geometry?
+fn at_rule_applies(name: &str, rest: &str) -> bool {
+    if name.eq_ignore_ascii_case("media") {
+        media_condition_matches(rest, STUB_VIEWPORT_W, STUB_VIEWPORT_H)
+    } else if name.eq_ignore_ascii_case("container") {
+        let stub = stub_container_size();
+        container_condition_matches(rest, stub.width, stub.height)
+    } else {
+        false
+    }
+}
+
+/// KYVELIX-W768A: evaluate a rule's `@container` condition for one element.
+///
+/// * `provider == None` (extraction / stub lane): the condition is evaluated
+///   against the persona-viewport stub proxy, for every element — the
+///   deterministic W765A behaviour, no layout, no ancestor walk.
+/// * `provider == Some(..)` (full-compat lane): the nearest eligible query
+///   container **ancestor** of `node` is resolved from the already-computed
+///   styles of the walk (`out`) — no self-matching, `container-name` honoured —
+///   and its measured content box is asked of the provider. No eligible
+///   container ⇒ the query is unknown ⇒ the rule does not apply.
+fn container_cond_applies(
+    doc: &Document,
+    out: &[ComputedStyle],
+    provider: Option<&dyn ContainerSizeProvider>,
+    node: NodeId,
+    cond: &ContainerCond,
+    memo: &mut SmallVec<[(usize, Option<ContainerSize>); 2]>,
+) -> bool {
+    let size = match provider {
+        None => Some(stub_container_size()),
+        Some(p) => {
+            // Memo keyed by the condition's address (identity): every rule
+            // keeps its own `ContainerCond` for the sheet's lifetime, so the
+            // address is stable and collision-free — no borrowed `&str` key
+            // and no allocation.
+            let key = cond as *const ContainerCond as usize;
+            match memo.iter().find(|(k, _)| *k == key) {
+                Some((_, cached)) => *cached,
+                None => {
+                    let size = resolve_container_size(doc, out, p, node, cond.name.as_deref());
+                    memo.push((key, size));
+                    size
+                }
+            }
+        }
+    };
+    let Some(size) = size else { return false };
+    if cond.needs_block && !size.block_axis {
+        return false;
+    }
+    if !container_condition_matches(&cond.prelude, size.width, size.height) {
+        return false;
+    }
+    match &cond.inner {
+        Some(inner) => container_cond_applies(doc, out, provider, node, inner, memo),
+        None => true,
+    }
+}
+
+/// Walk `node`'s ancestors for the nearest query container matching `name`.
+/// `out` holds the styles already computed by the cascade walk (parents are
+/// processed before children, so every ancestor's style is final here).
+fn resolve_container_size(
+    doc: &Document,
+    out: &[ComputedStyle],
+    provider: &dyn ContainerSizeProvider,
+    node: NodeId,
+    name: Option<&str>,
+) -> Option<ContainerSize> {
+    let mut found = None;
+    let mut cur = doc.parent(node);
+    while let Some(p) = cur {
+        let Some(st) = out.get(p.as_u32() as usize) else {
+            break;
+        };
+        if container_type(st).is_container()
+            && name.map_or(true, |n| container_has_name(st, n))
+        {
+            // A boxless container (e.g. `display: none`) cannot be queried,
+            // and neither can its descendants: stop here.
+            found = provider.container_size(p);
+            break;
+        }
+        cur = doc.parent(p);
+    }
+    found
 }
 
 /// The `not all` fallback for an unparseable query.
@@ -5783,6 +6219,12 @@ pub struct StyleRule {
     pub declarations: Vec<Declaration>,
     /// Source order across all sheets (cascade tiebreak).
     pub order: usize,
+    /// KYVELIX-W768A: the `@container` condition this rule is gated on (a
+    /// top-level `@container` block). `None` for ordinary rules — the cascade
+    /// then does one null-pointer check per candidate. Evaluation happens
+    /// per element during the cascade, against real layout geometry in
+    /// full-compat mode or the persona stub in extraction mode.
+    pub container: Option<Box<ContainerCond>>,
 }
 
 impl StyleRule {
@@ -6018,7 +6460,11 @@ fn parse_rules(input: &str, base: usize) -> (Vec<StyleRule>, usize) {
             rest = &rest[open + 1..];
 
             if prelude.starts_with('@') {
-                // At-rules deferred (M4): skip the whole block, honoring nesting.
+                // Find the matching close brace of the at-rule block (string-
+                // and nesting-aware), then handle it. KYVELIX-W765A: a top-level
+                // `@container` group rule is evaluated against the deterministic
+                // stub geometry and its inner style rules are flattened into the
+                // cascade; every other at-rule is skipped (unchanged).
                 let b = rest.as_bytes();
                 let n = b.len();
                 let mut depth = 1usize;
@@ -6063,7 +6509,35 @@ fn parse_rules(input: &str, base: usize) -> (Vec<StyleRule>, usize) {
                     }
                 }
                 let Some(end) = end else { break };
+                let at_body = &rest[..end];
                 rest = &rest[end + 1..];
+                // KYVELIX-W765A: top-level `@container` group rules are
+                // evaluated against the stub container proxy and flattened;
+                // every other top-level at-rule (including `@media`, which the
+                // visibility scan handles separately) stays skipped exactly as
+                // before, so existing behaviour is unchanged.
+                let (name, cond) = split_at_rule_name(prelude);
+                // KYVELIX-W765A/W768A: a top-level `@container` block's rules
+                // are flattened into the cascade with the condition attached
+                // (`StyleRule::container`), so they are evaluated **per
+                // element** — against real layout geometry in full-compat
+                // mode, against the persona stub in extraction mode. A
+                // malformed/empty prelude drops the block (as before). Every
+                // other top-level at-rule (including `@media`, which the
+                // visibility scan handles separately) stays skipped.
+                if name.eq_ignore_ascii_case("container") {
+                    if let Some(cc) = ContainerCond::parse(cond) {
+                        let (inner, next) = parse_rules(at_body, order);
+                        rules.extend(inner.into_iter().map(|mut r| {
+                            r.container = Some(match r.container.take() {
+                                Some(inner) => Box::new(inner.wrap_outer(cc.clone())),
+                                None => Box::new(cc.clone()),
+                            });
+                            r
+                        }));
+                        order = next;
+                    }
+                }
                 continue;
             }
 
@@ -6299,11 +6773,68 @@ fn last_top_semi(s: &str) -> Option<usize> {
     last
 }
 
+/// KYVELIX-W765A: scan a style-rule body, appending its own declarations (in
+/// source order) to `decl_text` and its nested style rules to `nested`.
+///
+/// `@media`/`@container` blocks are evaluated against the stub geometry: a
+/// matching block's body is scanned *in place* (its declarations join
+/// `decl_text` at the block's position, preserving cascade order, and its
+/// nested rules join `nested`), a non-matching/unsupported block is dropped.
+/// Every other at-rule block (`@supports`, `@font-face`, …) is skipped.
+fn collect_style_body<'a>(
+    body: &'a str,
+    decl_text: &mut String,
+    nested: &mut Vec<(&'a str, &'a str)>,
+) {
+    let mut rest = body;
+    loop {
+        match find_top_brace(rest) {
+            None => {
+                decl_text.push_str(rest);
+                break;
+            }
+            Some(b) => {
+                let head = &rest[..b];
+                let (decl_part, prelude) = match last_top_semi(head) {
+                    Some(s) => (&head[..s], head[s..].trim()),
+                    None => ("", head.trim()),
+                };
+                decl_text.push_str(decl_part);
+                let after = &rest[b + 1..];
+                let Some(close) = find_matching_brace(after) else {
+                    break; // unterminated nested block: drop the rest
+                };
+                let block = &after[..close];
+                rest = &after[close + 1..];
+                if prelude.starts_with('@') {
+                    let (name, cond) = split_at_rule_name(prelude);
+                    if (name.eq_ignore_ascii_case("media")
+                        || name.eq_ignore_ascii_case("container"))
+                        && at_rule_applies(name, cond)
+                    {
+                        collect_style_body(block, decl_text, nested);
+                        // Terminate the block's trailing declaration so it
+                        // cannot merge with a declaration that follows the
+                        // at-rule in the parent body.
+                        decl_text.push(';');
+                    }
+                    // other at-rules: skipped
+                } else if !prelude.is_empty() {
+                    nested.push((prelude, block));
+                }
+            }
+        }
+    }
+}
+
 /// KYVELIX-W84A (css-nesting): parse a style-rule body — its own declarations
 /// plus any nested rules. The rule for `selectors` is pushed first (source
 /// order), then each nested style rule is desugared against `selectors`
-/// (a parent list distributes) and flattened recursively. Nested at-rules
-/// are skipped, consistent with top-level at-rules.
+/// (a parent list distributes) and flattened recursively. KYVELIX-W765A:
+/// nested `@media`/`@container` group rules are evaluated against the stub
+/// geometry; a matching block's declarations are hoisted into this rule and
+/// its nested rules desugar against the same parent (a non-matching block is
+/// dropped), so `&`-nesting inside a conditional works.
 fn parse_style_body(
     body: &str,
     selectors: Vec<Selector>,
@@ -6322,44 +6853,23 @@ fn parse_style_body(
             selectors,
             declarations,
             order: *order,
+            container: None,
         });
         *order += 1;
         return;
     }
     let mut decl_text = String::new();
     let mut nested: Vec<(&str, &str)> = Vec::new();
-    let mut rest = body;
-    loop {
-        match find_top_brace(rest) {
-            None => {
-                decl_text.push_str(rest);
-                break;
-            }
-            Some(b) => {
-                let head = &rest[..b];
-                let (decl_part, prelude) = match last_top_semi(head) {
-                    Some(s) => (&head[..s], head[s..].trim()),
-                    None => ("", head.trim()),
-                };
-                decl_text.push_str(decl_part);
-                let after = &rest[b + 1..];
-                match find_matching_brace(after) {
-                    Some(close) => {
-                        nested.push((prelude, &after[..close]));
-                        rest = &after[close + 1..];
-                    }
-                    None => break, // unterminated nested block: drop the rest
-                }
-            }
-        }
-    }
+    collect_style_body(body, &mut decl_text, &mut nested);
     let declarations = parse_declarations(&decl_text);
     // Desugar nested selectors before moving `selectors` into the parent rule
     // (still no clone of the parent selector list).
     let mut nested_rules: Vec<(Vec<Selector>, &str)> = Vec::new();
     for (prelude, block) in nested {
         if prelude.is_empty() || prelude.starts_with('@') {
-            continue; // nested at-rule: skipped like top-level at-rules
+            // collect_style_body already evaluated/skipped at-rules; this is
+            // just a defensive guard.
+            continue;
         }
         let mut nested_sels: SmallVec<[Selector; 2]> = SmallVec::new();
         for part in prelude.split(',') {
@@ -6382,6 +6892,7 @@ fn parse_style_body(
         selectors,
         declarations,
         order: *order,
+        container: None,
     });
     *order += 1;
     for (desugared, block) in nested_rules {
@@ -6423,6 +6934,13 @@ pub struct ComputedStyle {
     /// path; allocated only on overflow, so no property is silently dropped
     /// while the global interner stays bounded.
     overflow: Option<Box<Vec<(Box<str>, ValueStr)>>>,
+    /// KYVELIX-W756A: the user-agent-origin declarations for this element
+    /// (lowest cascade priority). Kept out of `entries` so the declared-only
+    /// `get()` that layout consumes is byte-identical to the pre-W756A
+    /// behaviour; `iter()` — the `getComputedStyle` serialization view —
+    /// yields them after the declared entries. `None` for the common
+    /// `div`/`span` case (no UA rule), so the struct only grows one pointer.
+    ua: Option<Box<[(&'static str, ValueStr)]>>,
 }
 
 /// One declared property. `name` is its leaked static spelling (so `get`
@@ -6494,6 +7012,7 @@ impl ComputedStyle {
         Self {
             entries: Vec::new(),
             overflow: None,
+            ua: None,
         }
     }
 
@@ -6520,13 +7039,23 @@ impl ComputedStyle {
     /// KYVELIX-W196A: a logical declaration resolved to its physical
     /// counterpart (see [`crate::logical`]) appears here under **both**
     /// spellings, the way Chrome's `getComputedStyle` reports them.
+    ///
+    /// KYVELIX-W756A: the user-agent origin layer is yielded last (see
+    /// [`crate::ua`]) — it is the `getComputedStyle` serialization view, so
+    /// the UA defaults Chrome reports (`body` margin `8px`, heading sizes,
+    /// list/table/form defaults, link colours) appear here. The declared-only
+    /// [`get`](Self::get) accessor used by layout deliberately does not.
     pub fn iter(&self) -> impl Iterator<Item = (&str, &str)> {
         let normal = self.entries.iter().map(|e| (e.name, e.value.as_str()));
         let fallback = self
             .overflow
             .iter()
             .flat_map(|v| v.iter().map(|(n, val)| (n.as_ref(), val.as_str())));
-        normal.chain(fallback)
+        let ua = self
+            .ua
+            .iter()
+            .flat_map(|v| v.iter().map(|(n, val)| (*n, val.as_str())));
+        normal.chain(fallback).chain(ua)
     }
 
     pub fn display(&self) -> &str {
@@ -6573,15 +7102,65 @@ impl ComputedStyle {
     }
 }
 
-/// UA default display values (lowest cascade priority).
-fn ua_default_display(tag: &str) -> &'static str {
-    match tag {
-        "html" | "body" | "div" | "p" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6" | "ul" | "ol"
-        | "li" | "table" | "thead" | "tbody" | "tr" | "td" | "th" | "form" | "section"
-        | "article" | "header" | "footer" | "nav" | "main" | "aside" | "blockquote" | "pre"
-        | "hr" | "fieldset" => "block",
-        "head" | "title" | "meta" | "link" | "style" | "script" => "none",
-        _ => "inline",
+/// KYVELIX-W756A: the user-agent `display` baseline is now a full Chrome-131
+/// table (see [`ua::default_display`]); it is applied as the cascade baseline
+/// because it is the one UA property layout must keep seeing. The old helper
+/// is retained as a thin wrapper for the cascade call site.
+fn ua_default_display(node: &dom::node::Node) -> &'static str {
+    ua::default_display(node)
+}
+
+/// KYVELIX-W756A: does the author cascade already cover `prop`?
+///
+/// A UA declaration is the lowest origin, so it is dropped when the author
+/// declared the property directly, or through a shorthand that covers it
+/// (the cascade stores shorthands verbatim, so `margin: 0` does not create a
+/// `margin-top` entry). The shorthand checks are intentionally conservative:
+/// they only ever drop a UA value, never resurrect one, so the failure mode is
+/// "the author's own serialization is missing one UA default", not "a UA value
+/// overrides the author".
+fn declared_covers(style: &ComputedStyle, prop: &str) -> bool {
+    let has = |name: &str| {
+        style.entries.iter().any(|e| e.name == name)
+            || style
+                .overflow
+                .as_ref()
+                .is_some_and(|o| o.iter().any(|(n, _)| n.as_ref() == name))
+    };
+    if has(prop) {
+        return true;
+    }
+    let any = |names: &[&str]| names.iter().any(|n| has(*n));
+    if prop.starts_with("margin") {
+        return any(&["margin", "margin-block", "margin-inline"]);
+    }
+    if prop.starts_with("padding") {
+        return any(&["padding", "padding-block", "padding-inline"]);
+    }
+    if prop.starts_with("border-") {
+        return any(&[
+            "border",
+            "border-width",
+            "border-style",
+            "border-color",
+            "border-top",
+            "border-right",
+            "border-bottom",
+            "border-left",
+            "border-block",
+            "border-inline",
+            "border-block-start",
+            "border-block-end",
+            "border-inline-start",
+            "border-inline-end",
+        ]);
+    }
+    match prop {
+        "font-size" | "font-weight" | "font-style" | "font-family" => any(&["font"]),
+        "background-color" => any(&["background"]),
+        "text-decoration-line" => any(&["text-decoration"]),
+        "list-style-type" => any(&["list-style"]),
+        _ => false,
     }
 }
 
@@ -7217,7 +7796,9 @@ fn axis_bloom_ok(
 // scratch arrays are reused per thread (bounded retain size).
 
 const CASCADE_CACHE_SLOTS: usize = 4;
-const CASCADE_FP_VERSION: u64 = 0x585a_0000_0000_0001;
+/// Bumped by W768A: the fingerprint now mixes each rule's `@container`
+/// condition, so pre-W768A cached plans are invalid.
+const CASCADE_FP_VERSION: u64 = 0x768a_0000_0000_0002;
 /// Retain scratch buffers up to this many nodes per thread (~9 MB worst case);
 /// larger documents drop their scratch buffers on return instead of pinning
 /// them to the thread.
@@ -7462,6 +8043,17 @@ fn cascade_fingerprint(natural: &[&StyleRule], has_deferred: bool) -> CascadeFin
             h.bytes(&d.value);
             h.bool(d.important);
         }
+        // KYVELIX-W768A: the `@container` condition is part of the rule's
+        // identity — two sheets differing only in a condition must not share a
+        // cached cascade plan.
+        let mut cond = r.container.as_deref();
+        h.bool(cond.is_some());
+        while let Some(c) = cond {
+            h.bytes(c.name.as_deref().unwrap_or(""));
+            h.bytes(&c.prelude);
+            h.bool(c.needs_block);
+            cond = c.inner.as_deref();
+        }
     }
     h.finish()
 }
@@ -7595,6 +8187,10 @@ struct CascadeScratch {
     anc_blooms: Vec<Bloom>,
     stack: Vec<NodeId>,
     cands: SmallVec<[u32; 8]>,
+    /// KYVELIX-W756A: reused UA declaration / entry buffers (per-thread, so a
+    /// repeated cascade does not allocate them per element).
+    ua_decls: Vec<(&'static str, &'static str)>,
+    ua_entries: Vec<(&'static str, ValueStr)>,
 }
 
 thread_local! {
@@ -7633,7 +8229,33 @@ pub fn cascade_fingerprint_of(sheets: &[StyleSheet]) -> (u64, u64) {
     (fp.lo, fp.hi)
 }
 
+/// KYVELIX-W768A: does any rule in `sheets` carry an `@container` condition?
+/// Lets a caller (layout's two-pass container-query entry point) skip the
+/// second style+layout pass entirely on pages without container queries.
+pub fn has_container_rules(sheets: &[StyleSheet]) -> bool {
+    sheets
+        .iter()
+        .any(|s| s.rules().iter().any(|r| r.container.is_some()))
+}
+
+/// Compute styles for every element in the document (extraction/stub lane:
+/// `@container` rules evaluate against the persona stub proxy).
 pub fn compute_document_styles(doc: &Document, sheets: &[StyleSheet]) -> Vec<ComputedStyle> {
+    compute_document_styles_with_containers(doc, sheets, None)
+}
+
+/// KYVELIX-W768A: compute styles with a real container-geometry provider.
+///
+/// `provider = None` keeps the deterministic extraction behaviour (stub
+/// container proxy, no layout). `Some(p)` evaluates every `@container` rule
+/// against the nearest eligible query-container ancestor's measured content box
+/// — the full-compat path. The provider is a trait object, so css never
+/// depends on layout (readme.md §5.0 seam).
+pub fn compute_document_styles_with_containers(
+    doc: &Document,
+    sheets: &[StyleSheet],
+    provider: Option<&dyn ContainerSizeProvider>,
+) -> Vec<ComputedStyle> {
     // KYVELIX-W411A: the cascade is a real CSS consumer — record the touch
     // and materialize any lazy deferred shells through the cached accessor.
     scrape::mark_css_consumer_touched();
@@ -7679,6 +8301,8 @@ pub fn compute_document_styles(doc: &Document, sheets: &[StyleSheet]) -> Vec<Com
         anc_blooms,
         stack,
         cands,
+        ua_decls,
+        ua_entries,
     } = &mut scratch_buf;
     // KYVELIX-W196A: each element's effective writing mode (the keyword plus
     // the inline base direction — both inherited), filled by the walk below.
@@ -7734,10 +8358,11 @@ pub fn compute_document_styles(doc: &Document, sheets: &[StyleSheet]) -> Vec<Com
         }
         scratch.entries.clear();
         scratch.overflow = None;
-        if let Some(tag) = node.tag_name() {
-            // First entry: no key can collide yet, so `display` leads `iter`.
-            scratch.set("display", ua_default_display(tag));
-        }
+        scratch.ua = None;
+        // KYVELIX-W756A: `display` is the one UA property layout must see, so
+        // it stays in the declared view as the cascade baseline (first entry,
+        // so it leads `iter`). Every other UA declaration goes to `ua`.
+        scratch.set("display", ua_default_display(node));
 
         // KYVELIX-W299A: the winner set borrows its values — the inline
         // declarations must outlive it, hence the binding before the set.
@@ -7751,8 +8376,18 @@ pub fn compute_document_styles(doc: &Document, sheets: &[StyleSheet]) -> Vec<Com
         if let Some(index) = &plan.index {
             index.candidates(doc, id, node, cands);
         }
+        // KYVELIX-W768A: per-element `@container` memo (condition address ->
+        // resolved nearest-container size; one entry per conditional rule).
+        let mut cq_memo: SmallVec<[(usize, Option<ContainerSize>); 2]> = SmallVec::new();
         for &r in cands.iter() {
             let rule = natural[plan.sort_perm[r as usize] as usize];
+            // KYVELIX-W768A: a container-gated rule applies only when the
+            // element's nearest eligible query container matches the condition.
+            if let Some(cond) = &rule.container {
+                if !container_cond_applies(doc, &out, provider, id, cond, &mut cq_memo) {
+                    continue;
+                }
+            }
             let base = plan.rule_sel_base[r as usize] as usize;
             for (si, sel) in rule.selectors.iter().enumerate() {
                 let near = plan.sel_near[base + si];
@@ -7851,15 +8486,40 @@ pub fn compute_document_styles(doc: &Document, sheets: &[StyleSheet]) -> Vec<Com
             }
         }
 
+        // KYVELIX-W756A: build the user-agent-origin layer. A UA declaration is
+        // dropped when the author already declared the property (directly or
+        // through a covering shorthand), so author styles always win
+        // regardless of specificity — the origin rule.
+        ua_decls.clear();
+        ua::push_declarations(doc, id, node, ua_decls);
+        ua_entries.clear();
+        if !ua_decls.is_empty() {
+            for (k, v) in ua_decls.iter().copied() {
+                if declared_covers(&scratch, k) {
+                    continue;
+                }
+                ua_entries.push((k, ValueStr::new(v)));
+            }
+        }
+
         // Move (not clone) the entries into an exact-capacity Vec: cloning
         // would duplicate every heap-backed ValueStr; `append` moves the
         // StyleEntry values and leaves the scratch capacity for the next
         // element.
         let mut exact = Vec::with_capacity(scratch.entries.len());
         exact.append(&mut scratch.entries);
+        let ua_boxed: Option<Box<[(&'static str, ValueStr)]>> = if ua_entries.is_empty() {
+            None
+        } else {
+            // Clone the reused scratch buffer into one boxed slice (the only
+            // allocation on this path); the buffer keeps its capacity for the
+            // next element.
+            Some((*ua_entries).clone().into_boxed_slice())
+        };
         out[idx] = ComputedStyle {
             entries: exact,
             overflow: scratch.overflow.take(),
+            ua: ua_boxed,
         };
     }
     }
@@ -8083,6 +8743,192 @@ mod tests {
         let sheet = StyleSheet::parse(".a { .b { color: blue } }").unwrap();
         let nested = &sheet.rules[1].selectors[0];
         assert_eq!(nested.specificity(), (0, 2, 0));
+    }
+
+    // ---- KYVELIX-W765A: :has() relative selectors --------------------------
+
+    #[test]
+    fn w765a_has_relative_forms() {
+        let doc = parse_html(
+            "<div id='list'><span id='l1'></span><p id='p1'></p><span id='l2'></span></div>\
+             <div id='outer'><div class='a'><span class='b' id='s'></span></div></div>\
+             <div id='d'><b></b></div><div id='d2'><span></span></div>\
+             <div id='cb'><b></b></div><div id='ci'><i></i></div><div id='cs'><span></span></div>",
+        );
+        let id = |s: &str| doc.get_element_by_id(s).unwrap();
+        let m = |sel: &str, n: NodeId| parse_selector(sel).unwrap().matches(&doc, n);
+        // `+` relative: l1's next element sibling is a <p>; l2 has none.
+        assert!(m("span:has(+ p)", id("l1")));
+        assert!(!m("span:has(+ p)", id("l2")));
+        // descendant chain inside :has().
+        assert!(m("#outer:has(.a .b)", id("outer")));
+        assert!(m("#outer:has(.b)", id("outer")));
+        assert!(!m("#s:has(.a .b)", id("s")));
+        // :has(:not(...)).
+        assert!(m("#d:has(:not(span))", id("d")));
+        assert!(!m("#d2:has(:not(span))", id("d2")));
+        // comma list of relatives.
+        assert!(m("#cb:has(> b, > i)", id("cb")));
+        assert!(m("#ci:has(> b, > i)", id("ci")));
+        assert!(!m("#cs:has(> b, > i)", id("cs")));
+        // :has() nested in :is() / :where().
+        let doc2 = parse_html("<div id='x'><img></div><div id='y'></div>");
+        let x = doc2.get_element_by_id("x").unwrap();
+        let y = doc2.get_element_by_id("y").unwrap();
+        let m2 = |sel: &str, n: NodeId| parse_selector(sel).unwrap().matches(&doc2, n);
+        assert!(m2("div:is(:has(> img), .nope)", x));
+        assert!(!m2("div:is(:has(> img), .nope)", y));
+        assert!(m2("div:where(:has(> img))", x));
+    }
+
+    #[test]
+    fn w765a_has_specificity() {
+        // :has() takes the specificity of its most specific argument.
+        assert_eq!(parse_selector(":has(> img)").unwrap().specificity(), (0, 0, 1));
+        assert_eq!(parse_selector(":has(#x)").unwrap().specificity(), (1, 0, 0));
+        assert_eq!(
+            parse_selector(":has(.a, #b)").unwrap().specificity(),
+            (1, 0, 0)
+        );
+        // :where(:has(...)) contributes nothing; :is(:has(...)) counts.
+        assert_eq!(
+            parse_selector(":where(:has(#x))").unwrap().specificity(),
+            (0, 0, 0)
+        );
+        assert_eq!(
+            parse_selector(":is(:has(#x))").unwrap().specificity(),
+            (1, 0, 0)
+        );
+    }
+
+    // ---- KYVELIX-W765A: nesting pseudo preservation + nested at-rules ------
+
+    #[test]
+    fn w765a_nesting_pseudo_preserved() {
+        let doc = parse_html("<div class='a' id='d1'></div><div class='a x' id='d2'></div>");
+        let sheet =
+            StyleSheet::parse(".a { &:hover { color: red } &:not(.x) { color: blue } }").unwrap();
+        // The `&` compound's pseudos must survive desugaring.
+        assert_eq!(sheet.rules[1].selectors[0].to_string(), ".a:hover");
+        assert_eq!(sheet.rules[2].selectors[0].to_string(), ".a:not(.x)");
+        let styles = compute_document_styles(&doc, &[sheet]);
+        let d1 = doc.get_element_by_id("d1").unwrap();
+        let d2 = doc.get_element_by_id("d2").unwrap();
+        // `:hover` never matches statically, so no element gets red.
+        assert_eq!(styles[d1.as_u32() as usize].get("color"), Some("blue"));
+        assert_eq!(styles[d2.as_u32() as usize].get("color"), None);
+    }
+
+    #[test]
+    fn w765a_nesting_at_media() {
+        let doc = parse_html("<div class='a' id='d'><span class='b' id='s'></span></div>");
+        let sheet = StyleSheet::parse(
+            ".a { color: red; @media (min-width: 600px) { color: blue; .b { color: green } } \
+             @media (min-width: 5000px) { color: black } }",
+        )
+        .unwrap();
+        let styles = compute_document_styles(&doc, &[sheet]);
+        let d = doc.get_element_by_id("d").unwrap();
+        let s = doc.get_element_by_id("s").unwrap();
+        // matching @media: its declaration wins over the earlier one.
+        assert_eq!(styles[d.as_u32() as usize].get("color"), Some("blue"));
+        // its nested `.b` desugared to `.a .b`.
+        assert_eq!(styles[s.as_u32() as usize].get("color"), Some("green"));
+        // the non-matching @media never applied.
+        assert_ne!(styles[d.as_u32() as usize].get("color"), Some("black"));
+    }
+
+    // ---- KYVELIX-W765A: container queries ---------------------------------
+
+    fn rule_color(sheet: &StyleSheet, sel_index: usize) -> Option<String> {
+        sheet.rules.get(sel_index).and_then(|r| {
+            r.declarations
+                .iter()
+                .find(|d| d.property == "color")
+                .map(|d| d.value.clone())
+        })
+    }
+
+    #[test]
+    fn w765a_container_basic() {
+        let sheet = StyleSheet::parse(
+            "@container (min-width: 600px) { .a { color: red } }\
+             @container (min-width: 5000px) { .b { color: blue } }\
+             @container (width > 100px) { .c { color: green } }",
+        )
+        .unwrap();
+        // .a applies (stub 1280 >= 600); .b does not (5000 > 1280); .c applies.
+        let doc = parse_html("<i class='a'></i><i class='b'></i><i class='c'></i>");
+        let styles = compute_document_styles(&doc, &[sheet]);
+        let a = doc.query_selector_all("i.a").unwrap()[0];
+        let b = doc.query_selector_all("i.b").unwrap()[0];
+        let c = doc.query_selector_all("i.c").unwrap()[0];
+        assert_eq!(styles[a.as_u32() as usize].get("color"), Some("red"));
+        assert_eq!(styles[b.as_u32() as usize].get("color"), None);
+        assert_eq!(styles[c.as_u32() as usize].get("color"), Some("green"));
+    }
+
+    #[test]
+    fn w765a_container_named_and_logic() {
+        let sheet = StyleSheet::parse(
+            "@container card (min-width: 600px) and (max-width: 2000px) { .a { color: red } }\
+             @container (min-width: 5000px) or (min-width: 100px) { .b { color: blue } }\
+             @container not (min-width: 5000px) { .c { color: green } }\
+             @container (inline-size > 500px) { .d { color: teal } }",
+        )
+        .unwrap();
+        let doc =
+            parse_html("<i class='a'></i><i class='b'></i><i class='c'></i><i class='d'></i>");
+        let styles = compute_document_styles(&doc, &[sheet]);
+        for (cls, want) in [("a", "red"), ("b", "blue"), ("c", "green"), ("d", "teal")] {
+            let n = doc.query_selector_all(&format!("i.{cls}")).unwrap()[0];
+            assert_eq!(
+                styles[n.as_u32() as usize].get("color"),
+                Some(want),
+                "container .{cls}"
+            );
+        }
+    }
+
+    #[test]
+    fn w765a_container_unsupported_fails_open() {
+        // Unsupported conditions must not apply (and must never panic).
+        let sheet = StyleSheet::parse(
+            "@container style(--x: 1) { .a { color: red } }\
+             @container (min-width: 600px) and (bogus-feature: 1) { .b { color: blue } }\
+             @container { .c { color: green } }",
+        )
+        .unwrap();
+        let doc = parse_html("<i class='a'></i><i class='b'></i><i class='c'></i>");
+        let styles = compute_document_styles(&doc, &[sheet]);
+        for cls in ["a", "b", "c"] {
+            let n = doc.query_selector_all(&format!("i.{cls}")).unwrap()[0];
+            assert_eq!(
+                styles[n.as_u32() as usize].get("color"),
+                None,
+                "unsupported container .{cls} must not apply"
+            );
+        }
+    }
+
+    #[test]
+    fn w765a_container_nested_and_toplevel() {
+        // Top-level @container flattens its rules; a nested @container inside a
+        // style rule applies to that rule.
+        let sheet = StyleSheet::parse(
+            "@container (min-width: 600px) { .a { color: red } \
+             .b { @container (min-width: 100px) { color: blue } } }",
+        )
+        .unwrap();
+        let doc = parse_html("<i class='a'></i><i class='b'></i>");
+        let styles = compute_document_styles(&doc, std::slice::from_ref(&sheet));
+        let a = doc.query_selector_all("i.a").unwrap()[0];
+        let b = doc.query_selector_all("i.b").unwrap()[0];
+        assert_eq!(styles[a.as_u32() as usize].get("color"), Some("red"));
+        assert_eq!(styles[b.as_u32() as usize].get("color"), Some("blue"));
+        // rule_color is a small sanity check that declarations landed on the
+        // expected rule (not a synthetic/parallel rule object).
+        assert_eq!(rule_color(&sheet, 0).as_deref(), Some("red"));
     }
 
     // ---- KYVELIX-W88C: WPT css/cssom-derived conformance ------------------
@@ -9042,6 +9888,42 @@ mod tests {
         // A node created before its parent (so its arena index is lower) is
         // still reached by the parents-first walk.
         assert_eq!(styles[a.as_u32() as usize].display(), "block");
+    }
+
+    /// KYVELIX-W756A: the UA origin layer is visible to `getComputedStyle`
+    /// (`iter`) but not to layout's declared-only `get`, and an author
+    /// declaration always wins.
+    #[test]
+    fn w756a_ua_layer_visible_to_iter_only_and_author_wins() {
+        let doc = parse_html(
+            "<html><body id='b'><p id='p'>x</p><h1 id='h'>y</h1><table><tr><td id='c'>z</td></tr></table></body></html>",
+        );
+        let styles = compute_document_styles(&doc, &[]);
+        let at = |id: &str| {
+            let n = doc.query_selector_all(&format!("#{id}")).unwrap()[0];
+            &styles[n.as_u32() as usize]
+        };
+        // body: UA 8px margin in the serialization view ...
+        let body = at("b");
+        let pairs: Vec<(&str, &str)> = body.iter().collect();
+        assert!(pairs.contains(&("margin-top", "8px")), "{pairs:?}");
+        // ... but not in the declared-only view layout consumes.
+        assert_eq!(body.get("margin-top"), None);
+        // heading size + table cell defaults.
+        assert!(at("h").iter().any(|(k, v)| k == "font-size" && v == "32px"));
+        assert!(at("c").iter().any(|(k, v)| k == "padding-top" && v == "1px"));
+        // Author wins over the UA origin regardless of specificity.
+        let sheet = StyleSheet::parse("p { margin-top: 3px }").unwrap();
+        let styles2 = compute_document_styles(&doc, &[sheet]);
+        let p = doc.query_selector_all("#p").unwrap()[0].as_u32() as usize;
+        let pairs2: Vec<(&str, &str)> = styles2[p].iter().collect();
+        assert!(pairs2.contains(&("margin-top", "3px")), "{pairs2:?}");
+        assert!(!pairs2.contains(&("margin-top", "16px")), "{pairs2:?}");
+        // A shorthand also covers its longhands.
+        let sheet = StyleSheet::parse("p { margin: 5px }").unwrap();
+        let styles3 = compute_document_styles(&doc, &[sheet]);
+        let pairs3: Vec<(&str, &str)> = styles3[p].iter().collect();
+        assert!(!pairs3.contains(&("margin-top", "16px")), "{pairs3:?}");
     }
 
     /// The `iter` accessor exposes both spellings of a resolved logical

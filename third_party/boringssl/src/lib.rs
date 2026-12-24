@@ -505,6 +505,40 @@ unsafe extern "C" fn accept_any_cert(_ssl: *mut Ssl, _alert: *mut u8) -> SslVeri
 }
 
 // ---------------------------------------------------------------------------
+// ALPS (`application_settings`) codepoint — Chrome 131 sends 17513
+// ---------------------------------------------------------------------------
+
+/// Wire codepoint of the TLS ALPS (`application_settings`) extension Chrome
+/// puts in its ClientHello — **17513** for Chrome 131.
+///
+/// The vendored BoringSSL names are *inverted* relative to the wire and to the
+/// IANA registry: its `TLSEXT_TYPE_application_settings` is 17613 while
+/// `TLSEXT_TYPE_application_settings_old` is 17513, and
+/// `SSL_set_alps_use_new_codepoint(ssl, 1)` selects 17613. Driving the flag
+/// from this constant — instead of trusting BoringSSL's notion of "new" — is
+/// what makes our hello match Chrome's: a direct capture (W767A) showed us
+/// sending `0x44cd` (17613) where Chrome 131 sends `0x4469` (17513), which
+/// changed the JA4 extension hash (`b6f405a00624` vs Chrome's `02713d6af862`)
+/// and got the TLS fingerprint soft-blocked by Amazon. If a future Chrome
+/// moves the codepoint, edit this one line.
+pub const ALPS_CODEPOINT: u16 = 17513;
+
+/// The codepoint `SSL_set_alps_use_new_codepoint(ssl, 1)` selects in this
+/// vendored BoringSSL (`TLSEXT_TYPE_application_settings`).
+pub const BORINGSSL_ALPS_NEW_CODEPOINT: u16 = 17613;
+
+/// `use_new` argument for `SSL_set_alps_use_new_codepoint` that makes BoringSSL
+/// emit [`ALPS_CODEPOINT`]. Derived, so flipping `ALPS_CODEPOINT` to a value
+/// BoringSSL calls "new" needs no other change.
+pub const fn alps_use_new_codepoint_flag() -> i32 {
+    if ALPS_CODEPOINT == BORINGSSL_ALPS_NEW_CODEPOINT {
+        1
+    } else {
+        0
+    }
+}
+
+// ---------------------------------------------------------------------------
 // Persona profile
 // ---------------------------------------------------------------------------
 
@@ -534,8 +568,8 @@ pub struct TlsPersona {
     pub alpn: &'static [&'static str],
     /// Send an ECH GREASE extension (`encrypted_client_hello`).
     pub ech_grease: bool,
-    /// Send ALPS (`application_settings`, codepoint 17613 — the value Chrome
-    /// 131 uses).
+    /// Send ALPS (`application_settings`) on [`ALPS_CODEPOINT`] — 17513, the
+    /// codepoint Chrome 131 puts on the wire (NOT BoringSSL's "new" 17613).
     pub alps: bool,
     /// ALPN protocols that carry ALPS settings (Chrome 131: `h2` only).
     pub alps_protocols: &'static [&'static str],
@@ -1100,10 +1134,10 @@ impl Connection {
                 SSL_set_enable_ech_grease(raw, 1);
             }
             if persona.alps {
-                // Chrome 131 sends the *new* ALPS codepoint (17613,
-                // `TLSEXT_TYPE_application_settings`); BoringSSL defaults to the
-                // pre-RFC one (17513).
-                SSL_set_alps_use_new_codepoint(raw, 1);
+                // Chrome 131 sends ALPS on codepoint 17513. BoringSSL's
+                // "new" codepoint is 17613 (its naming is inverted), so the
+                // flag is derived from ALPS_CODEPOINT instead of hardcoded.
+                SSL_set_alps_use_new_codepoint(raw, alps_use_new_codepoint_flag());
                 for proto in persona.alps_protocols {
                     let proto = c_string(proto)?;
                     if SSL_add_application_settings(
