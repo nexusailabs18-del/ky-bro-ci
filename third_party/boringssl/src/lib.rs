@@ -505,23 +505,35 @@ unsafe extern "C" fn accept_any_cert(_ssl: *mut Ssl, _alert: *mut u8) -> SslVeri
 }
 
 // ---------------------------------------------------------------------------
-// ALPS (`application_settings`) codepoint — Chrome 131 sends 17513
+// ALPS (`application_settings`) codepoint — Chrome 131 sends 17613 (0x44cd)
 // ---------------------------------------------------------------------------
 
 /// Wire codepoint of the TLS ALPS (`application_settings`) extension Chrome
-/// puts in its ClientHello — **17513** for Chrome 131.
+/// puts in its ClientHello — **17613** (`0x44cd`) for Chrome 131.
 ///
-/// The vendored BoringSSL names are *inverted* relative to the wire and to the
-/// IANA registry: its `TLSEXT_TYPE_application_settings` is 17613 while
-/// `TLSEXT_TYPE_application_settings_old` is 17513, and
-/// `SSL_set_alps_use_new_codepoint(ssl, 1)` selects 17613. Driving the flag
-/// from this constant — instead of trusting BoringSSL's notion of "new" — is
-/// what makes our hello match Chrome's: a direct capture (W767A) showed us
-/// sending `0x44cd` (17613) where Chrome 131 sends `0x4469` (17513), which
-/// changed the JA4 extension hash (`b6f405a00624` vs Chrome's `02713d6af862`)
-/// and got the TLS fingerprint soft-blocked by Amazon. If a future Chrome
-/// moves the codepoint, edit this one line.
-pub const ALPS_CODEPOINT: u16 = 17513;
+/// Three independent measurements agree (W778A tie-break):
+/// * W773A raw ClientHello sniffer, Chrome-for-Testing 131.0.6778.204: `0x44cd`
+///   on 12/12 connections;
+/// * W776A, same binary, fresh profile per run: `0x44cd` on 72/72;
+/// * W778A live `https://tls.peet.ws/api/all` from that Chrome: the server
+///   echoes `application_settings (17613)` **and** reports
+///   `ja4 = t13d1516h2_8daaf6152771_d8a2da3f94cd` — which is exactly the JA4
+///   our own engine gets with 17613 (same wave), i.e. this codepoint is what
+///   makes our JA4 byte-identical to Chrome's.
+///
+/// W769A had moved this constant to 17513 (`0x4469`) on the strength of a
+/// W767A capture that is contradicted by all of the above; that change is
+/// reverted here. Note that JA4 does **not** exclude ALPS from its extension
+/// hash (peet's `ja4_r` lists `44cd` verbatim), so the codepoint is visible in
+/// the fingerprint: 17513 hashes to `02713d6af862` (the pre-Chrome-131 ALPS
+/// value) while Chrome 131's 17613 hashes to `d8a2da3f94cd`.
+///
+/// The vendored BoringSSL names happen to agree with the wire here: its
+/// `TLSEXT_TYPE_application_settings` is 17613 and
+/// `SSL_set_alps_use_new_codepoint(ssl, 1)` selects it (its "old" alias is
+/// 17513). The flag is still *derived* from this constant so the two can never
+/// disagree. If a future Chrome moves the codepoint, edit this one line.
+pub const ALPS_CODEPOINT: u16 = 17613;
 
 /// The codepoint `SSL_set_alps_use_new_codepoint(ssl, 1)` selects in this
 /// vendored BoringSSL (`TLSEXT_TYPE_application_settings`).
@@ -568,8 +580,8 @@ pub struct TlsPersona {
     pub alpn: &'static [&'static str],
     /// Send an ECH GREASE extension (`encrypted_client_hello`).
     pub ech_grease: bool,
-    /// Send ALPS (`application_settings`) on [`ALPS_CODEPOINT`] — 17513, the
-    /// codepoint Chrome 131 puts on the wire (NOT BoringSSL's "new" 17613).
+    /// Send ALPS (`application_settings`) on [`ALPS_CODEPOINT`] — 17613
+    /// (`0x44cd`), the codepoint Chrome 131 puts on the wire (W778A).
     pub alps: bool,
     /// ALPN protocols that carry ALPS settings (Chrome 131: `h2` only).
     pub alps_protocols: &'static [&'static str],
@@ -1134,9 +1146,10 @@ impl Connection {
                 SSL_set_enable_ech_grease(raw, 1);
             }
             if persona.alps {
-                // Chrome 131 sends ALPS on codepoint 17513. BoringSSL's
-                // "new" codepoint is 17613 (its naming is inverted), so the
-                // flag is derived from ALPS_CODEPOINT instead of hardcoded.
+                // Chrome 131 sends ALPS on 17613 (0x44cd) — the codepoint
+                // BoringSSL calls "new". The flag is derived from
+                // ALPS_CODEPOINT so it can never disagree with the constant
+                // (W778A reverted W769A's 17513).
                 SSL_set_alps_use_new_codepoint(raw, alps_use_new_codepoint_flag());
                 for proto in persona.alps_protocols {
                     let proto = c_string(proto)?;
