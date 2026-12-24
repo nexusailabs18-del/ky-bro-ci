@@ -22,6 +22,9 @@ bytes = { workspace = true }
 http = { workspace = true }
 url = { workspace = true }
 httpdate = "1.0"
+# KYVELIX-W754A: statvfs for the disk-derived storage quota (already in the
+# workspace graph via cdp/ipc/jsrt/net — no new package enters Cargo.lock).
+libc = "0.2"
 
 [dev-dependencies]
 tempfile = "3.8"

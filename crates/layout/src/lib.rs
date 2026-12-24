@@ -54,6 +54,11 @@ pub mod stub;
 // pass, the used-value pass and the offset pass all share, so none of them has
 // to branch on `writing-mode`. See `writing_mode` for the mapping table.
 pub mod writing_mode;
+// KYVELIX-W768A: query-container geometry (`@container`, css-contain-3). The
+// css crate asks this module for a container's measured content box through
+// `css::ContainerSizeProvider`; the two-pass style+layout entry point lives in
+// `lib.rs` (`layout_with_container_queries`).
+pub mod container;
 
 pub use offset::{bounding_client_rect, offset_geometry, OffsetGeom};
 pub use layout_cache::{query_requires_layout, LayoutCache, QueryKind};
@@ -968,6 +973,45 @@ pub fn with_layout_with_viewport_config<R>(
     f(&tree)
 }
 
+/// KYVELIX-W768A: cascade + layout with **real** `@container` geometry.
+///
+/// Container queries are resolved against measured boxes, which do not exist
+/// until layout has run — so this entry point does what a browser does, in two
+/// passes:
+///
+/// 1. cascade with the persona stub container proxy + layout ⇒ provisional
+///    box tree (this is the only pass on a page with no `@container` rules, and
+///    the only pass in extraction/stub mode — no second layout);
+/// 2. re-cascade with [`container::ContainerGeometry`] over pass 1's box tree,
+///    then re-layout with the final styles.
+///
+/// Size containment (css-contain-3 §3.1, applied by the box pass) is what makes
+/// this converge: a query container never sizes itself from its contents, so
+/// its measured size cannot depend on the queries it answers. A container whose
+/// *own* size declaration is itself container-query dependent is a cycle the
+/// spec breaks by treating the query as unknown; here it settles on the pass-1
+/// size (documented limitation).
+///
+/// Returns the final styles (indexed by `NodeId`) and the final box tree.
+pub fn layout_with_container_queries(
+    doc: &Document,
+    sheets: &[css::StyleSheet],
+    viewport_width: f32,
+    viewport_height: f32,
+) -> (Vec<ComputedStyle>, BoxTree) {
+    let styles = css::compute_document_styles(doc, sheets);
+    let tree = layout_with_viewport(doc, &styles, viewport_width, viewport_height);
+    // No container queries (the overwhelming majority of pages) or no exact
+    // geometry to measure: the provisional pass is already the answer.
+    if stub::stub_mode_active() || !css::has_container_rules(sheets) {
+        return (styles, tree);
+    }
+    let geo = container::ContainerGeometry::new(&styles, &tree);
+    let styles = css::compute_document_styles_with_containers(doc, sheets, Some(&geo));
+    let tree = layout_full(doc, &styles, viewport_width, viewport_height);
+    (styles, tree)
+}
+
 /// Full-compat layout pass (W403A path, unchanged).
 fn layout_full(
     doc: &Document,
@@ -975,6 +1019,11 @@ fn layout_full(
     viewport_width: f32,
     viewport_height: f32,
 ) -> BoxTree {
+    // KYVELIX-W768A: publish the effective viewport as the extraction-lane stub
+    // container proxy, so `@container` rules evaluated *without* a layout
+    // provider (native-DOM `getComputedStyle`, pass 1 of the container-query
+    // two-pass) see the persona viewport instead of a hard-coded 1280×720.
+    css::set_container_stub_viewport(viewport_width, viewport_height);
     let mut tree = BoxTree::default();
     tree.node_to_box = vec![u32::MAX; doc.arena.len()];
     let root = LayoutBox {
@@ -1548,6 +1597,12 @@ fn layout_node<'a>(
     }
     let inline_level = matches!(display, Display::Inline | Display::InlineBlock);
 
+    // KYVELIX-W768A: `container-type` (css-contain-3 §3.1). A query container
+    // must be sized without looking at its contents — a `size` container's
+    // block size is the pre-content size (declared, else 0) and a
+    // shrink-to-fit query container's inline size is 0 unless declared.
+    let container_kind = css::container_type(style);
+
     // Effective writing mode: this box's own `writing-mode` / `direction`
     // declarations, else the parent's.
     let wm = WritingMode::inherited(style.get("writing-mode"), style.get("direction"), parent_wm);
@@ -1856,7 +1911,14 @@ fn layout_node<'a>(
     // W162A: an inline-level box's inline size is the shrink-to-fit result of
     // its own line boxes — the widest line they used — unless it declared one.
     // `inline_extent` above was the provisional (0, or the declared value).
-    let inline_size = if let Some(out) = &fc_out {
+    // KYVELIX-W768A: a shrink-to-fit **query container** keeps the pre-content
+    // inline size (0) — inline-size containment.
+    let contained_inline = container_kind.is_container()
+        && inline_level
+        && declared_inline_size(style, wm).is_none();
+    let inline_size = if contained_inline {
+        0.0
+    } else if let Some(out) = &fc_out {
         if inline_level && declared_inline_size(style, wm).is_none() {
             out.inline.max(0.0)
         } else {
@@ -1869,7 +1931,15 @@ fn layout_node<'a>(
     };
     let inline_extent = inline_size + padding.inline_sum(wm);
 
-    let content_block_size = if let Some(out) = &fc_out {
+    // KYVELIX-W768A: size containment — a `container-type: size` box with an
+    // auto block size is sized as if it had no contents (pre-content size 0);
+    // its children still lay out and overflow, exactly as Chrome does. A
+    // declared (or forced) block size is used as-is.
+    let content_block_size = if container_kind == css::ContainerType::Size
+        && declared_block.is_none()
+    {
+        0.0
+    } else if let Some(out) = &fc_out {
         out.block
     } else {
         declared_block.unwrap_or_else(|| child_cursor.max(0.0))
