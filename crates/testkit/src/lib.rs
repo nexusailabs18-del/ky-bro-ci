@@ -64,3 +64,21 @@ pub mod w464;
 /// KYVELIX-W469A: native readiness + native extraction default path —
 /// parity (native vs JS-shim extraction) and default-wiring harness.
 pub mod w469;
+/// KYVELIX-W753A: one-command release verification (`kyvelix-gate-runner
+/// verify`) — startup, auto engine selection, TTE med/p95, sequential
+/// retention and the 100-tab soak, reproduced from prebuilt artifact bins
+/// (no cargo, no Node, no corpus). Also fixes the W740A `readyTimeouts`
+/// counter semantics: `ready_polls` / `ready_timeout` / `nav_failures` /
+/// `extract_empty` are separate counters.
+pub mod verify;
+/// KYVELIX-W763A: the offline loopback fixture corpus (probe page, same-origin
+/// child realm, dedicated worker, 20-iframe and plain fixtures) served from the
+/// gate-runner binary itself, plus the two regression gates built on it:
+/// [`verify_fp`] (fingerprint contract: canvas/WebGL stability, realm parity,
+/// persona distinctness, `__ky*` leak scan, `document.all`, `timeOrigin`,
+/// Worker round trip, UA-stylesheet margin) and [`verify_frame`] (frame-realm
+/// install cost, so the W759A-class 690 ms-per-realm regression fails CI).
+pub mod verify_probe;
+pub mod verify_fp;
+pub mod verify_frame;
+
