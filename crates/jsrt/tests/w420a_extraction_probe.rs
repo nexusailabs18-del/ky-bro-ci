@@ -39,7 +39,14 @@ const W396_MOCK: &str = r#"
 
 struct Fixture {
     doc: dom::Document,
-    nodes: Vec<(&'static str, dom::node::NodeId, &'static str, bool, bool, &'static str)>,
+    nodes: Vec<(
+        &'static str,
+        dom::node::NodeId,
+        &'static str,
+        bool,
+        bool,
+        &'static str,
+    )>,
 }
 
 fn build_fixture() -> Fixture {
@@ -47,15 +54,31 @@ fn build_fixture() -> Fixture {
     let html = doc.create_element("html");
     let body = doc.create_element("body");
     doc.append_child(html, body).unwrap();
-    let mut nodes: Vec<(&'static str, dom::node::NodeId, &'static str, bool, bool, &'static str)> = Vec::new();
+    let mut nodes: Vec<(
+        &'static str,
+        dom::node::NodeId,
+        &'static str,
+        bool,
+        bool,
+        &'static str,
+    )> = Vec::new();
     nodes.push(("html", html, "html", false, false, ""));
     nodes.push(("body", body, "body", false, false, ""));
 
     let block = doc.create_element("div");
     doc.node_mut(block).unwrap().set_attr("id", "visible-block");
-    doc.node_mut(block).unwrap().set_attr("style", "width:300px;height:120px");
+    doc.node_mut(block)
+        .unwrap()
+        .set_attr("style", "width:300px;height:120px");
     doc.append_child(body, block).unwrap();
-    nodes.push(("visible-block", block, "div", false, false, "width:300px;height:120px"));
+    nodes.push((
+        "visible-block",
+        block,
+        "div",
+        false,
+        false,
+        "width:300px;height:120px",
+    ));
 
     let span = doc.create_element("span");
     doc.node_mut(span).unwrap().set_attr("id", "visible-inline");
@@ -63,34 +86,80 @@ fn build_fixture() -> Fixture {
     nodes.push(("visible-inline", span, "span", false, false, ""));
 
     let hidden_inline = doc.create_element("div");
-    doc.node_mut(hidden_inline).unwrap().set_attr("id", "hidden-inline");
-    doc.node_mut(hidden_inline).unwrap().set_attr("style", "display:none");
+    doc.node_mut(hidden_inline)
+        .unwrap()
+        .set_attr("id", "hidden-inline");
+    doc.node_mut(hidden_inline)
+        .unwrap()
+        .set_attr("style", "display:none");
     doc.append_child(body, hidden_inline).unwrap();
-    nodes.push(("hidden-inline", hidden_inline, "div", true, false, "display:none"));
+    nodes.push((
+        "hidden-inline",
+        hidden_inline,
+        "div",
+        true,
+        false,
+        "display:none",
+    ));
 
     let hidden_attr = doc.create_element("div");
-    doc.node_mut(hidden_attr).unwrap().set_attr("id", "hidden-attr");
+    doc.node_mut(hidden_attr)
+        .unwrap()
+        .set_attr("id", "hidden-attr");
     doc.node_mut(hidden_attr).unwrap().set_attr("hidden", "");
     doc.append_child(body, hidden_attr).unwrap();
     nodes.push(("hidden-attr", hidden_attr, "div", true, false, ""));
 
     let hidden_parent = doc.create_element("div");
-    doc.node_mut(hidden_parent).unwrap().set_attr("id", "hidden-parent");
-    doc.node_mut(hidden_parent).unwrap().set_attr("style", "display:none");
+    doc.node_mut(hidden_parent)
+        .unwrap()
+        .set_attr("id", "hidden-parent");
+    doc.node_mut(hidden_parent)
+        .unwrap()
+        .set_attr("style", "display:none");
     doc.append_child(body, hidden_parent).unwrap();
-    nodes.push(("hidden-parent", hidden_parent, "div", true, false, "display:none"));
+    nodes.push((
+        "hidden-parent",
+        hidden_parent,
+        "div",
+        true,
+        false,
+        "display:none",
+    ));
 
     let hidden_child = doc.create_element("div");
-    doc.node_mut(hidden_child).unwrap().set_attr("id", "hidden-ancestor");
-    doc.node_mut(hidden_child).unwrap().set_attr("style", "width:200px;height:40px");
+    doc.node_mut(hidden_child)
+        .unwrap()
+        .set_attr("id", "hidden-ancestor");
+    doc.node_mut(hidden_child)
+        .unwrap()
+        .set_attr("style", "width:200px;height:40px");
     doc.append_child(hidden_parent, hidden_child).unwrap();
-    nodes.push(("hidden-ancestor", hidden_child, "div", false, true, "width:200px;height:40px"));
+    nodes.push((
+        "hidden-ancestor",
+        hidden_child,
+        "div",
+        false,
+        true,
+        "width:200px;height:40px",
+    ));
 
     let vis_hidden = doc.create_element("div");
-    doc.node_mut(vis_hidden).unwrap().set_attr("id", "visibility-hidden");
-    doc.node_mut(vis_hidden).unwrap().set_attr("style", "visibility:hidden;width:120px;height:30px");
+    doc.node_mut(vis_hidden)
+        .unwrap()
+        .set_attr("id", "visibility-hidden");
+    doc.node_mut(vis_hidden)
+        .unwrap()
+        .set_attr("style", "visibility:hidden;width:120px;height:30px");
     doc.append_child(body, vis_hidden).unwrap();
-    nodes.push(("visibility-hidden", vis_hidden, "div", false, false, "visibility:hidden;width:120px;height:30px"));
+    nodes.push((
+        "visibility-hidden",
+        vis_hidden,
+        "div",
+        false,
+        false,
+        "visibility:hidden;width:120px;height:30px",
+    ));
 
     Fixture { doc, nodes }
 }
@@ -112,8 +181,14 @@ fn w413_spec(persona: &fp::persona::Persona) -> serde_json::Value {
     for (id, node, tag, _own_hidden, hidden_by_ancestor, style) in &fixture.nodes {
         let sg = layout::stub::stub_geometry_for_node(&fixture.doc, *node, &cfg)
             .unwrap_or_else(|| panic!("stub geometry for {id}"));
-        let parent_id = fixture.doc.parent(*node).and_then(|p| id_by_node.get(&p).copied());
-        let offset_parent = sg.geom.offset_parent_node.and_then(|p| id_by_node.get(&p).copied());
+        let parent_id = fixture
+            .doc
+            .parent(*node)
+            .and_then(|p| id_by_node.get(&p).copied());
+        let offset_parent = sg
+            .geom
+            .offset_parent_node
+            .and_then(|p| id_by_node.get(&p).copied());
         let display = match tag {
             &"span" => "inline",
             _ => "block",
@@ -142,12 +217,19 @@ fn w413_spec(persona: &fp::persona::Persona) -> serde_json::Value {
     })
 }
 
-fn new_engine_ctx(engine: &str) -> (Box<dyn jsrt::engine::JsContextHandle>, Box<dyn jsrt::engine::JsEngine>) {
+fn new_engine_ctx(
+    engine: &str,
+) -> (
+    Box<dyn jsrt::engine::JsContextHandle>,
+    Box<dyn jsrt::engine::JsEngine>,
+) {
     use jsrt::engine::{JsEngine, JsRuntimeHandle, RuntimeOptions};
     match engine {
         "quickjs" => {
             let e = jsrt::backends::quickjs::QuickJsEngine;
-            let rt = e.new_runtime(RuntimeOptions::default()).expect("qjs runtime");
+            let rt = e
+                .new_runtime(RuntimeOptions::default())
+                .expect("qjs runtime");
             let ctx = rt.new_context().expect("qjs context");
             (ctx, Box::new(e))
         }
@@ -155,7 +237,9 @@ fn new_engine_ctx(engine: &str) -> (Box<dyn jsrt::engine::JsContextHandle>, Box<
             #[cfg(feature = "backend-jsc")]
             {
                 let e = jsrt::backends::jsc::JscEngine::new().expect("jsc engine");
-                let rt = e.new_runtime(RuntimeOptions::default()).expect("jsc runtime");
+                let rt = e
+                    .new_runtime(RuntimeOptions::default())
+                    .expect("jsc runtime");
                 let ctx = rt.new_context().expect("jsc context");
                 (ctx, Box::new(e))
             }
@@ -193,7 +277,11 @@ fn run_w396(engine_name: &str, source: &str) -> String {
     let _ = eval_json(&mut ctx, W396_MOCK, "mock.js");
     install_fp_prelude(engine.as_ref(), &mut *ctx, source);
     let _ = eval_json(&mut ctx, W396_PROBE_JS, "w420a_w396a_probe.js");
-    eval_json(&mut ctx, "JSON.stringify(globalThis.__w396_probe_out)", "probe-out.js")
+    eval_json(
+        &mut ctx,
+        "JSON.stringify(globalThis.__w396_probe_out)",
+        "probe-out.js",
+    )
 }
 
 fn w413_personas() -> Vec<(&'static str, fp::persona::Persona)> {
@@ -213,7 +301,8 @@ fn w413_personas() -> Vec<(&'static str, fp::persona::Persona)> {
         ),
         (
             "Chrome131Android(gen)",
-            PersonaGenerator::new(PersonaProfile::Chrome131Android, 0x9999_AAAA_BBBB_CCCC).generate(),
+            PersonaGenerator::new(PersonaProfile::Chrome131Android, 0x9999_AAAA_BBBB_CCCC)
+                .generate(),
         ),
     ]
 }
@@ -237,7 +326,11 @@ fn run_w413(engine_name: &str, _source: &str) -> String {
         );
         assert_eq!(r, "true", "W413A setup failed");
         install_fp_prelude(engine.as_ref(), &mut *ctx, &source);
-        let probe = eval_json(&mut ctx, "JSON.stringify(__kyScrapeProbe())", "w413-probe.js");
+        let probe = eval_json(
+            &mut ctx,
+            "JSON.stringify(__kyScrapeProbe())",
+            "w413-probe.js",
+        );
         let v: serde_json::Value = serde_json::from_str(&probe).expect("w413 probe json");
         out.insert(name.to_string(), v);
     }
@@ -258,8 +351,14 @@ fn diff_json(prefix: &str, a: &serde_json::Value, b: &serde_json::Value, out: &m
                 let p = format!("{prefix}.{k}");
                 match (ma.get(k), mb.get(k)) {
                     (Some(x), Some(y)) => diff_json(&p, x, y, out),
-                    (Some(x), None) => out.push(format!("{p}: full_compat={} | extraction=<absent>", trunc(x))),
-                    (None, Some(y)) => out.push(format!("{p}: full_compat=<absent> | extraction={}", trunc(y))),
+                    (Some(x), None) => out.push(format!(
+                        "{p}: full_compat={} | extraction=<absent>",
+                        trunc(x)
+                    )),
+                    (None, Some(y)) => out.push(format!(
+                        "{p}: full_compat=<absent> | extraction={}",
+                        trunc(y)
+                    )),
                     (None, None) => {}
                 }
             }
@@ -344,9 +443,15 @@ fn spawn_child(engine: &str, probe: &str, extraction: bool) -> String {
     );
     let start = "<<<W420A_JSON>>>";
     let end = "<<<END_W420A_JSON>>>";
-    let i = stdout.find(start).unwrap_or_else(|| panic!("no JSON marker in child stdout:\n{stdout}\n{stderr}"));
-    let j = stdout[i + start.len()..].find(end).unwrap_or_else(|| panic!("no end marker"));
-    stdout[i + start.len()..i + start.len() + j].trim().to_string()
+    let i = stdout
+        .find(start)
+        .unwrap_or_else(|| panic!("no JSON marker in child stdout:\n{stdout}\n{stderr}"));
+    let j = stdout[i + start.len()..]
+        .find(end)
+        .unwrap_or_else(|| panic!("no end marker"));
+    stdout[i + start.len()..i + start.len() + j]
+        .trim()
+        .to_string()
 }
 
 #[test]
@@ -374,7 +479,10 @@ fn w420a_extraction_probe_identity_diff0() {
                 ext_raw.len(),
                 d.len()
             );
-            if report {
+            // KYVELIX-W755A: always print the diff lines when there are any —
+            // the assert message points at this table, and a run without
+            // W420A_REPORT used to print nothing at all.
+            if report || !d.is_empty() {
                 for line in d.iter().take(400) {
                     eprintln!("DIFF | {engine} | {probe} | {line}");
                 }
@@ -382,5 +490,8 @@ fn w420a_extraction_probe_identity_diff0() {
             diffs += d.len();
         }
     }
-    assert_eq!(diffs, 0, "extraction-mode fp prelude probe identity DIFF (see table above)");
+    assert_eq!(
+        diffs, 0,
+        "extraction-mode fp prelude probe identity DIFF (see table above)"
+    );
 }
