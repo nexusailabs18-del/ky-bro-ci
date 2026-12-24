@@ -763,7 +763,10 @@ fn rule_accept_language_consistent(p: &Persona) -> Result<(), String> {
 }
 
 fn rule_device_memory_standard(p: &Persona) -> Result<(), String> {
-    let standard = [0.25, 0.5, 1.0, 2.0, 4.0, 8.0, 16.0];
+    // W757A: the spec caps `navigator.deviceMemory` at 8 (0.25/0.5/1/2/4/8).
+    // 16 was accepted here, which is how the Linux persona shipped a value no
+    // Chrome can report (W750A/W752A tell).
+    let standard = [0.25, 0.5, 1.0, 2.0, 4.0, 8.0];
     if !standard.iter().any(|&v| (v - p.device_memory).abs() < f32::EPSILON) {
         return Err(format!("Device memory {} not a standard value", p.device_memory));
     }
