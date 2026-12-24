@@ -128,13 +128,29 @@
   // regeneration is needed: the shipped QJS split blob resolves
   // `Object.defineProperty` at run time, so it sees this wrapper.
   //
-  // The guard also refuses a global whose name is not a JavaScript
-  // identifier. Such a name can only come from an engine bug, no page can
-  // ever observe it on Chrome, and it is a one-line tell (W763A found 31 of
-  // them — `NodeIteratorNod~eList` etc. — from a prelude name table that
-  // lost its line separators; that table is cdp-owned, the refusal here is
-  // the engine-side invariant). Refused names are recorded in
-  // `INT.__kyBadGlobalNames` so tests/diagnostics can report them.
+  // The guard also refuses a global name carrying the **W763A defect
+  // signature**: a `~` in the name. That character is what the prelude's
+  // Tier-2 once-getter table leaves behind when a `|` separator between two
+  // names is lost (`NodeIt~erator` + `Nod~eList`), and no browser ever
+  // produces such a global — it is a one-line engine tell. The prelude now
+  // filters the same signature at the source (W772A, `__kyTier2Once` skips an
+  // empty or `~`-bearing token), so this is the engine-side backstop and the
+  // refused names are recorded in `INT.__kyBadGlobalNames` for diagnostics.
+  //
+  // KYVELIX-WKA2 — every OTHER non-identifier name must be ALLOWED, because
+  // the Window object legitimately carries them and the dom prelude installs
+  // them through this very `defineProperty`:
+  //   * array indices — the window's own indexed properties are its child
+  //     browsing contexts (`window[0] === frames[0]`, `0 in window` is true
+  //     in Chrome; `__kyDefineNamedProp`);
+  //   * named access — `window['a-b']` / `window['x.y']` / `window['n:m']`
+  //     resolve to the element with that `id`/`name`, and Chrome exposes them
+  //     as own properties (`'a-b' in window` is true).
+  // Refusing those deleted `window[0]`/`window[1]` on every page with frames
+  // (WPT dom/nodes/insertion-removing-steps/frame-post-connection-steps) and
+  // every hyphen/dot/colon named-access global (measured: extras ON answered
+  // `'a-b' in window` = false, `__kyBadGlobalNames` = ["a-b","x.y","n:m"]
+  // where extras OFF answered true/true/true — WKA2).
   //
   // Cost: one identity compare for the overwhelmingly common
   // `defineProperty(someObject, name, …)` call; the name scan only runs for
@@ -145,7 +161,7 @@
   var HIDDEN_HOOKS = { __kyvelix_hit_test: 1, __kyTrustedDispatch: 1 };
   var HIDDEN_LIST = ['__kyvelix_hit_test', '__kyTrustedDispatch'];
   var hiddenLayer = null; // Window prototype layer, resolved lazily
-  var badNames = null; // non-identifier global names the guard refused
+  var badNames = null; // global names the guard refused (W763A `~` signature)
 
   function isGlobalTarget(o) {
     if (o === G) return true;
@@ -155,15 +171,6 @@
     if (p === null || p === Object.prototype) return false;
     hiddenLayer = p;
     return o === p;
-  }
-  function isIdentName(k) {
-    var c = k.charCodeAt(0);
-    if (!((c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c === 95 || c === 36 || c >= 128)) return false;
-    for (var i = 1; i < k.length; i++) {
-      c = k.charCodeAt(i);
-      if (!((c >= 65 && c <= 90) || (c >= 97 && c <= 122) || (c >= 48 && c <= 57) || c === 95 || c === 36 || c >= 128)) return false;
-    }
-    return true;
   }
   function refuseJunk(k) {
     if (badNames === null) { badNames = []; hide(INT, '__kyBadGlobalNames', badNames); }
@@ -180,7 +187,10 @@
         if (typeof d.value === 'function' && typeof INT[k] !== 'function') INT[k] = d.value;
         return true;
       }
-      if (!isIdentName(k)) return refuseJunk(k);
+      // KYVELIX-WKA2: only the W763A lost-separator signature is refused; a
+      // non-identifier name is otherwise a legal Window property (array index
+      // or named access — see the block comment above).
+      if (k.indexOf('~') >= 0) return refuseJunk(k);
       return false;
     }
     if (k.charCodeAt(0) === 95 && k.charCodeAt(1) === 95 && HIDDEN_HOOKS[k] === 1 && isGlobalTarget(o)) {
