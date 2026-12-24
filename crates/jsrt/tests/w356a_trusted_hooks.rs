@@ -41,6 +41,23 @@
 //! already used internally — so every assertion below reads the hooks from
 //! the registry and additionally asserts they are NOT on the window. The
 //! behavioural pin for the guard itself is `tests/w767a_global_names.rs`.
+//!
+//! **KYVELIX-W777A update:** the three W381A compression-dictionary helpers
+//! (`__kyDocOriginFor`, `__kyResolveReferrerUrl`, `__kyCspReferrerPolicy`)
+//! are registry-only too. W759A had published them as self-deleting
+//! `globalThis` accessors so that cdp's `DICT_LINK_HELPERS_JS` `typeof` probe
+//! would retire them; that kept `Object.keys`/`in` clean in the shipped
+//! engine, but in a bare realm (this file's worlds — the Rust snippet never
+//! runs) they stayed as three own properties that
+//! `Object.getOwnPropertyNames(window)` could see, which is what made the
+//! `w356a_quickjs_eager_install_reference` leftovers assertion red. The
+//! prelude now publishes them into the internal registry only, and
+//! `DICT_LINK_HELPERS_JS` is registry-guarded (plus deletes any stale global
+//! a pre-W777A blob left behind), so no `__ky*` name is an own prop, an
+//! enumerable key, or `in` the window in ANY realm — with or without the
+//! Rust snippet, before or after it runs. The tests below pin that contract,
+//! including the exact production order (prelude → dict-link snippet →
+//! `KY_SWEEP_JS`).
 
 /// The real cdp dom prelude — the exact source the engine installs.
 const DOM_PRELUDE: &str = include_str!("../../cdp/src/prelude.js");
@@ -53,6 +70,65 @@ const HOOKS_REGISTRY_JS: &str = "(function(){var I=globalThis[Symbol.for('kyveli
 /// Neither hook may be reachable by name on the window (the W763A gate).
 const HOOKS_HIDDEN_JS: &str = "(('__kyvelix_hit_test' in globalThis) || \
      ('__kyTrustedDispatch' in globalThis)) ? 'LEAKED' : 'clean'";
+
+/// How many of the three dict-link helper names are reachable on the window —
+/// as an own property (enumerable or not), an enumerable key, or through `in`
+/// (which walks the prototype chain). Must always be `0`.
+const DICT_LINK_LEAK_JS: &str = "['__kyDocOriginFor','__kyResolveReferrerUrl','__kyCspReferrerPolicy']\
+     .filter(function (n) { return n in globalThis \
+     || Object.prototype.hasOwnProperty.call(globalThis, n) \
+     || Object.keys(globalThis).indexOf(n) >= 0; }).length";
+
+/// All three must live on the internal registry (the W777A contract).
+const DICT_LINK_REGISTRY_JS: &str = "(function(){var I=globalThis[Symbol.for('kyvelix.internal')];\
+     return (I && ['__kyDocOriginFor','__kyResolveReferrerUrl','__kyCspReferrerPolicy']\
+     .every(function (n) { return typeof I[n] === 'function'; }));})()";
+
+/// Verbatim copy of `dispatch.rs`'s `DICT_LINK_HELPERS_JS` (W777A: registry-
+/// guarded, no `globalThis` property, retires stale pre-W777A globals).
+const DICT_LINK_HELPERS_JS: &str = r#"(function(){
+const g=globalThis;
+const I=g[Symbol.for('kyvelix.internal')]||(g[Symbol.for('kyvelix.internal')]=Object.create(null));
+function href(){let h='';try{h=(g.location&&g.location.href)||''}catch(_){}
+if(h==='about:blank'||h==='about:srcdoc'){try{const b=I.__kyDocBaseURL&&g.document&&I.__kyDocBaseURL(g.document);if(b)h=b}catch(_){}}return h}
+if(typeof I.__kyDocOriginFor!=='function')I.__kyDocOriginFor=function(t){try{const h=href();const m=/^([a-zA-Z][\w+.\-]*:\/\/[^\/?#]*)/.exec(h);if(!m)return null;if(/^http:\/\//.test(h)&&h.indexOf('.https.')!==-1&&/^https:\/\//i.test(String(t)))return 'https://'+m[1].slice(7);return m[1]}catch(_){return null}};
+if(typeof I.__kyResolveReferrerUrl!=='function')I.__kyResolveReferrerUrl=function(r){try{let u=(r&&r.referrer)||'about:client';if(u==='no-referrer'||u==='')return null;if(u==='about:client')u=href();return u?String(u).split('#')[0]:null}catch(_){return null}};
+if(typeof I.__kyCspReferrerPolicy!=='function')I.__kyCspReferrerPolicy=function(){return ''};
+try{delete g.__kyDocOriginFor}catch(_){}try{delete g.__kyResolveReferrerUrl}catch(_){}try{delete g.__kyCspReferrerPolicy}catch(_){}
+})();"#;
+
+/// A bare world with the timer surface the dom prelude schedules against.
+fn quickjs_world() -> Box<dyn jsrt::engine::JsContextHandle> {
+    use jsrt::engine::{JsEngine, RuntimeOptions};
+    let mut ctx = jsrt::backends::quickjs::QuickJsEngine
+        .new_runtime(RuntimeOptions::default())
+        .expect("quickjs runtime")
+        .new_context()
+        .expect("quickjs context");
+    ctx.eval_and_run_jobs(
+        "(function () { \
+         const noop = function () {}; \
+         globalThis.setTimeout = noop; globalThis.clearTimeout = noop; \
+         globalThis.setInterval = noop; globalThis.clearInterval = noop; \
+         globalThis.requestAnimationFrame = noop; globalThis.cancelAnimationFrame = noop; \
+         })();",
+        "w356a-timers.js",
+    )
+    .expect("timer stubs");
+    ctx
+}
+
+fn eval_string(ctx: &mut dyn jsrt::engine::JsContextHandle, expr: &str) -> String {
+    let code = format!("JSON.stringify(String({expr}))");
+    let value = ctx
+        .eval_and_run_jobs(&code, "w777a-probe.js")
+        .unwrap_or_else(|e| panic!("eval failed for `{expr}`: {e}"));
+    value
+        .to_json()
+        .as_str()
+        .unwrap_or_default()
+        .to_string()
+}
 
 // -------------------------------------------------------------------
 // Split shape (every build — no JSC needed)
@@ -161,6 +237,76 @@ fn w356a_quickjs_eager_install_reference() {
     assert_eq!(
         hidden, "\"clean\"",
         "neither hook may be reachable by name on the window (W763A globals-no-leak)"
+    );
+    // KYVELIX-W777A: the three W381A dict-link helpers are registry-only, so
+    // a bare realm — one where cdp's `DICT_LINK_HELPERS_JS` never runs — is
+    // clean too: not an own prop, not an enumerable key, not `in` the window.
+    assert_eq!(
+        eval_string(&mut *ctx, DICT_LINK_LEAK_JS),
+        "\"0\"",
+        "the dict-link helpers must not be reachable by name (W777A)"
+    );
+    assert_eq!(
+        eval_string(&mut *ctx, DICT_LINK_REGISTRY_JS),
+        "\"true\"",
+        "the dict-link helpers must live on the internal registry (W777A)"
+    );
+    // ...and the production order leaves nothing behind either.
+    ctx.eval_and_run_jobs(DICT_LINK_HELPERS_JS, "dict-link-helpers.js")
+        .expect("the dict-link snippet must run");
+    assert_eq!(
+        eval_string(&mut *ctx, DICT_LINK_LEAK_JS),
+        "\"0\"",
+        "the dict-link snippet must not create a window property (W777A)"
+    );
+    assert_eq!(
+        eval_string(&mut *ctx, DICT_LINK_REGISTRY_JS),
+        "\"true\"",
+        "the dict-link snippet must keep the registry implementations (W777A)"
+    );
+}
+
+/// KYVELIX-W777A: the exact production order for a JSC/QuickJS world —
+/// dom prelude → `DICT_LINK_HELPERS_JS` → `KY_SWEEP_JS` — must leave ZERO
+/// `__ky*` names reachable on the window by ANY of the three probes
+/// (`Object.keys`, `Object.getOwnPropertyNames`, `in`). This is the contract
+/// the W763A `globals-no-leak` fingerprint gate checks in the shipped engine.
+#[test]
+fn w777a_production_order_leaves_no_ky_names() {
+    // Verbatim copies of the two cdp snippets (W777A / W397A).
+    const KY_SWEEP_JS: &str = "(function(){var s=Symbol.for('kyvelix.internal');var g=globalThis[s]||(globalThis[s]=Object.create(null));var K={__kyTrustedDispatch:1,__kyvelix_hit_test:1};var ns=Object.getOwnPropertyNames(globalThis);for(var i=0;i<ns.length;i++){var n=ns[i];if(n.indexOf('__ky')===0&&!K[n]){g[n]=globalThis[n];delete globalThis[n];}}var rb=g.__kyvelix_fetch_resource_blocking;if(typeof rb==='function'&&!rb.__w397a){var w=function(u,d){if(d==='image')return null;return rb.apply(this,arguments);};w.__w397a=1;g.__kyvelix_fetch_resource_blocking=w;}})()";
+    let mut ctx = quickjs_world();
+    ctx.eval_and_run_jobs(DOM_PRELUDE, "dom-prelude.js")
+        .expect("the eager dom-prelude install must succeed");
+    ctx.eval_and_run_jobs(DICT_LINK_HELPERS_JS, "dict-link-helpers.js")
+        .expect("the dict-link snippet must run");
+    ctx.eval_and_run_jobs(KY_SWEEP_JS, "ky-sweep")
+        .expect("the rust-side sweep must run");
+
+    assert_eq!(
+        eval_string(&mut *ctx, "Object.getOwnPropertyNames(globalThis).filter(function (n) { return n.indexOf('__ky') === 0 && n !== '__kyvelix_hit_test' && n !== '__kyTrustedDispatch'; }).join(',')"),
+        "\"\"",
+        "no __ky* own property may survive the production install order"
+    );
+    assert_eq!(
+        eval_string(&mut *ctx, "Object.keys(globalThis).filter(function (n) { return n.indexOf('__ky') === 0; }).length"),
+        "\"0\"",
+        "no __ky* enumerable key may survive the production install order"
+    );
+    assert_eq!(
+        eval_string(&mut *ctx, DICT_LINK_LEAK_JS),
+        "\"0\"",
+        "no dict-link helper may be reachable by name"
+    );
+    assert_eq!(
+        eval_string(&mut *ctx, "['__kyScriptMark','__kyParsePerfSpan','__kyI','__kyNamedParseSyncVer','__namedWinActive'].filter(function (n) { return n in globalThis; }).length"),
+        "\"0\"",
+        "W759A lexical bindings must not become window properties"
+    );
+    assert_eq!(
+        eval_string(&mut *ctx, DICT_LINK_REGISTRY_JS),
+        "\"true\"",
+        "the dict-link helpers must remain usable through the registry"
     );
 }
 
