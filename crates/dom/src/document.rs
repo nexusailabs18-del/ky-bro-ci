@@ -1289,6 +1289,15 @@ impl Document {
         if self.arena.node(child).is_none() || self.arena.node(parent).is_none() {
             return Err(DomError::NotFound);
         }
+        // KYVELIX-W631A: reject an inclusive ancestor of `parent` as the child.
+        // The document element has no parent column (it lives in
+        // `document_children`), so the detached check above cannot catch it;
+        // without this guard `parent.appendChild(documentElement)` on a
+        // descendant builds a cycle and every later ancestor/pre-order walk
+        // (propagate_connected, next_preorder_within, …) spins forever.
+        if child == parent || self.is_ancestor_of(child, parent) {
+            return Err(DomError::HierarchyRequest);
+        }
         self.append_child_unchecked(parent, child, is_connected);
         Ok(())
     }
@@ -1418,6 +1427,12 @@ impl Document {
         }
         if self.arena.node(child).is_none() || self.arena.node(parent).is_none() {
             return Err(DomError::NotFound);
+        }
+        // KYVELIX-W631A: same inclusive-ancestor guard as `append_child` —
+        // inserting an ancestor (notably the parent-less document element)
+        // under its own descendant would create a tree cycle.
+        if child == parent || self.is_ancestor_of(child, parent) {
+            return Err(DomError::HierarchyRequest);
         }
         let pre = self.scan_cache_checkpoint();
         let ref_child = match ref_child {
