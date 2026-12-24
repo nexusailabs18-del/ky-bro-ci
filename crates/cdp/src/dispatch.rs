@@ -2857,6 +2857,49 @@ fn native_dom_universal() -> bool {
     )
 }
 
+/// KYVELIX-WKA21: restore the W769A broad heavy-JS skip (escape hatch). Off by
+/// default — the default now attempts native for heavy *SSR* pages and only
+/// keeps the JS shim for the predicted Next.js client-wipe class below.
+fn native_dom_skip_heavy() -> bool {
+    matches!(
+        std::env::var("KYVELIX_NATIVE_DOM_SKIP_HEAVY").as_deref(),
+        Ok("1") | Ok("true") | Ok("on") | Ok("yes")
+    )
+}
+
+/// KYVELIX-WKA21: predicted **Next.js client-wipe** document.
+///
+/// WKA14 proved the universal native arm is correct on SSR-heavy pages
+/// (aliexpress −78 %, usa.gov −44 %, github −19 %) but WRONG on framework
+/// pages that hydrate on `DOMContentLoaded` and *wipe* their server-rendered
+/// DOM: react.dev, nextjs.org and vercel.com all end as tiny shells / timeouts
+/// because the native realm answers unmodelled names `undefined` post-DCL, so
+/// the framework discards the SSR tree and the rebuild produces nothing under
+/// native. Those three are all **Next.js** (`/_next/`, `id="__next"`,
+/// `__NEXT_DATA__`, `self.__next_f`). Detecting that framework lets the default
+/// arm keep the correct, fast JS-shim path for the wipe class while serving
+/// every other page — heavy SSR or light — from the arena.
+///
+/// This is a *predictor*, not a probe: WKA14 measured that the wipe happens
+/// LATE on vercel (after >2 s of pumping; only a 4 s continuous window caught
+/// it, at 6.2 s total — worse than the shim). A cheap byte scan for the
+/// Next.js hydration markers is O(n) once and costs nothing on the SSR pages
+/// that keep the native win.
+fn wka4_next_client_wipe(html: &str) -> bool {
+    // Fast reject: most pages carry none of these.
+    const MARKERS: [&[u8]; 5] = [
+        b"/_next/",
+        b"id=\"__next\"",
+        b"id='__next'",
+        b"__NEXT_DATA__",
+        b"__next_f",
+    ];
+    let b = html.as_bytes();
+    MARKERS
+        .iter()
+        .any(|m| b.windows(m.len()).any(|w| w == *m))
+}
+
 /// KYVELIX-WKA4: the native-DOM content gate (default ON; `=0` disables it).
 fn native_dom_content_gate() -> bool {
     !matches!(
@@ -2939,6 +2982,48 @@ const KY_WKA4_VISIBLE_TEXT_JS: &str = r#"(function(){
   };
   w(b);
   return n;
+})()"#;
+
+/// KYVELIX-WKA14: default wall-clock cap for the WKA4 post-load wipe probe.
+///
+/// WKA4 shipped 120 ms. On the WKA4 pin that missed nextjs.org by ~30 ms: its
+/// hydration timer chain collapses the SSR text (`3678 -> 65` chars) only
+/// after ~150 ms of pumping, so 120 ms reported "no wipe" and the page shipped
+/// the framework error shell (`<html id="__next_error__">`).
+///
+/// The window is CONTINUOUS on purpose. WKA14 measured an "exit early once
+/// the page stops firing timers" variant: it stops at ~200 ms, i.e. BEFORE a
+/// hydrated SSR app (vercel.com) reaches its own collapse, so the native realm
+/// stayed and the page was later extracted as a 20-char shell (30 s timeout).
+/// A continuous window is the only shape that observes the wipe for both
+/// classes, so the budget is paid on heavy pages and `KYVELIX_NATIVE_DOM_WIPE_MS`
+/// remains the tuning knob (`0` = single no-pump read, WKA4 behaviour).
+const WKA4_WIPE_BUDGET_MS: u64 = 1200;
+
+/// KYVELIX-WKA14: one wipe-probe round — the JS-visible text length (the same
+/// walk as [`KY_WKA4_VISIBLE_TEXT_JS`]) AND one page pump round, whose firing
+/// count is returned for diagnostics (`KYVELIX_NATIVE_DOM_DEBUG`).
+const KY_WKA4_WIPE_STEP_JS: &str = r#"(function(){
+  var I = globalThis[Symbol.for('kyvelix.internal')] || (globalThis[Symbol.for('kyvelix.internal')] = Object.create(null));
+  var n = 0, b = document.body;
+  if (b) {
+    var w = function (r) {
+      var k; try { k = r.childNodes || []; } catch (e) { return; }
+      for (var i = 0; i < k.length; i++) {
+        var x = k[i]; if (!x) continue;
+        if (x.nodeType === 3) { n += String(x.nodeValue || '').replace(/\s+/g, ' ').trim().length; continue; }
+        if (x.nodeType !== 1) continue;
+        var t = String(x.localName || x.nodeName || '').toLowerCase();
+        if (t === 'script' || t === 'style' || t === 'noscript' || t === 'template') continue;
+        try { if (x.hasAttribute && x.hasAttribute('hidden')) continue; } catch (e) {}
+        w(x);
+      }
+    };
+    w(b);
+  }
+  var fired = 0;
+  try { if (typeof I.__kyvelix_pump_timers === 'function') fired = I.__kyvelix_pump_timers() | 0; } catch (e) {}
+  return [n, fired];
 })()"#;
 
 /// KYVELIX-W405A: opt-in visual-resource block for extraction replay mode B.
@@ -9205,21 +9290,31 @@ impl Dispatcher {
         // KYVELIX-WKA4: inline-visible text of the parsed document, measured
         // by the content gate (used by the wipe check after the native load).
         let mut __wka4_before_text: usize = 0;
+        // KYVELIX-WKA21: the predicted Next.js client-wipe class keeps the JS
+        // shim; every other page (heavy SSR or light) is served from the arena
+        // by default. Computed once from the raw HTML.
+        let __wka21_next_wipe = wka4_next_client_wipe(html);
         let __native_dom = __extract
             && !__w431_defer
             && __w431_html
             && crate::native_dom::native_dom_enabled(__extract)
-            // KYVELIX-W769A/WKA4: heavy-JS pages keep the JS shim by
-            // DEFAULT. Measured (WKA4 builds 68240dfe/1c97c54e): the native
-            // path is a large win on SSR pages (usa.gov −56 %, aliexpress
-            // −55 %, vercel −38 %, nextjs −21 %) but a client-rendered page
-            // that WIPES its server-rendered DOM on a timer cannot be
-            // observed before DCL without pumping the page's timers early,
-            // which broke nextjs.org (68-char shell). react.dev therefore
-            // ended at 0 extracted chars. The universal attempt is kept
-            // behind `KYVELIX_NATIVE_DOM_UNIVERSAL=1` (with the wipe probe)
-            // until the probe can run after the DCL lane.
-            && !(w769a_heavy_js_doc(html) && !native_dom_heavy_forced() && !native_dom_universal())
+            // KYVELIX-WKA21 (supersedes W769A/WKA4): native DOM is the DEFAULT
+            // for extraction-mode pages, heavy or not. Measured (WKA14): the
+            // native arena is a large, correct win on SSR pages (aliexpress
+            // −78 %, usa.gov −44 %, github −19 %) and the old broad heavy-JS
+            // skip was keeping those on the slow JS-DOM re-tokenise. The ONE
+            // class that must stay on the shim is the Next.js client-wipe
+            // family (react.dev / nextjs.org / vercel.com): they hydrate on
+            // DCL and wipe the SSR tree, and the wipe lands too late for a
+            // cheap post-load probe to catch (WKA14: 4 s window ⇒ 6.2 s,
+            // worse than the shim). `KYVELIX_NATIVE_DOM_UNIVERSAL=1` /
+            // `KYVELIX_NATIVE_DOM_HEAVY=1` still force the native attempt
+            // (measurement), and `KYVELIX_NATIVE_DOM_SKIP_HEAVY=1` restores
+            // the old broad heavy skip.
+            && !(__wka21_next_wipe && !native_dom_heavy_forced() && !native_dom_universal())
+            && !(native_dom_skip_heavy()
+                && w769a_heavy_js_doc(html)
+                && !native_dom_heavy_forced())
             && iframe_srcs.is_empty()
             // Content gate: native only when the HTML already carries visible
             // text, OR the page is not script-heavy (< 8 scripts: a tiny fixture/anchor
@@ -9976,46 +10071,83 @@ impl Dispatcher {
                     // TIMER, so the probe pumps the page's own timer/microtask
                     // queue in short slices (early exit the moment the text
                     // collapses). Script-heavy pages only: light pages pay
-                    // nothing. Measured (WKA4, build 68240dfe): the wipe is
-                    // already visible at commit for react.dev (before 7565 ->
-                    // after 0), so the default budget is **0 ms** — pumping
-                    // the page's timers HERE broke nextjs.org (its hydration
-                    // ran before the DCL lane and left a 68-char shell).
-                    // `KYVELIX_NATIVE_DOM_WIPE_MS=N` opts into an N-ms pump.
+                    // nothing.
+                    //
+                    // KYVELIX-WKA14: the budget is **adaptive**, not a fixed
+                    // wall-clock slice. WKA4 shipped 120 ms, which is enough
+                    // for react.dev (its wipe is already visible at commit) but
+                    // NOT for nextjs.org: measured on the WKA4 pin
+                    // (`f992fa9b`), `KYVELIX_NATIVE_DOM_WIPE_MS=120` reports
+                    // `text_before=3678 text_after=4113` (no wipe seen, the
+                    // page keeps the SSR text through the probe and collapses
+                    // to 65 chars ~150 ms of pumping later, leaving the
+                    // `This page couldn't load` shell), while `=150` and `=300`
+                    // both see the collapse and fall back to the shim
+                    // (nextjs.org 4,294 chars, DCL 1.85-2.19 s). WKA14 therefore
+                    // runs a CONTINUOUS window (`WKA4_WIPE_BUDGET_MS`) instead of
+                    // WKA4's 120 ms slice. A "stop as soon as the page stops
+                    // firing timers" variant was measured and REJECTED: it stops
+                    // at ~200 ms, before a hydrated SSR app (vercel.com) reaches
+                    // its own collapse, so the native realm stayed and the page
+                    // was extracted as a 20-char shell (30 s timeout).
+                    // `KYVELIX_NATIVE_DOM_WIPE_MS=0` (or a non-heavy page)
+                    // restores the single no-pump read.
                     let __wka4_heavy = js_hints_from_html(html).script_count >= 8;
                     let __wka4_ms = std::env::var("KYVELIX_NATIVE_DOM_WIPE_MS")
                         .ok()
                         .and_then(|v| v.parse::<u64>().ok())
-                        .unwrap_or(0);
+                        .unwrap_or(WKA4_WIPE_BUDGET_MS);
+                    let __wka4_start = std::time::Instant::now();
                     let __wka4_deadline = if __wka4_heavy {
-                        Some(std::time::Instant::now() + std::time::Duration::from_millis(__wka4_ms))
+                        Some(__wka4_start + std::time::Duration::from_millis(__wka4_ms))
                     } else {
                         None
                     };
-                    loop {
-                        __wka4_after_text = locked
-                            .context
-                            .eval(KY_WKA4_VISIBLE_TEXT_JS, "ky-wka4-visible-text")
-                            .ok()
-                            .and_then(|h| h.to_json().as_u64())
-                            .map(|n| n as usize)
-                            .unwrap_or(usize::MAX);
-                        if __wka4_after_text != usize::MAX
-                            && __wka4_after_text * 2 < __wka4_before_text
-                        {
-                            __wka4_wiped = true;
-                            break;
-                        }
-                        match __wka4_deadline {
-                            Some(dl) if std::time::Instant::now() < dl => {
-                                let _ = locked.context.eval(
-                                    "if ((globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null))).__kyvelix_pump_timers) (globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null))).__kyvelix_pump_timers();",
-                                    "wka4-pump",
-                                );
+                    // First read: no page timer runs (a document already wiped
+                    // at commit is caught without executing any page code).
+                    __wka4_after_text = locked
+                        .context
+                        .eval(KY_WKA4_VISIBLE_TEXT_JS, "ky-wka4-visible-text")
+                        .ok()
+                        .and_then(|h| h.to_json().as_u64())
+                        .map(|n| n as usize)
+                        .unwrap_or(usize::MAX);
+                    if __wka4_after_text != usize::MAX
+                        && __wka4_after_text * 2 < __wka4_before_text
+                    {
+                        __wka4_wiped = true;
+                    }
+                    if !__wka4_wiped {
+                        if let Some(dl) = __wka4_deadline {
+                            while std::time::Instant::now() < dl {
+                                // One pump round; the returned `fired` count is
+                                // diagnostic only (WKA4_WIPE_BUDGET_MS explains
+                                // why the window is continuous).
+                                let (text, _fired) = locked
+                                    .context
+                                    .eval(KY_WKA4_WIPE_STEP_JS, "ky-wka4-pump")
+                                    .ok()
+                                    .and_then(|h| {
+                                        let v = h.to_json();
+                                        let a = v.as_array()?;
+                                        Some((
+                                            a.first().and_then(|x| x.as_u64()).map(|n| n as usize),
+                                            a.get(1).and_then(|x| x.as_u64()).unwrap_or(0),
+                                        ))
+                                    })
+                                    .unwrap_or((None, 0));
+                                if let Some(t) = text {
+                                    __wka4_after_text = t;
+                                }
+                                if __wka4_after_text != usize::MAX
+                                    && __wka4_after_text * 2 < __wka4_before_text
+                                {
+                                    __wka4_wiped = true;
+                                    break;
+                                }
                                 let _ = locked.context.run_jobs();
                                 std::thread::sleep(std::time::Duration::from_millis(8));
                             }
-                            _ => break,
                         }
                     }
                     if __wka4_wiped
