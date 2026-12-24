@@ -2782,7 +2782,16 @@ impl Client {
             Some(mut c) => {
                 // KYVELIX-W339A: a pooled keep-alive pays no connect/TLS phase.
                 hop.mark_pooled();
-                match c.roundtrip(req, &mut *sink) {
+                // KYVELIX-W690A: count the body bytes this hop hands to the
+                // caller's sink. A pooled stale-retry is only sound while
+                // NOTHING of the response has been observed yet — see
+                // [`stale_retry_allowed`].
+                let sink_bytes = std::cell::Cell::new(0usize);
+                let mut counting_sink = |chunk: &[u8]| {
+                    sink_bytes.set(sink_bytes.get().saturating_add(chunk.len()));
+                    (*sink)(chunk);
+                };
+                match c.roundtrip(req, &mut counting_sink) {
                     Ok(r) => {
                         let ttfb = c.take_first_byte_latency();
                         let headers_at = c.take_headers_at();
@@ -2802,12 +2811,27 @@ impl Client {
                     // the pool): retry ONCE on a fresh socket — and only for
                     // idempotent methods, since the request bytes may already have
                     // been delivered to a server that then hung up.
-                    Err(ref e) if is_stale_conn_error(e) && is_idempotent(&req.method) => {
+                    //
+                    // KYVELIX-W690A: ALSO only when no part of the response has
+                    // been observed yet (no head parsed, no body byte handed to
+                    // the sink). An `Interrupted`/`UnexpectedEof` that escapes
+                    // after the head and after body chunks reached the sink would
+                    // otherwise re-run the request on a fresh socket and append
+                    // the whole body a second time to the caller's buffer. This
+                    // mirrors the W457A 0-RTT arm below, which gates on
+                    // `take_headers_at().is_none()` alone.
+                    Err(e) => {
+                        let no_head = c.take_headers_at().is_none();
+                        if !stale_retry_allowed(&e, &req.method, no_head, sink_bytes.get()) {
+                            // Any other error evicts the connection with it (the
+                            // `Conn` is dropped, never returned to the pool).
+                            return Err(e);
+                        }
                         // The stale conn is evicted here: `c` is shadowed and dropped.
                         hop.stale_retry = true;
                         hop.reset_connection_marks();
                         let (mut c, _) = self.open_with_proxy(&req.url, proxy, hop, false)?;
-                        let r = c.roundtrip(req, &mut *sink)?;
+                        let r = c.roundtrip(req, &mut counting_sink)?;
                         let ttfb = c.take_first_byte_latency();
                         let headers_at = c.take_headers_at();
                         self.absorb_early_hints(&mut c);
@@ -2820,9 +2844,6 @@ impl Client {
                         }
                         r
                     }
-                    // Any other error evicts the connection with it (the `Conn` is
-                    // dropped, never returned to the pool).
-                    Err(e) => return Err(e),
                 }
             }
             None => {
@@ -4004,13 +4025,47 @@ fn is_stale_conn_error(e: &NetError) -> bool {
     match e {
         NetError::Io(io) => matches!(
             io.kind(),
-            ErrorKind::UnexpectedEof | ErrorKind::ConnectionReset | ErrorKind::BrokenPipe
+            ErrorKind::UnexpectedEof
+                | ErrorKind::ConnectionReset
+                | ErrorKind::BrokenPipe
+                // KYVELIX-W682A: EINTR. The JSC API lock SIGUSR1-suspends peer
+                // threads, so a blocking read/write on a pooled socket can be
+                // interrupted mid-request. It carries no evidence about
+                // whether the peer saw the request, so it takes the same
+                // idempotent-only fresh-socket retry as a stale keep-alive
+                // (the h1 response reader already retries EINTR in place —
+                // see `h1::H1Conn::fill`; this covers every remaining hop).
+                | ErrorKind::Interrupted
         ),
         NetError::MalformedHttp(m) => {
             m.starts_with("EOF") || m.starts_with("h2 connection sent GOAWAY")
         }
         _ => false,
     }
+}
+
+/// KYVELIX-W690A: whether a pooled-connection error may be replayed on a fresh
+/// socket. `is_stale_conn_error` says the error *kind* is one a dead idle
+/// connection produces; this adds the two conditions that make a replay
+/// observationally safe:
+///
+/// * `no_response_head` — the peer never completed a response head for this
+///   request (caller passes `Conn::take_headers_at().is_none()`), and
+/// * `sink_bytes == 0` — no body byte has been handed to the caller's sink.
+///
+/// Without them, an `Interrupted`/`UnexpectedEof` raised *after* the head and
+/// *after* body chunks reached the sink would re-send an idempotent GET on a
+/// fresh socket and the caller would receive the body prefix twice (the first
+/// attempt's bytes are already in its buffer, the retry appends the whole
+/// body again). Retrying is also gated on idempotency, since the request may
+/// already have been processed.
+fn stale_retry_allowed(
+    e: &NetError,
+    method: &str,
+    no_response_head: bool,
+    sink_bytes: usize,
+) -> bool {
+    is_stale_conn_error(e) && is_idempotent(method) && no_response_head && sink_bytes == 0
 }
 
 /// KYVELIX-W69: bound on TOTAL idle pooled connections per client. Before
@@ -4695,6 +4750,90 @@ mod tests {
         let (r2, _) = client.fetch(Request::get(url.clone())).unwrap();
         assert_eq!(r2.body, b"no-cookie");
         drop(server);
+    }
+
+    // -------------------------------------------------------------------
+    // KYVELIX-W690A: the pooled stale-retry is gated on "no response bytes
+    // yet". A replay after the head and body chunks reached the sink would
+    // append the body prefix a second time to the caller's buffer.
+    // -------------------------------------------------------------------
+
+    /// The guard itself: a stale-classified error is replayable only for an
+    /// idempotent method, with no response head parsed and no sink byte
+    /// written.
+    #[test]
+    fn stale_retry_only_before_any_response_byte() {
+        let rst = NetError::Io(std::io::Error::from(ErrorKind::ConnectionReset));
+        let eintr = NetError::Io(std::io::Error::from(ErrorKind::Interrupted));
+        let eof = NetError::Io(std::io::Error::from(ErrorKind::UnexpectedEof));
+        let mid_body = NetError::MalformedHttp("unexpected EOF inside body".into());
+        // The stale cases still retry when NOTHING of the response was seen…
+        assert!(stale_retry_allowed(&rst, "GET", true, 0));
+        assert!(stale_retry_allowed(&eintr, "HEAD", true, 0));
+        assert!(stale_retry_allowed(&eof, "get", true, 0));
+        // …but never once a head was parsed…
+        assert!(!stale_retry_allowed(&rst, "GET", false, 0));
+        assert!(!stale_retry_allowed(&eintr, "GET", false, 0));
+        // …nor after a single body byte reached the sink…
+        assert!(!stale_retry_allowed(&rst, "GET", true, 1));
+        assert!(!stale_retry_allowed(&eintr, "GET", false, 5));
+        // …nor for a non-idempotent method (POST must never be re-sent)…
+        assert!(!stale_retry_allowed(&rst, "POST", true, 0));
+        // …and a mid-body EOF is not stale in the first place.
+        assert!(!stale_retry_allowed(&mid_body, "GET", true, 0));
+    }
+
+    /// A pooled keep-alive that dies after the head and half the body must
+    /// surface the error with the prefix delivered EXACTLY once — no fresh
+    /// connection, no replayed request, no duplicated bytes.
+    #[test]
+    fn pooled_partial_body_is_not_replayed() {
+        use std::io::{Read, Write};
+        use std::net::TcpListener;
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let server = std::thread::spawn(move || {
+            let Ok((mut s, _)) = listener.accept() else {
+                return;
+            };
+            let mut buf = [0u8; 4096];
+            // Request #1: a complete keep-alive answer, so the conn is pooled.
+            let _ = s.read(&mut buf);
+            let _ = s.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok");
+            let _ = s.flush();
+            // Request #2 on the SAME pooled socket: head + half the body, then
+            // close, so the read ends in a truncated body.
+            let _ = s.read(&mut buf);
+            let _ = s.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\nabcde");
+            let _ = s.flush();
+            drop(s);
+            // A replay would open a NEW connection here; give it a moment.
+            let _ = listener.set_nonblocking(true);
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            let _ = tx.send(listener.accept().is_ok());
+        });
+        let mut client = Client::new(ClientConfig::default()).unwrap();
+        let url = Url::parse(&format!("http://127.0.0.1:{port}/")).unwrap();
+        let (r1, _) = client.fetch(Request::get(url.clone())).unwrap();
+        assert_eq!(r1.body, b"ok");
+        let mut streamed = Vec::new();
+        let err = client
+            .fetch_streaming(Request::get(url), &mut |c: &[u8]| streamed.extend_from_slice(c))
+            .expect_err("a truncated body is an error, never a replay");
+        assert!(
+            err.to_string().contains("unexpected EOF"),
+            "expected the mid-body EOF to surface, got {err}"
+        );
+        assert_eq!(
+            streamed, b"abcde",
+            "the body prefix must be handed to the sink exactly once"
+        );
+        let reconnected = rx
+            .recv_timeout(std::time::Duration::from_secs(5))
+            .expect("server thread must report");
+        assert!(!reconnected, "the request must NOT be re-sent on a new socket");
+        let _ = server.join();
     }
 
     // -------------------------------------------------------------------
