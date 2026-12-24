@@ -290,15 +290,19 @@ struct FixtureRef {
 
 // Captured from the JS DOM shim (existing engine, JSC) against the W405A
 // fixtures served over loopback; these are the reference outputs the native
-// fast path is compared with.
+// fast path is compared with. KYVELIX-W760A: the reference strings are
+// whitespace-normalized page text — the inline `<script>` source the pre-W758A
+// capture appended to `static` is gone (scripts never contribute visible text)
+// and the rendered extraction text carries block line breaks, so both sides are
+// compared through `norm_ws` below.
 const REFS: &[FixtureRef] = &[
     FixtureRef {
         name: "static",
         port: 18931,
         title: "W405A Static Fixture",
-        text: "STATIC-FIXTURE-MARKER background-box link one link two inline-ran globalThis.__fixtureInlineRan = true; var el=document.getElementById('script-status'); if(el) el.textContent='inline-ran';",
-        visible_inline: "STATIC-FIXTURE-MARKER background-box link one link two inline-ran globalThis.__fixtureInlineRan = true; var el=document.getElementById('script-status'); if(el) el.textContent='inline-ran';",
-        visible_css: "STATIC-FIXTURE-MARKER background-box link one link two inline-ran globalThis.__fixtureInlineRan = true; var el=document.getElementById('script-status'); if(el) el.textContent='inline-ran';",
+        text: "STATIC-FIXTURE-MARKER background-box link one link two inline-ran",
+        visible_inline: "STATIC-FIXTURE-MARKER background-box link one link two inline-ran",
+        visible_css: "STATIC-FIXTURE-MARKER background-box link one link two inline-ran",
         links_inline: &[
             ("/page2.html", "http://127.0.0.1:18931/page2.html", "link one"),
             ("/page3.html", "http://127.0.0.1:18931/page3.html", "link two"),
@@ -431,8 +435,14 @@ fn w422a_parity_w405a_fixtures_against_js_shim_reference() {
                 // Hydration script only sets an attribute: raw text and
                 // inline-visible text match the JS shim exactly. CSS class
                 // hiding differs (unresolved natively).
-                assert_eq!(raw.text, r.text, "ssr raw text parity");
-                assert_eq!(vis.text, r.visible_inline, "ssr inline-visible parity");
+                // W760A: both sides whitespace-normalized (the rendered text
+                // carries block line breaks, the capture was single-line).
+                assert_eq!(norm_ws(&raw.text), norm_ws(r.text), "ssr raw text parity");
+                assert_eq!(
+                    norm_ws(&vis.text),
+                    norm_ws(r.visible_inline),
+                    "ssr inline-visible parity"
+                );
                 assert!(r.visible_inline.contains("HIDDEN_CLASS_TOKEN"));
                 assert!(!r.visible_css.contains("HIDDEN_CLASS_TOKEN"));
                 assert!(e.css_visibility_unresolved, "ssr CSS hazard flagged");
@@ -442,9 +452,17 @@ fn w422a_parity_w405a_fixtures_against_js_shim_reference() {
                 // native pre-script text equals the shim text up to that one
                 // script mutation (reported honestly).
                 let expected = r.text.replacen("inline-ran", "pending", 1);
-                assert_eq!(raw.text, expected, "static raw text diff = script mutation only");
+                assert_eq!(
+                    norm_ws(&raw.text),
+                    norm_ws(&expected),
+                    "static raw text diff = script mutation only"
+                );
                 let exp_vis = r.visible_inline.replacen("inline-ran", "pending", 1);
-                assert_eq!(vis.text, exp_vis, "static visible diff = script mutation only");
+                assert_eq!(
+                    norm_ws(&vis.text),
+                    norm_ws(&exp_vis),
+                    "static visible diff = script mutation only"
+                );
                 assert!(e.has_scripts, "static script hazard flagged");
             }
             "spa" => {

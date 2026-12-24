@@ -106,9 +106,14 @@
     out.window_tag = Object.prototype.toString.call(win);
     out.window_touch = ['ontouchstart','ontouchend','ontouchmove','ontouchcancel'].map(k => [k, k in win]);
     if (win.visualViewport) grab('visualViewport', win.visualViewport, ['width','height','scale','offsetLeft','offsetTop','pageLeft','pageTop']);
+    // KYVELIX-W757A: `chrome.runtime` is ABSENT in Chrome 131 on a plain page
+    // (measured: Object.keys(window.chrome) === ["loadTimes","csi","app"]), so
+    // fp no longer fabricates it. The probe must tolerate the absence — the
+    // identity comparison still sees ser(undefined) === ['undef'] in every
+    // world, so W420A's DIFF 0 contract is unchanged.
     out.window_chrome = win.chrome && {
       keys: Object.keys(win.chrome), frozen: Object.isFrozen(win.chrome), runtime_frozen: Object.isFrozen(win.chrome.runtime),
-      desc: desc(win, 'chrome'), app: win.chrome.app, rt: {sendMessage: ser(win.chrome.runtime.sendMessage), connect: ser(win.chrome.runtime.connect), getManifest: ser(win.chrome.runtime.getManifest), getURL: ser(win.chrome.runtime.getURL), id: win.chrome.runtime.id},
+      desc: desc(win, 'chrome'), app: win.chrome.app, rt: {sendMessage: ser(win.chrome.runtime?.sendMessage), connect: ser(win.chrome.runtime?.connect), getManifest: ser(win.chrome.runtime?.getManifest), getURL: ser(win.chrome.runtime?.getURL), id: win.chrome.runtime?.id},
       loadTimes: ser(win.chrome.loadTimes), csi: ser(win.chrome.csi)
     };
     if (typeof win.matchMedia === 'function') {
