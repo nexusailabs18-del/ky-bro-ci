@@ -55,6 +55,10 @@ pub mod jobs;
 /// deterministic panic. Compiled out entirely in release builds.
 #[cfg(debug_assertions)]
 mod liveness;
+/// KYVELIX-WKA13 — the engine memory guard: one hostile page must not be
+/// able to allocate the engine (or the host) to death. Budget knob is
+/// `KYVELIX_JS_MEMORY_LIMIT_MB` (default 1024 MiB on the engine path).
+pub mod mem_guard;
 pub mod modules;
 pub mod prelude_disk;
 pub mod profile;
@@ -69,6 +73,38 @@ pub mod test262;
 pub mod selector;
 pub mod value;
 pub mod workers;
+/// KYVELIX-WKA25 — is the host-fn reply marshalling fast path enabled?
+///
+/// The seam hands a host function's reply across as a `serde_json::Value`.
+/// Turning that tree into a JS value is the half of a host round trip the
+/// engine owns, and a DOM-heavy page pays it tens of thousands of times.
+/// Two fast paths exist for it, both behind this one switch:
+///
+/// * QuickJS: a wide compound reply (an object with ≥8 keys, an array with
+///   ≥32 elements) is built by QuickJS's own JSON parser in one call
+///   instead of N atom-interning property definitions.
+/// * JSC: a flat array of scalars (the `[slot, gen, slot, gen, …]` handle
+///   list every `querySelectorAll` returns) is built with one
+///   `JSObjectMakeArray` instead of a serialise-to-text + parse round trip.
+///
+/// `KYVELIX_HOST_JSON_NATIVE=0|false|off|no` disables both, which is the
+/// A/B control for measuring the change on one artifact (and an operator
+/// escape hatch). Default: on.
+pub fn host_json_native() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| match std::env::var_os("KYVELIX_HOST_JSON_NATIVE") {
+        None => true,
+        Some(v) => {
+            let s = v.to_string_lossy();
+            !(s.is_empty()
+                || s == "0"
+                || s.eq_ignore_ascii_case("false")
+                || s.eq_ignore_ascii_case("off")
+                || s.eq_ignore_ascii_case("no"))
+        }
+    })
+}
+
 /// KYVELIX-W737A — per-world QuickJS allocator (`JS_NewRuntime2` +
 /// `JSMallocFunctions`, mmap slabs released wholesale at runtime free).
 /// See the module docs for the W695A/W697A closed-tab retention evidence.
