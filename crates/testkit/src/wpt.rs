@@ -1864,7 +1864,7 @@ impl WptRunner {
                             None => note,
                         });
                     }
-                    BaselineVerdict::Matches | BaselineVerdict::NotTracked => {}
+                    BaselineVerdict::Matches => {}
                 }
             }
 
@@ -2343,8 +2343,6 @@ fn sanitize_baseline(map: &mut HashMap<String, TestStatus>) -> usize {
 /// bookkeeping drifting again.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum BaselineVerdict {
-    /// No baseline entry — nothing to compare, keep the raw observed status.
-    NotTracked,
     /// Observed matches (or improves on) the baseline — keep the raw status.
     Matches,
     /// Baseline promised `Pass` but the test observed a non-`Pass` status:
@@ -2357,12 +2355,14 @@ enum BaselineVerdict {
 
 /// KYVELIX-WKA10: classify a raw observed status against its baseline entry.
 ///
+/// Only called when a baseline entry exists (the caller checks
+/// `self.baseline.get`), so there is no "untracked" arm here.
+///
 /// Matrix (raw observations are only `Pass`/`Fail` on the non-manual path;
 /// `Skip` is handled before classification but kept total here):
 ///
 /// | baseline    | observed | verdict      |
 /// |-------------|----------|--------------|
-/// | (absent)    | any      | NotTracked   |
 /// | Pass        | Pass     | Matches      |
 /// | Pass        | non-Pass | Regression   |
 /// | Fail        | Fail     | Matches      |
