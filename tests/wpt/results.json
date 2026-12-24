@@ -1,434 +1,74 @@
 [
   {
-    "test": "css/cssom/CSSKeyframeRule.html",
-    "status": "Pass",
-    "duration_ms": 471,
-    "message": null
-  },
-  {
-    "test": "css/cssom/StyleSheet-properties.html",
-    "status": "Pass",
-    "duration_ms": 489,
-    "message": null
-  },
-  {
-    "test": "css/cssom/style-set-cssText.html",
-    "status": "Pass",
-    "duration_ms": 519,
-    "message": null
-  },
-  {
-    "test": "css/cssom/getComputedStyle-insets-relative.html",
-    "status": "Pass",
-    "duration_ms": 7265,
-    "message": null
-  },
-  {
-    "test": "css/cssom/getComputedStyle-insets-static.html",
-    "status": "Pass",
-    "duration_ms": 7012,
-    "message": null
-  },
-  {
-    "test": "css/cssom/getComputedStyle-inset-inline-containing-block-vertical.html",
-    "status": "Pass",
-    "duration_ms": 623,
-    "message": null
-  },
-  {
-    "test": "css/cssom/CSSKeyframesRule-indexed-getter.html",
-    "status": "Pass",
-    "duration_ms": 527,
-    "message": null
-  },
-  {
-    "test": "css/cssom/cssstyledeclaration-registered-custom-properties.html",
-    "status": "Pass",
-    "duration_ms": 594,
-    "message": null
-  },
-  {
-    "test": "css/cssom/stylesheet-cross-origin-redirect-quirks.sub.html",
-    "status": "Pass",
-    "duration_ms": 766,
-    "message": null
-  },
-  {
-    "test": "css/cssom/getComputedStyle-insets-nobox.html",
-    "status": "Pass",
-    "duration_ms": 5421,
-    "message": null
-  },
-  {
-    "test": "css/cssom/getComputedStyle-layout-dependent-replaced-into-ib-split.html",
-    "status": "Pass",
-    "duration_ms": 569,
-    "message": null
-  },
-  {
-    "test": "css/cssom/cssstyledeclaration-setter-attr.html",
-    "status": "Pass",
-    "duration_ms": 465,
-    "message": null
-  },
-  {
-    "test": "css/cssom/computed-style-005.html",
-    "status": "Pass",
-    "duration_ms": 556,
-    "message": null
-  },
-  {
-    "test": "css/cssom/getComputedStyle-pseudo-checkmark.html",
-    "status": "Pass",
-    "duration_ms": 568,
-    "message": null
-  },
-  {
-    "test": "css/cssom/rule-restrictions.html",
-    "status": "Pass",
-    "duration_ms": 493,
-    "message": null
-  },
-  {
-    "test": "css/cssom/MediaList-parsing.html",
-    "status": "Pass",
-    "duration_ms": 470,
-    "message": null
-  },
-  {
-    "test": "css/cssom/getComputedStyle-sticky-pos-percent.html",
-    "status": "Pass",
-    "duration_ms": 465,
-    "message": null
-  },
-  {
-    "test": "css/cssom/CSSStyleRule-set-selectorText.html",
-    "status": "KnownFail",
-    "duration_ms": 987,
-    "message": "testharness: CSSStyleRule: Invalid CSS selector: -: assert_equals: expected \".style0\" but got \"-\""
-  },
-  {
-    "test": "css/cssom/insertRule-syntax-error-01.html",
-    "status": "Pass",
-    "duration_ms": 605,
-    "message": null
-  },
-  {
-    "test": "css/cssom/cssstyledeclaration-mutationrecord-003.html",
-    "status": "Pass",
-    "duration_ms": 552,
-    "message": null
-  },
-  {
-    "test": "css/cssom/CSSFontFaceRule.html",
-    "status": "Pass",
-    "duration_ms": 491,
-    "message": null
-  },
-  {
-    "test": "css/cssom/getComputedStyle-insets-absolute-roundtrip.html",
-    "status": "Pass",
-    "duration_ms": 541,
-    "message": null
-  },
-  {
-    "test": "css/cssom/style-color-values.html",
-    "status": "Pass",
-    "duration_ms": 511,
-    "message": null
-  },
-  {
-    "test": "css/cssom/preferred-stylesheet-order.html",
-    "status": "Pass",
-    "duration_ms": 435,
-    "message": null
-  },
-  {
-    "test": "css/cssom/getComputedStyle-mutations.html",
-    "status": "Pass",
-    "duration_ms": 592,
-    "message": null
-  },
-  {
-    "test": "css/cssom/getComputedStyle-margins-roundtrip.html",
-    "status": "Pass",
-    "duration_ms": 560,
-    "message": null
-  },
-  {
-    "test": "css/cssom/serialize-values.html",
-    "status": "Pass",
-    "duration_ms": 850,
-    "message": null
-  },
-  {
-    "test": "css/cssom/cssom-fontfacerule.html",
-    "status": "Pass",
-    "duration_ms": 570,
-    "message": null
-  },
-  {
-    "test": "css/cssom/caretPositionFromPoint-audioVideo.html",
-    "status": "Pass",
-    "duration_ms": 493,
-    "message": null
-  },
-  {
-    "test": "css/cssom/ttwf-cssom-doc-ext-load-count.html",
-    "status": "Pass",
-    "duration_ms": 574,
-    "message": null
-  },
-  {
-    "test": "css/cssom/CSSStyleSheet-constructable-baseURL.html",
-    "status": "Pass",
-    "duration_ms": 688,
-    "message": null
-  },
-  {
-    "test": "css/cssom/getComputedStyle-pointerEvents.html",
-    "status": "Pass",
-    "duration_ms": 614,
-    "message": null
-  },
-  {
-    "test": "css/cssom/CSSStyleSheet-constructable-replace-thenable.html",
-    "status": "Pass",
-    "duration_ms": 502,
-    "message": null
-  },
-  {
-    "test": "css/cssom/insertRule-namespace-after-import.html",
-    "status": "Pass",
-    "duration_ms": 516,
-    "message": null
-  },
-  {
-    "test": "css/cssom/computed-style-002.html",
-    "status": "Pass",
-    "duration_ms": 740,
-    "message": null
-  },
-  {
-    "test": "css/cssom/historical.html",
-    "status": "Pass",
-    "duration_ms": 528,
-    "message": null
-  },
-  {
-    "test": "css/cssom/getComputedStyle-insets-sticky.html",
-    "status": "Pass",
-    "duration_ms": 6763,
-    "message": null
-  },
-  {
-    "test": "css/cssom/CSSKeyframeRule-keyText.html",
-    "status": "Pass",
-    "duration_ms": 576,
-    "message": null
-  },
-  {
-    "test": "css/cssom/serialize-namespaced-type-selectors.html",
-    "status": "Pass",
-    "duration_ms": 780,
-    "message": null
-  },
-  {
-    "test": "css/cssom/cssom-fontfacerule-constructors.html",
-    "status": "Pass",
-    "duration_ms": 486,
-    "message": null
-  },
-  {
-    "test": "css/cssom/css-style-attr-decl-block.html",
-    "status": "Pass",
-    "duration_ms": 643,
-    "message": null
-  },
-  {
-    "test": "css/cssom/font-variant-shorthand-serialization.html",
-    "status": "Pass",
-    "duration_ms": 512,
-    "message": null
-  },
-  {
-    "test": "css/cssom/overflow-serialization.html",
-    "status": "Pass",
-    "duration_ms": 444,
-    "message": null
-  },
-  {
-    "test": "css/cssom/getComputedStyle-insets-sticky-container-for-abspos.html",
-    "status": "Pass",
-    "duration_ms": 6310,
-    "message": null
-  },
-  {
-    "test": "css/cssom/getComputedStyle-insets-fixed.html",
-    "status": "Pass",
-    "duration_ms": 8249,
-    "message": null
-  },
-  {
-    "test": "css/cssom/medialist-interfaces-001.html",
-    "status": "Pass",
-    "duration_ms": 517,
-    "message": null
-  },
-  {
-    "test": "css/cssom/cssstyledeclaration-setter-form-controls.html",
-    "status": "Pass",
-    "duration_ms": 962,
-    "message": null
-  },
-  {
-    "test": "css/cssom/getComputedStyle-shadow-host.html",
-    "status": "Pass",
-    "duration_ms": 569,
-    "message": null
-  },
-  {
-    "test": "css/cssom/style-color.html",
-    "status": "Pass",
-    "duration_ms": 545,
-    "message": null
-  },
-  {
-    "test": "css/cssom/style-global-variable.html",
-    "status": "Pass",
-    "duration_ms": 465,
-    "message": null
-  },
-  {
-    "test": "css/cssom/getComputedStyle-visibility-override.html",
-    "status": "Pass",
-    "duration_ms": 567,
-    "message": null
-  },
-  {
-    "test": "css/cssom/cssstyledeclaration-custom-properties.html",
-    "status": "Pass",
-    "duration_ms": 507,
-    "message": null
-  },
-  {
-    "test": "css/cssom/stylesheet-title.html",
-    "status": "Pass",
-    "duration_ms": 468,
-    "message": null
-  },
-  {
-    "test": "css/cssom/CSSImportRule-layer-false-positive.html",
-    "status": "Pass",
-    "duration_ms": 940,
-    "message": null
-  },
-  {
-    "test": "css/cssom/system-color-inherit.html",
-    "status": "Pass",
-    "duration_ms": 560,
-    "message": null
-  },
-  {
-    "test": "css/cssom/cssstyledeclaration-setter-logical.html",
-    "status": "Pass",
-    "duration_ms": 407,
-    "message": null
-  },
-  {
-    "test": "css/cssom/adoptedstylesheets-observablearray.html",
-    "status": "KnownFail",
-    "duration_ms": 1084,
-    "message": "testharness: document.adoptedStyleSheets should allow mutation in-place: assert_throws_js: function \"() => { document.adoptedStyleSheets.push(\"foo\"); }\" threw object \"NotAllowedError: Failed to set adoptedStyleSheets: the value is not a constructed CSSStyleSheet from this document.\" (\"NotAllowedError\") expected instance of function \"function TypeError() { [native code] }\" (\"TypeError\")"
-  },
-  {
-    "test": "css/cssom/font-shorthand-serialization.html",
-    "status": "Pass",
-    "duration_ms": 465,
-    "message": null
-  },
-  {
-    "test": "css/cssom/cssstyledeclaration-all-shorthand.html",
-    "status": "Pass",
-    "duration_ms": 495,
-    "message": null
-  },
-  {
-    "test": "css/cssom/cssom-cssText-serialize.html",
-    "status": "Pass",
-    "duration_ms": 475,
-    "message": null
-  },
-  {
-    "test": "css/cssom/StyleSheetList-constructable-with-style-recalc.html",
-    "status": "Pass",
-    "duration_ms": 549,
-    "message": null
-  },
-  {
-    "test": "css/cssom/MutationObserver-style.html",
-    "status": "Pass",
-    "duration_ms": 546,
-    "message": null
-  },
-  {
-    "test": "css/cssom/cssom-pagerule.html",
-    "status": "Pass",
-    "duration_ms": 502,
-    "message": null
-  },
-  {
-    "test": "css/cssom/style-backgroundcolor-oklch.html",
-    "status": "Pass",
-    "duration_ms": 520,
-    "message": null
-  },
-  {
-    "test": "css/cssom/computed-style-003.html",
-    "status": "Pass",
-    "duration_ms": 679,
-    "message": null
-  },
-  {
-    "test": "css/cssom/getComputedStyle-resolved-colors.html",
+    "test": "dom/nodes/moveBefore/moveBefore-shadow-root.html",
     "status": "Pass",
     "duration_ms": 662,
     "message": null
   },
   {
-    "test": "css/cssom/cssstyledeclaration-csstext-all-shorthand.html",
+    "test": "dom/nodes/moveBefore/fullscreen-preserve.html",
+    "status": "KnownFail",
+    "duration_ms": 1044,
+    "message": "testharness: promise_test: assert_equals: fullscreenElement before requestFullscreen() expected (object) null but got (undefined) undefined"
+  },
+  {
+    "test": "dom/nodes/moveBefore/continue-css-transition-transform-pseudo.html",
+    "status": "KnownFail",
+    "duration_ms": 46130,
+    "message": "testharness: promise_test: "
+  },
+  {
+    "test": "dom/nodes/moveBefore/moveBefore-shadow-boundary-id-change.html",
+    "status": "Regression",
+    "duration_ms": 956,
+    "message": "testharness: Changing the id of an element moved out of a shadow root updates the document's id and name maps: assert_equals: expected (object) Element node <div id=\"moved-out-of-shadow\"></div> but got (undefined) undefined"
+  },
+  {
+    "test": "dom/nodes/moveBefore/fieldset-child-blur-event.html",
     "status": "Pass",
-    "duration_ms": 517,
+    "duration_ms": 483,
     "message": null
   },
   {
-    "test": "css/cssom/MediaList.html",
+    "test": "dom/nodes/moveBefore/continue-css-animation-left.html",
+    "status": "KnownFail",
+    "duration_ms": 46173,
+    "message": "testharness: promise_test: "
+  },
+  {
+    "test": "dom/nodes/moveBefore/moveBefore-name-map.html",
     "status": "Pass",
-    "duration_ms": 451,
+    "duration_ms": 498,
     "message": null
   },
   {
-    "test": "css/cssom/style-set-property.html",
+    "test": "dom/nodes/moveBefore/moveBefore-radio-groups.html",
     "status": "Pass",
-    "duration_ms": 437,
+    "duration_ms": 626,
     "message": null
   },
   {
-    "test": "css/cssom/CSSStyleSheet-template-adoption.html",
+    "test": "dom/nodes/moveBefore/css-transition-cross-document.html",
+    "status": "KnownFail",
+    "duration_ms": 46311,
+    "message": "testharness: Moving a transition across documents should reset its state: "
+  },
+  {
+    "test": "dom/nodes/moveBefore/css-transition-trigger.html",
+    "status": "KnownFail",
+    "duration_ms": 46221,
+    "message": "testharness: promise_test: "
+  },
+  {
+    "test": "dom/nodes/moveBefore/Node-moveBefore.html",
     "status": "Pass",
-    "duration_ms": 671,
+    "duration_ms": 857,
     "message": null
   },
   {
-    "test": "css/cssom/grouping-rule-no-nested-declarations.html",
+    "test": "dom/nodes/moveBefore/preserve-render-blocking-script.html",
     "status": "Pass",
-    "duration_ms": 506,
-    "message": null
-  },
-  {
-    "test": "css/cssom/CSSRuleList.html",
-    "status": "Pass",
-    "duration_ms": 446,
+    "duration_ms": 1474,
     "message": null
   }
 ]
