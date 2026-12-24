@@ -365,7 +365,10 @@ fn viewport(&self) -> Viewport {
         match self {
             PersonaProfile::Chrome131Win11 => 8.0,
             PersonaProfile::Chrome131MacOS => 8.0,
-            PersonaProfile::Chrome131Linux => 16.0,
+            // W757A: `navigator.deviceMemory` is capped at 8 by the spec
+            // (0.25/0.5/1/2/4/8) — Chrome on a 32 GiB box still reports 8.
+            // 16 was a one-line tell on the Linux persona (W750A/W752A).
+            PersonaProfile::Chrome131Linux => 8.0,
             PersonaProfile::Chrome131HeadlessLinux => 8.0,
             PersonaProfile::Chrome131Android => 4.0,
             PersonaProfile::FirefoxLinux => 8.0,
@@ -422,61 +425,104 @@ fn viewport(&self) -> Viewport {
     }
 
     fn fonts(&self) -> Vec<String> {
+        // KYVELIX-W764A: the font list is the persona's INSTALLED FAMILY
+        // INVENTORY, not the host's. A detector enumerates families with
+        // `measureText` (canvas) or by timing; the list here is what
+        // `document.fonts`/the metrics layer resolves against, so it has to be
+        // the set of faces a stock install of the claimed OS actually ships
+        // (the same names Chrome's own font-fallback probes see there), not the
+        // six DejaVu faces this Linux container happens to have.
         match self {
-            PersonaProfile::Chrome131Win11 => vec![
-                "Arial".to_string(), "Arial Black".to_string(), "Calibri".to_string(),
-                "Cambria".to_string(), "Comic Sans MS".to_string(), "Consolas".to_string(),
-                "Courier New".to_string(), "Georgia".to_string(), "Impact".to_string(),
-                "Lucida Console".to_string(), "Lucida Sans Unicode".to_string(),
-                "Microsoft Sans Serif".to_string(), "Segoe UI".to_string(),
-                "Tahoma".to_string(), "Times New Roman".to_string(),
-                "Trebuchet MS".to_string(), "Verdana".to_string(), "Webdings".to_string(),
-            ],
-            PersonaProfile::Chrome131MacOS => vec![
-                "Arial".to_string(), "Arial Black".to_string(), "Arial Narrow".to_string(),
-                "Arial Rounded MT Bold".to_string(), "Arial Unicode MS".to_string(),
-                "Avenir".to_string(), "Avenir Next".to_string(), "Baskerville".to_string(),
-                "Big Caslon".to_string(), "Brush Script MT".to_string(), "Chalkboard".to_string(),
-                "Chalkboard SE".to_string(), "Chalkduster".to_string(), "Cochin".to_string(),
-                "Comic Sans MS".to_string(), "Copperplate".to_string(), "Courier".to_string(),
-                "Courier New".to_string(), "Didot".to_string(), "Futura".to_string(),
-                "Geneva".to_string(), "Georgia".to_string(), "Gill Sans".to_string(),
-                "Helvetica".to_string(), "Helvetica Neue".to_string(), "Herculanum".to_string(),
-                "Hoefler Text".to_string(), "Impact".to_string(), "Lucida Grande".to_string(),
-                "Luminari".to_string(), "Marker Felt".to_string(), "Menlo".to_string(),
-                "Monaco".to_string(), "Noteworthy".to_string(), "Optima".to_string(),
-                "Palatino".to_string(), "Papyrus".to_string(), "Phosphate".to_string(),
-                "Rockwell".to_string(), "Savoye LET".to_string(), "SignPainter".to_string(),
-                "Skia".to_string(), "Snell Roundhand".to_string(), "Times".to_string(),
-                "Times New Roman".to_string(), "Trebuchet MS".to_string(), "Verdana".to_string(),
-                "Zapfino".to_string(),
-            ],
-            PersonaProfile::Chrome131Linux => vec![
-                "DejaVu Sans".to_string(), "DejaVu Serif".to_string(), "DejaVu Sans Mono".to_string(),
-                "Liberation Sans".to_string(), "Liberation Serif".to_string(), "Liberation Mono".to_string(),
-                "Noto Sans".to_string(), "Noto Serif".to_string(), "Noto Mono".to_string(),
-                "Ubuntu".to_string(), "Ubuntu Mono".to_string(), "Cantarell".to_string(),
-                "FreeSans".to_string(), "FreeSerif".to_string(), "FreeMono".to_string(),
-            ],
-            PersonaProfile::Chrome131HeadlessLinux => vec![
-                "DejaVu Sans".to_string(), "DejaVu Serif".to_string(), "DejaVu Sans Mono".to_string(),
-                "Liberation Sans".to_string(), "Liberation Serif".to_string(), "Liberation Mono".to_string(),
-                "Noto Sans".to_string(), "Noto Serif".to_string(), "Noto Mono".to_string(),
-                "Ubuntu".to_string(), "Ubuntu Mono".to_string(), "Cantarell".to_string(),
-                "FreeSans".to_string(), "FreeSerif".to_string(), "FreeMono".to_string(),
-            ],
-            PersonaProfile::Chrome131Android => vec![
-                "Roboto".to_string(), "Roboto Condensed".to_string(), "Roboto Mono".to_string(),
-                "Noto Sans".to_string(), "Noto Serif".to_string(), "Noto Mono".to_string(),
-                "Droid Sans".to_string(), "Droid Serif".to_string(), "Droid Sans Mono".to_string(),
-            ],
-            PersonaProfile::FirefoxLinux => vec![
-                "DejaVu Sans".to_string(), "DejaVu Serif".to_string(), "DejaVu Sans Mono".to_string(),
-                "Liberation Sans".to_string(), "Liberation Serif".to_string(), "Liberation Mono".to_string(),
-                "Noto Sans".to_string(), "Noto Serif".to_string(), "Noto Mono".to_string(),
-            ],
+            // Windows 11 (DirectWrite inventory; the CSS-visible subset).
+            PersonaProfile::Chrome131Win11 => str_list(&[
+                "Arial", "Arial Black", "Bahnschrift", "Calibri", "Cambria", "Cambria Math",
+                "Candara", "Comic Sans MS", "Consolas", "Constantia", "Corbel", "Courier New",
+                "Ebrima", "Franklin Gothic Medium", "Gabriola", "Gadugi", "Georgia",
+                "HoloLens MDL2 Assets", "Impact", "Ink Free", "Javanese Text", "Leelawadee UI",
+                "Lucida Console", "Lucida Sans Unicode", "Malgun Gothic", "Marlett",
+                "Microsoft Himalaya", "Microsoft JhengHei", "Microsoft New Tai Lue",
+                "Microsoft PhagsPa", "Microsoft Sans Serif", "Microsoft Tai Le",
+                "Microsoft YaHei", "Microsoft Yi Baiti", "MingLiU-ExtB", "Mongolian Baiti",
+                "MS Gothic", "MV Boli", "Myanmar Text", "Nirmala UI", "Palatino Linotype",
+                "Segoe MDL2 Assets", "Segoe Print", "Segoe Script", "Segoe UI",
+                "Segoe UI Emoji", "Segoe UI Historic", "Segoe UI Symbol", "SimSun",
+                "Sitka Banner", "Sitka Display", "Sitka Heading", "Sitka Small",
+                "Sitka Subheading", "Sitka Text", "Sylfaen", "Symbol", "Tahoma",
+                "Times New Roman", "Trebuchet MS", "Verdana", "Webdings", "Wingdings",
+            ]),
+            // macOS Sonoma (CoreText inventory; the CSS-visible subset).
+            PersonaProfile::Chrome131MacOS => str_list(&[
+                "American Typewriter", "Andale Mono", "Apple Chancery", "AppleGothic",
+                "AppleMyungjo", "Arial", "Arial Black", "Arial Narrow",
+                "Arial Rounded MT Bold", "Arial Unicode MS", "Avenir", "Avenir Next",
+                "Avenir Next Condensed", "Baskerville", "Big Caslon", "Bodoni 72",
+                "Bradley Hand", "Brush Script MT", "Chalkboard", "Chalkboard SE",
+                "Chalkduster", "Charter", "Cochin", "Comic Sans MS", "Copperplate",
+                "Courier", "Courier New", "Didot", "Futura", "Geneva", "Georgia", "Gill Sans",
+                "Helvetica", "Helvetica Neue", "Herculanum", "Hiragino Kaku Gothic ProN",
+                "Hiragino Mincho ProN", "Hoefler Text", "Impact", "Kailasa", "Kefa",
+                "Khmer MN", "Kohinoor Devanagari", "Krungthep", "Lucida Grande", "Luminari",
+                "Marker Felt", "Menlo", "Microsoft Sans Serif", "Monaco", "Mshtakan",
+                "Myanmar MN", "Noteworthy", "Optima", "Palatino", "Papyrus", "Phosphate",
+                "PT Mono", "PT Sans", "PT Serif", "Rockwell", "Savoye LET", "SignPainter",
+                "Silom", "Skia", "Snell Roundhand", "Songti SC", "STHeiti", "Sukhumvit Set",
+                "Symbol", "Tahoma", "Tamil MN", "Telugu MN", "Thonburi", "Times",
+                "Times New Roman", "Trattatello", "Trebuchet MS", "Verdana",
+                "Zapf Dingbats", "Zapfino",
+            ]),
+            // Ubuntu desktop (fontconfig inventory: the DejaVu/Liberation/Noto
+            // faces plus the metric aliases 30-metric-aliases.conf resolves, so
+            // `check('14px Arial')`/`measureText` answer for Arial the way a
+            // stock desktop Chrome does — via Liberation Sans).
+            PersonaProfile::Chrome131Linux => str_list(&[
+                "Arial", "Arial Black", "Arial Narrow", "Bitstream Charter", "C059",
+                "Cantarell", "Carlito", "Century Schoolbook L", "Comic Sans MS", "Courier",
+                "Courier New", "DejaVu Sans", "DejaVu Sans Mono", "DejaVu Serif", "Dingbats",
+                "FreeMono", "FreeSans", "FreeSerif", "Georgia", "Helvetica", "Impact", "Lato",
+                "Liberation Mono", "Liberation Sans", "Liberation Serif", "Nimbus Mono PS",
+                "Nimbus Roman", "Nimbus Sans", "Noto Color Emoji", "Noto Mono", "Noto Sans",
+                "Noto Serif", "Open Sans", "P052", "Standard Symbols PS", "Tahoma", "Times",
+                "Times New Roman", "Trebuchet MS", "Ubuntu", "Ubuntu Condensed", "Ubuntu Mono",
+                "URW Bookman", "Verdana", "Z003",
+            ]),
+            // New-headless Chrome on Linux sees the SAME fontconfig set as
+            // headed Linux (W757A), so the inventory is identical.
+            PersonaProfile::Chrome131HeadlessLinux => str_list(&[
+                "Arial", "Arial Black", "Arial Narrow", "Bitstream Charter", "C059",
+                "Cantarell", "Carlito", "Century Schoolbook L", "Comic Sans MS", "Courier",
+                "Courier New", "DejaVu Sans", "DejaVu Sans Mono", "DejaVu Serif", "Dingbats",
+                "FreeMono", "FreeSans", "FreeSerif", "Georgia", "Helvetica", "Impact", "Lato",
+                "Liberation Mono", "Liberation Sans", "Liberation Serif", "Nimbus Mono PS",
+                "Nimbus Roman", "Nimbus Sans", "Noto Color Emoji", "Noto Mono", "Noto Sans",
+                "Noto Serif", "Open Sans", "P052", "Standard Symbols PS", "Tahoma", "Times",
+                "Times New Roman", "Trebuchet MS", "Ubuntu", "Ubuntu Condensed", "Ubuntu Mono",
+                "URW Bookman", "Verdana", "Z003",
+            ]),
+            // Android 14 (AOSP system fonts).
+            PersonaProfile::Chrome131Android => str_list(&[
+                "Roboto", "Roboto Condensed", "Roboto Mono", "Noto Sans", "Noto Serif",
+                "Noto Sans Mono", "Noto Color Emoji", "Cutive Mono", "Droid Sans",
+                "Droid Serif", "Droid Sans Mono", "Coming Soon", "Dancing Script",
+                "Carrois Gothic",
+            ]),
+            // Gecko on Linux resolves through fontconfig too.
+            PersonaProfile::FirefoxLinux => str_list(&[
+                "Arial", "Bitstream Charter", "C059", "Cantarell", "Carlito", "Comic Sans MS",
+                "Courier", "Courier New", "DejaVu Sans", "DejaVu Sans Mono", "DejaVu Serif",
+                "Dingbats", "FreeMono", "FreeSans", "FreeSerif", "Georgia", "Helvetica",
+                "Liberation Mono", "Liberation Sans", "Liberation Serif", "Nimbus Mono PS",
+                "Nimbus Roman", "Nimbus Sans", "Noto Color Emoji", "Noto Mono", "Noto Sans",
+                "Noto Serif", "P052", "Standard Symbols PS", "Tahoma", "Times",
+                "Times New Roman", "Trebuchet MS", "Ubuntu", "Ubuntu Mono", "URW Bookman",
+                "Verdana", "Z003",
+            ]),
         }
     }
+}
+
+/// `&[&str]` → `Vec<String>` (the persona font list is a `Vec<String>`).
+fn str_list(names: &[&str]) -> Vec<String> {
+    names.iter().map(|s| (*s).to_string()).collect()
 }
 
 /// Deterministic persona generator from a seed.

@@ -560,8 +560,13 @@ pub fn offset_geometry_reply(payload: &str) -> Value {
         }
     }
 
-    let styles = css::compute_document_styles(&doc, &sheets);
-    let tree = layout::layout_with_viewport(&doc, &styles, vw, vh);
+    // KYVELIX-W771A: real full-compat `@container` geometry. The two-pass
+    // entry point cascades, lays out, re-cascades against each element's
+    // nearest eligible query-container ancestor's measured content box, then
+    // re-lays out. The gate inside returns exactly the single pass above (same
+    // styles, same tree, no second pass) on a page without `@container` rules,
+    // and in stub-geometry (extraction) mode.
+    let (_, tree) = layout::layout_with_container_queries(&doc, &sheets, vw, vh);
 
     let Some(geom) = layout::offset::offset_geometry_for_node(target, &tree) else {
         return json!({ "ok": false });
@@ -1420,6 +1425,29 @@ mod tests {
         assert_eq!(v["ok"], json!(true), "{v}");
         assert_eq!(v["w"], json!(123.0), "{v}");
         assert_eq!(v["h"], json!(7.0), "{v}");
+    }
+
+    #[test]
+    fn w771a_container_query_uses_real_geometry() {
+        // KYVELIX-W771A: the full-compat geometry bridge evaluates `@container`
+        // against the measured content box of the nearest eligible ancestor.
+        // The card is 700px wide ⇒ `min-width: 600px` applies and `.x` is
+        // 120px; at 400px the query is false and `.x` keeps its 10px.
+        let nodes = r#"[
+            {"t":1,"n":"html","a":{},"c":[1]},
+            {"t":1,"n":"body","a":{},"c":[2]},
+            {"t":1,"n":"div","a":{"class":"card"},"c":[3]},
+            {"t":1,"n":"div","a":{"class":"x"},"c":[]}
+        ]"#;
+        let sheets = r#"".card{container-type:inline-size;width:700px}",".x{width:10px}","@container (min-width: 600px){.x{width:120px}}""#;
+        let wide = offset_geometry_reply(&payload(nodes, 3, sheets, 1280.0));
+        assert_eq!(wide["ok"], json!(true), "{wide}");
+        assert_eq!(wide["w"], json!(120.0), "{wide}");
+
+        let narrow_sheets = r#"".card{container-type:inline-size;width:400px}",".x{width:10px}","@container (min-width: 600px){.x{width:120px}}""#;
+        let narrow = offset_geometry_reply(&payload(nodes, 3, narrow_sheets, 1280.0));
+        assert_eq!(narrow["ok"], json!(true), "{narrow}");
+        assert_eq!(narrow["w"], json!(10.0), "{narrow}");
     }
 
     #[test]

@@ -139,7 +139,6 @@ fn current_thread_token() -> u32 {
 pub fn thread_token_map_entries() -> usize {
     thread_id_map().lock().map(|g| g.len()).unwrap_or(0)
 }
-
 #[cfg(test)]
 fn thread_id_map_len() -> usize {
     thread_token_map_entries()
@@ -607,6 +606,18 @@ pub(crate) struct RuntimeInner {
     /// KYVELIX-W495A: per-runtime source->bytecode cache for large repeated
     /// `eval_value` sources (load-document / page bundles across navigations).
     pub(crate) eval_script_cache: Arc<crate::snapshot::EvalScriptCache>,
+    /// KYVELIX-W737A: this world's private QuickJS allocator
+    /// (`JS_NewRuntime2` + `JSMallocFunctions`, mmap slabs), or `None` when
+    /// the stock glibc allocator is in use — the **default**, and the only
+    /// path on a non-unix target.
+    ///
+    /// Opt in with `KYVELIX_QJS_WORLD_ALLOC=1`: the slabs are then unmapped
+    /// **wholesale** in `Drop`, right after `JS_FreeRuntime`, so a closed
+    /// world returns its JS pages to the OS instead of leaving them in a
+    /// glibc arena (W737A: the JS half of the W697A closed-tab retention is
+    /// fixed by this; the residual growth measured with it on is host-side
+    /// and costs +25% on the 100-tab soak — see `crate::world_alloc`).
+    world_alloc: Option<NonNull<crate::world_alloc::WorldAlloc>>,
 }
 
 impl RuntimeInner {
@@ -679,6 +690,31 @@ impl RuntimeInner {
         self.deadline_ms.store(deadline, Ordering::Relaxed);
         DeadlineGuard { inner: self, prev }
     }
+
+    /// KYVELIX-W716A: is a deadline currently armed? Diagnostics only — the
+    /// eval funnel asks before arming its own watchdog so it can tell whether
+    /// an `interrupted` outcome belongs to an outer caller.
+    pub(crate) fn deadline_armed(&self) -> bool {
+        self.deadline_ms.load(Ordering::Relaxed) != 0
+    }
+
+    /// KYVELIX-W716A: arm `timeout` **without ever extending** an already
+    /// armed deadline.
+    ///
+    /// The watchdog budgets (script eval + job pump) are armed on paths that
+    /// can nest inside an explicitly armed deadline (`eval_with_timeout`, the
+    /// test262 runner, the CDP settle loop). A plain `arm_deadline` would
+    /// replace an earlier (stricter) outer deadline with `now + timeout`,
+    /// silently loosening the caller's contract; this variant keeps the
+    /// earlier of the two. Restores the previous value on drop, exactly like
+    /// `arm_deadline`.
+    pub(crate) fn arm_deadline_at_most(&self, timeout: Duration) -> DeadlineGuard<'_> {
+        let prev = self.deadline_ms.load(Ordering::Relaxed);
+        let want = now_ms().saturating_add(timeout.as_millis() as i64);
+        let deadline = if prev != 0 && prev < want { prev } else { want };
+        self.deadline_ms.store(deadline, Ordering::Relaxed);
+        DeadlineGuard { inner: self, prev }
+    }
 }
 
 /// RAII guard for an armed eval deadline (see `RuntimeInner::arm_deadline`).
@@ -718,6 +754,14 @@ impl Drop for RuntimeInner {
             // Detach the interrupt callback first: its opaque points into self.
             ffi::JS_SetInterruptHandler(self.rt.as_ptr(), None, std::ptr::null_mut());
             ffi::JS_FreeRuntime(self.rt.as_ptr());
+        }
+        // KYVELIX-W737A: `JS_FreeRuntime` has just freed the last block of
+        // this world through the world allocator, so unmapping the slabs here
+        // is safe and returns every page the world ever touched — the whole
+        // point of the per-world allocator (glibc can never do this for a
+        // freed arena). No-op when the world used the stock allocator.
+        unsafe {
+            crate::world_alloc::release(self.world_alloc.take());
         }
     }
 }
@@ -778,8 +822,38 @@ impl Runtime {
 
     /// Create a runtime with explicit options.
     pub fn with_options(opts: RuntimeOptions) -> Result<Self, Error> {
-        let rt = unsafe { ffi::JS_NewRuntime() };
-        let rt = NonNull::new(rt).ok_or(Error::RuntimeAllocFailed)?;
+        // KYVELIX-W737A: give the world its own allocator when the operator
+        // opted in (`KYVELIX_QJS_WORLD_ALLOC=1`; off by default — see
+        // `crate::world_alloc` for the measurements behind that default).
+        // `JS_NewRuntime2` routes EVERY allocation of this runtime — the
+        // `JSRuntime` struct itself included (`mf->js_calloc` in
+        // `JS_NewRuntime2`) — through the mmap slabs, so
+        // `RuntimeInner::drop` can hand the whole world back to the OS in one
+        // pass. On failure we fall back to the stock allocator rather than
+        // failing the world.
+        let mut world_alloc = crate::world_alloc::begin();
+        let mut rt = match world_alloc {
+            Some(state) => unsafe { crate::world_alloc::new_runtime(state) },
+            None => unsafe { ffi::JS_NewRuntime() },
+        };
+        if rt.is_null() && world_alloc.is_some() {
+            // The custom-allocator runtime could not be built (OOM inside
+            // `JS_NewRuntime2`): release the slabs and retry on the stock
+            // allocator so a world never fails for allocator reasons alone.
+            unsafe {
+                crate::world_alloc::release(world_alloc.take());
+            }
+            rt = unsafe { ffi::JS_NewRuntime() };
+        }
+        let rt = match NonNull::new(rt) {
+            Some(rt) => rt,
+            None => {
+                unsafe {
+                    crate::world_alloc::release(world_alloc.take());
+                }
+                return Err(Error::RuntimeAllocFailed);
+            }
+        };
         unsafe {
             ffi::JS_SetMemoryLimit(rt.as_ptr(), opts.memory_limit);
             ffi::JS_SetMaxStackSize(rt.as_ptr(), opts.max_stack_size);
@@ -789,6 +863,7 @@ impl Runtime {
         }
         let inner = Arc::new(RuntimeInner {
             rt,
+            world_alloc,
             deadline_ms: AtomicI64::new(0),
             interrupt: Mutex::new(InterruptState { handler: None }),
             has_handler: AtomicBool::new(false),
@@ -819,6 +894,18 @@ impl Runtime {
         // `KYVELIX_GC_MEM_LIMIT` is set.
         crate::gc::apply_to_runtime(&runtime);
         Ok(runtime)
+    }
+
+    /// KYVELIX-W737A: bytes this world's private allocator currently has
+    /// mapped (0 when the world uses the stock allocator).
+    ///
+    /// Diagnostics only: the closed-tab retention report reads it to prove a
+    /// world owns its pages and returns them at teardown.
+    pub fn world_alloc_bytes(&self) -> usize {
+        match self.inner.world_alloc {
+            Some(state) => crate::world_alloc::live_bytes(state),
+            None => 0,
+        }
     }
 
     /// Create a fresh `JSContext` (fresh global object + intrinsics).
@@ -873,6 +960,27 @@ impl Runtime {
             };
             self.inner.install_handler(saved_handler);
             if let Err(e) = install_result {
+                return Err(Error::ShimInstallFailed(e));
+            }
+        }
+        // KYVELIX-W755A: engine-level web-surface extras (performance /
+        // console / Intl) — installed once per context, below every consumer
+        // prelude, so no prelude can capture quickjs-ng's monotonic
+        // `performance.timeOrigin` or find the console methods absent.
+        if crate::engine_extras::enabled() {
+            let saved_handler = self.inner.take_handler();
+            let extras_result = match engine_extras_bytecode(&mut context) {
+                Some(bc) => bc.install(&mut context).map(|()| ()).map_err(|e| e.to_string()),
+                None => context
+                    .eval_value(
+                        crate::engine_extras::ENGINE_EXTRAS_JS,
+                        "kyvelix-w755a-engine-extras.js",
+                    )
+                    .map(|_| ())
+                    .map_err(|e| e.to_string()),
+            };
+            self.inner.install_handler(saved_handler);
+            if let Err(e) = extras_result {
                 return Err(Error::ShimInstallFailed(e));
             }
         }
@@ -1077,6 +1185,28 @@ fn engine_shims_bytecode(
         ctx,
         crate::backends::quickjs::shims::ENGINE_SHIMS_JS,
         "kyvelix-w82c-engine-shims.js",
+        ffi::JS_WRITE_OBJ_BYTECODE,
+    )
+    .ok()?;
+    let arc = std::sync::Arc::new(compiled);
+    let _ = BYTECODE.set(std::sync::Arc::clone(&arc));
+    Some(BYTECODE.get().cloned().unwrap_or(arc))
+}
+
+/// KYVELIX-W755A: process-wide compiled bytecode for the engine extras unit
+/// (same pattern as [`engine_shims_bytecode`]): parse once per process,
+/// `JS_ReadObject` + `JS_EvalFunction` in every later context.
+fn engine_extras_bytecode(
+    ctx: &mut Context,
+) -> Option<std::sync::Arc<crate::snapshot::PreludeBytecode>> {
+    static BYTECODE: OnceLock<std::sync::Arc<crate::snapshot::PreludeBytecode>> = OnceLock::new();
+    if let Some(bc) = BYTECODE.get() {
+        return Some(std::sync::Arc::clone(bc));
+    }
+    let compiled = crate::snapshot::PreludeBytecode::compile_with_flags(
+        ctx,
+        crate::engine_extras::ENGINE_EXTRAS_JS,
+        "kyvelix-w755a-engine-extras.js",
         ffi::JS_WRITE_OBJ_BYTECODE,
     )
     .ok()?;
