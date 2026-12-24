@@ -457,7 +457,7 @@ fn diff_fields(hello: &ClientHello, golden: &ClientHello, sni_expected: bool) ->
 
     // Extension payloads that WAFs fingerprint byte-for-byte.
     for (ext_type, label) in [
-        (17613u16, "ALPS"),
+        (17513u16, "ALPS"),
         (65037, "ECH"),
         (5, "status_request"),
         (16, "ALPN"),
