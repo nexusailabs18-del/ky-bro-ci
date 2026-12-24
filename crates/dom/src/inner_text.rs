@@ -468,6 +468,27 @@ impl Document {
         false
     }
 
+    /// KYVELIX-WKA3: position just past `id` within its parent's child slice,
+    /// read from the O(1) `child_index` column instead of scanning the
+    /// children from the start. `cell_has_next`/`row_has_next` used to rescan
+    /// every preceding sibling for each row/cell, which is O(R²) in the number
+    /// of rows of a table (measured: a 32 000-row table cost 386 ms of
+    /// extraction, a same-size non-table tree only 37 ms). Starting the scan
+    /// at the node's own index makes the common case (the next sibling is the
+    /// next row/cell) O(1). Falls back to a linear scan — and then to the end,
+    /// matching the old "scan until `id` is seen, then nothing" behaviour when
+    /// `id` is absent — so the separator output stays byte-identical.
+    fn after_child_index(&self, children: &[NodeId], id: NodeId) -> usize {
+        let i = self.arena.child_index(id) as usize;
+        if i < children.len() && children[i] == id {
+            return i + 1;
+        }
+        match children.iter().position(|&c| c == id) {
+            Some(i) => i + 1,
+            None => children.len(),
+        }
+    }
+
     /// Is there another `table-cell` box after `id` in its row?
     pub(crate) fn cell_has_next(&self, id: NodeId) -> bool {
         let Some(parent) = self.parent(id) else {
@@ -476,13 +497,9 @@ impl Document {
         let Some(children) = self.children(parent) else {
             return false;
         };
-        let mut seen = false;
-        for &c in children {
-            if c == id {
-                seen = true;
-                continue;
-            }
-            if seen && self.is_table_box(c, Kind::Cell) {
+        let start = self.after_child_index(children, id);
+        for &c in &children[start..] {
+            if self.is_table_box(c, Kind::Cell) {
                 return true;
             }
         }
@@ -499,13 +516,9 @@ impl Document {
                 return false;
             };
             if let Some(children) = self.children(parent) {
-                let mut seen = false;
-                for &c in children {
-                    if c == n {
-                        seen = true;
-                        continue;
-                    }
-                    if seen && self.row_inside(c) {
+                let start = self.after_child_index(children, n);
+                for &c in &children[start..] {
+                    if self.row_inside(c) {
                         return true;
                     }
                 }

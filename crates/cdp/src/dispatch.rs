@@ -2818,10 +2818,16 @@ fn extraction_mode() -> bool {
 /// (`document.createEventObject` react.dev, `element.doScroll` usa.gov,
 /// `document.ue_backdetect` amazon.com, an unbound op on aliexpress) and then
 /// pays: (a) the wasted native pass, and (b) a full realm rebuild
-/// (~248-289 ms of prelude install) before the JS shim re-runs the load. Since
-/// the heavy-JS hint already identifies exactly those documents, skip the
-/// native attempt there and go straight to the JS shim (the fail-closed
-/// baseline). `KYVELIX_NATIVE_DOM_HEAVY=1` restores the old attempt.
+/// (~248-289 ms of prelude install) before the JS shim re-runs the load.
+///
+/// **KYVELIX-WKA4 supersedes that trade-off:** the names that actually fired
+/// are absent from the prelude's JS DOM as well (`createEventObject`,
+/// `doScroll`) or are Chrome booleans the model lacks (`prerendering`), so the
+/// native runtime now answers them like Chrome and the attempt completes
+/// (see `native_dom.rs` "model-aware degradation"). Native DOM is therefore
+/// universal in extraction mode and this hint is only consulted when
+/// `KYVELIX_NATIVE_DOM_SKIP_HEAVY=1` asks for the old W769A skip
+/// (`KYVELIX_NATIVE_DOM_HEAVY=1` still forces the attempt).
 fn w769a_heavy_js_doc(html: &str) -> bool {
     let Some(sel) = jsrt::selector::BackendSelector::global() else {
         return false;
@@ -2838,6 +2844,15 @@ fn w769a_heavy_js_doc(html: &str) -> bool {
 fn native_dom_heavy_forced() -> bool {
     matches!(
         std::env::var("KYVELIX_NATIVE_DOM_HEAVY").as_deref(),
+        Ok("1") | Ok("true") | Ok("on") | Ok("yes")
+    )
+}
+
+/// KYVELIX-WKA4: opt IN to the W769A heavy-JS native-DOM skip. Default OFF —
+/// native DOM is universal in extraction mode (see `w769a_heavy_js_doc`).
+fn native_dom_skip_heavy() -> bool {
+    matches!(
+        std::env::var("KYVELIX_NATIVE_DOM_SKIP_HEAVY").as_deref(),
         Ok("1") | Ok("true") | Ok("on") | Ok("yes")
     )
 }
@@ -9093,11 +9108,15 @@ impl Dispatcher {
             && !__w431_defer
             && __w431_html
             && crate::native_dom::native_dom_enabled(__extract)
-            // KYVELIX-W769A: skip the native-DOM attempt on heavy-JS documents
-            // (the W728A hint already flags exactly the pages where the native
-            // adapter hits an unsupported legacy API and forces a full realm
-            // rebuild — see `w769a_heavy_js_doc`). Fail-closed to the JS shim.
-            && !(w769a_heavy_js_doc(html) && !native_dom_heavy_forced())
+            // KYVELIX-WKA4: native DOM is UNIVERSAL in extraction mode. W769A
+            // skipped the attempt on heavy-JS documents because it used to die
+            // late on an IE-only API probe (`document.createEventObject`,
+            // `element.doScroll`, `document.prerendering`) and then pay a full
+            // realm rebuild. WKA4 serves those names the way Chrome does
+            // (unmodelled => undefined, writes => expandos), so the attempt
+            // completes and the JS re-tokenisation disappears.
+            // `KYVELIX_NATIVE_DOM_SKIP_HEAVY=1` restores the W769A skip.
+            && !(native_dom_skip_heavy() && !native_dom_heavy_forced() && w769a_heavy_js_doc(html))
             && iframe_srcs.is_empty()
             && doc
                 .query_selector_all("frame")
@@ -9833,10 +9852,37 @@ impl Dispatcher {
                         .ok()
                         .and_then(|v| v.to_json().as_str().map(String::from))
                         .unwrap_or_default();
+                    // KYVELIX-WKA4: bounded-fallback instrumentation. The ring
+                    // row records how much work the discarded attempt burned
+                    // (native_attach -> here: the wasted native pass) so the
+                    // fallback population stays measurable from the phase log.
+                    ky_phase_push(
+                        target_id,
+                        "native_fallback",
+                        "",
+                        __t_native_attach.elapsed().as_micros() as u64,
+                        0,
+                        1,
+                        0,
+                        0,
+                    );
                     if std::env::var_os("KYVELIX_NATIVE_DOM_DEBUG").is_some() {
+                        let degraded = locked
+                            .context
+                            .eval(
+                                "(function(){var I=globalThis[Symbol.for('kyvelix.internal')];if(!I)return '';return JSON.stringify({d:I.__kyNativeDomDegraded||[],s:I.__kyNativeDomScripts|0});})()",
+                                "ky-native-dom-degraded",
+                            )
+                            .ok()
+                            .and_then(|v| v.to_json().as_str().map(String::from))
+                            .unwrap_or_default();
                         eprintln!(
-                            "[W512A] native-dom fallback target={} url={} reason={}",
-                            target_id, final_url, reason
+                            "[W512A] native-dom fallback target={} url={} reason={} degraded={} wasted_ms={:.1}",
+                            target_id,
+                            final_url,
+                            reason,
+                            degraded,
+                            __t_native_attach.elapsed().as_secs_f64() * 1000.0
                         );
                     }
                     // KYVELIX-W566A/W567A: preserve the live CDP context/
@@ -10034,6 +10080,26 @@ impl Dispatcher {
                         .write()
                         .await
                         .insert(target_id.to_string());
+                    // KYVELIX-WKA4: pages that now stay native report what they
+                    // degraded (debug only; one eval per navigation).
+                    if __native_dom && std::env::var_os("KYVELIX_NATIVE_DOM_DEBUG").is_some() {
+                        let d = locked
+                            .context
+                            .eval(
+                                "(function(){var I=globalThis[Symbol.for('kyvelix.internal')];if(!I)return '';return JSON.stringify({d:I.__kyNativeDomDegraded||[],s:I.__kyNativeDomScripts|0});})()",
+                                "ky-native-dom-degraded-ok",
+                            )
+                            .ok()
+                            .and_then(|v| v.to_json().as_str().map(String::from))
+                            .unwrap_or_default();
+                        eprintln!(
+                            "[WKA4] native-dom ok target={} url={} degraded={} wasted_ms={:.1}",
+                            target_id,
+                            final_url,
+                            d,
+                            __t_native_attach.elapsed().as_secs_f64() * 1000.0
+                        );
+                    }
                 } else {
                     self.native_dom_targets.write().await.remove(target_id);
                 }
@@ -22255,9 +22321,9 @@ fn ky_decode_attr_entities(s: &str) -> String {
                 (b"&apos;", '\''),
             ];
             let mut done = false;
-            for (pat, ch) in named.iter() {
+            for &(pat, ch) in named.iter() {
                 if rest.len() >= pat.len() && rest[..pat.len()].eq_ignore_ascii_case(pat) {
-                    out.push(*ch);
+                    out.push(ch);
                     i += pat.len();
                     done = true;
                     break;

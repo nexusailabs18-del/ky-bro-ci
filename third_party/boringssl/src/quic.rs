@@ -13,8 +13,8 @@
 //! * **no GREASE** (a live capture of Chrome-for-Testing 131.0.6778.33 shows the
 //!   QUIC hello carries no GREASE cipher/extension, unlike the TCP hello),
 //! * ALPN `h3` only,
-//! * ALPS for `h3` on [`crate::ALPS_CODEPOINT`] — Chrome's **17513** (0x4469),
-//!   not BoringSSL's "new" 17613 (see the constant's docs),
+//! * ALPS for `h3` on [`crate::ALPS_CODEPOINT`] — Chrome's **17613** (0x44cd)
+//!   (see the constant's docs),
 //! * the caller-supplied serialized QUIC transport parameters in extension 57
 //!   (`quic_transport_parameters`).
 //!
@@ -196,7 +196,7 @@ pub(crate) unsafe fn quic_ctx(persona: &TlsPersona) -> Result<*mut SslCtx, Strin
 /// Per-`SSL` QUIC-mode setup shared by the hello molder and the live
 /// BoringSSL-backed QUIC session (`quic_session`): SNI (DNS names only —
 /// Chrome sends no `server_name` for bare IP literals), ALPN `h3` on the SSL
-/// itself, ECH GREASE, and ALPS for `h3` on [`crate::ALPS_CODEPOINT`] (17513,
+/// itself, ECH GREASE, and ALPS for `h3` on [`crate::ALPS_CODEPOINT`] (17613,
 /// the codepoint Chrome 131 sends).
 ///
 /// The caller must have already installed the QUIC method and the transport
@@ -226,8 +226,8 @@ pub(crate) unsafe fn setup_quic_ssl_extras(
             SSL_set_enable_ech_grease(ssl, 1);
         }
         if persona.alps {
-            // Chrome 131 sends ALPS on 17513 for h3 too; BoringSSL's "new"
-            // codepoint is 17613, so derive the flag from the constant.
+            // Chrome 131 sends ALPS on 17613 for h3 too; the flag is derived
+            // from ALPS_CODEPOINT so it can never disagree with the constant.
             SSL_set_alps_use_new_codepoint(ssl, crate::alps_use_new_codepoint_flag());
             for proto in ["h3"] {
                 let p = c_string(proto)?;

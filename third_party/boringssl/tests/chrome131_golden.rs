@@ -42,10 +42,22 @@ fn chrome131_fixture_structure() {
     assert_eq!(hello.cert_compression_algorithms(), vec![0, 2]);
     assert_eq!(hello.ec_point_formats(), vec![0]);
     assert!(hello.server_names().is_empty());
-    // ALPS on the codepoint Chrome 131 actually sends (17513), and an ECH
-    // GREASE extension. (W769A: was 17613 — BoringSSL's inverted "new".)
-    assert!(hello.extension(17513).is_some());
-    assert!(hello.extension(17613).is_none());
+    // ALPS on the codepoint Chrome 131 actually sends (17613 / 0x44cd) — the
+    // pristine capture value, restored by W778A after W769A's bad "correction"
+    // to 17513 — and an ECH GREASE extension.
+    assert!(hello.extension(17613).is_some());
+    assert!(hello.extension(17513).is_none());
+    // The fixture and the emission constant must agree, or our JA4 could not
+    // match Chrome's.
+    assert_eq!(
+        hello
+            .extensions
+            .iter()
+            .filter(|e| e.ext_type == boringssl::ALPS_CODEPOINT)
+            .count(),
+        1,
+        "golden capture must carry ALPS on the codepoint we emit"
+    );
     assert!(hello.extension(65037).is_some());
 }
 
