@@ -27,6 +27,7 @@ pub mod logical;
 pub mod prop_intern;
 pub mod scrape;
 pub mod shorthand;
+pub mod ua;
 mod vis_import;
 mod vis_media;
 
@@ -6423,6 +6424,13 @@ pub struct ComputedStyle {
     /// path; allocated only on overflow, so no property is silently dropped
     /// while the global interner stays bounded.
     overflow: Option<Box<Vec<(Box<str>, ValueStr)>>>,
+    /// KYVELIX-W756A: the user-agent-origin declarations for this element
+    /// (lowest cascade priority). Kept out of `entries` so the declared-only
+    /// `get()` that layout consumes is byte-identical to the pre-W756A
+    /// behaviour; `iter()` — the `getComputedStyle` serialization view —
+    /// yields them after the declared entries. `None` for the common
+    /// `div`/`span` case (no UA rule), so the struct only grows one pointer.
+    ua: Option<Box<[(&'static str, ValueStr)]>>,
 }
 
 /// One declared property. `name` is its leaked static spelling (so `get`
@@ -6494,6 +6502,7 @@ impl ComputedStyle {
         Self {
             entries: Vec::new(),
             overflow: None,
+            ua: None,
         }
     }
 
@@ -6520,13 +6529,23 @@ impl ComputedStyle {
     /// KYVELIX-W196A: a logical declaration resolved to its physical
     /// counterpart (see [`crate::logical`]) appears here under **both**
     /// spellings, the way Chrome's `getComputedStyle` reports them.
+    ///
+    /// KYVELIX-W756A: the user-agent origin layer is yielded last (see
+    /// [`crate::ua`]) — it is the `getComputedStyle` serialization view, so
+    /// the UA defaults Chrome reports (`body` margin `8px`, heading sizes,
+    /// list/table/form defaults, link colours) appear here. The declared-only
+    /// [`get`](Self::get) accessor used by layout deliberately does not.
     pub fn iter(&self) -> impl Iterator<Item = (&str, &str)> {
         let normal = self.entries.iter().map(|e| (e.name, e.value.as_str()));
         let fallback = self
             .overflow
             .iter()
             .flat_map(|v| v.iter().map(|(n, val)| (n.as_ref(), val.as_str())));
-        normal.chain(fallback)
+        let ua = self
+            .ua
+            .iter()
+            .flat_map(|v| v.iter().map(|(n, val)| (*n, val.as_str())));
+        normal.chain(fallback).chain(ua)
     }
 
     pub fn display(&self) -> &str {
@@ -6573,15 +6592,65 @@ impl ComputedStyle {
     }
 }
 
-/// UA default display values (lowest cascade priority).
-fn ua_default_display(tag: &str) -> &'static str {
-    match tag {
-        "html" | "body" | "div" | "p" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6" | "ul" | "ol"
-        | "li" | "table" | "thead" | "tbody" | "tr" | "td" | "th" | "form" | "section"
-        | "article" | "header" | "footer" | "nav" | "main" | "aside" | "blockquote" | "pre"
-        | "hr" | "fieldset" => "block",
-        "head" | "title" | "meta" | "link" | "style" | "script" => "none",
-        _ => "inline",
+/// KYVELIX-W756A: the user-agent `display` baseline is now a full Chrome-131
+/// table (see [`ua::default_display`]); it is applied as the cascade baseline
+/// because it is the one UA property layout must keep seeing. The old helper
+/// is retained as a thin wrapper for the cascade call site.
+fn ua_default_display(node: &dom::node::Node) -> &'static str {
+    ua::default_display(node)
+}
+
+/// KYVELIX-W756A: does the author cascade already cover `prop`?
+///
+/// A UA declaration is the lowest origin, so it is dropped when the author
+/// declared the property directly, or through a shorthand that covers it
+/// (the cascade stores shorthands verbatim, so `margin: 0` does not create a
+/// `margin-top` entry). The shorthand checks are intentionally conservative:
+/// they only ever drop a UA value, never resurrect one, so the failure mode is
+/// "the author's own serialization is missing one UA default", not "a UA value
+/// overrides the author".
+fn declared_covers(style: &ComputedStyle, prop: &str) -> bool {
+    let has = |name: &str| {
+        style.entries.iter().any(|e| e.name == name)
+            || style
+                .overflow
+                .as_ref()
+                .is_some_and(|o| o.iter().any(|(n, _)| n.as_ref() == name))
+    };
+    if has(prop) {
+        return true;
+    }
+    let any = |names: &[&str]| names.iter().any(|n| has(n));
+    if prop.starts_with("margin") {
+        return any(&["margin", "margin-block", "margin-inline"]);
+    }
+    if prop.starts_with("padding") {
+        return any(&["padding", "padding-block", "padding-inline"]);
+    }
+    if prop.starts_with("border-") {
+        return any(&[
+            "border",
+            "border-width",
+            "border-style",
+            "border-color",
+            "border-top",
+            "border-right",
+            "border-bottom",
+            "border-left",
+            "border-block",
+            "border-inline",
+            "border-block-start",
+            "border-block-end",
+            "border-inline-start",
+            "border-inline-end",
+        ]);
+    }
+    match prop {
+        "font-size" | "font-weight" | "font-style" | "font-family" => any(&["font"]),
+        "background-color" => any(&["background"]),
+        "text-decoration-line" => any(&["text-decoration"]),
+        "list-style-type" => any(&["list-style"]),
+        _ => false,
     }
 }
 
@@ -7595,6 +7664,10 @@ struct CascadeScratch {
     anc_blooms: Vec<Bloom>,
     stack: Vec<NodeId>,
     cands: SmallVec<[u32; 8]>,
+    /// KYVELIX-W756A: reused UA declaration / entry buffers (per-thread, so a
+    /// repeated cascade does not allocate them per element).
+    ua_decls: Vec<(&'static str, &'static str)>,
+    ua_entries: Vec<(&'static str, ValueStr)>,
 }
 
 thread_local! {
@@ -7679,6 +7752,8 @@ pub fn compute_document_styles(doc: &Document, sheets: &[StyleSheet]) -> Vec<Com
         anc_blooms,
         stack,
         cands,
+        ua_decls,
+        ua_entries,
     } = &mut scratch_buf;
     // KYVELIX-W196A: each element's effective writing mode (the keyword plus
     // the inline base direction — both inherited), filled by the walk below.
@@ -7734,10 +7809,11 @@ pub fn compute_document_styles(doc: &Document, sheets: &[StyleSheet]) -> Vec<Com
         }
         scratch.entries.clear();
         scratch.overflow = None;
-        if let Some(tag) = node.tag_name() {
-            // First entry: no key can collide yet, so `display` leads `iter`.
-            scratch.set("display", ua_default_display(tag));
-        }
+        scratch.ua = None;
+        // KYVELIX-W756A: `display` is the one UA property layout must see, so
+        // it stays in the declared view as the cascade baseline (first entry,
+        // so it leads `iter`). Every other UA declaration goes to `ua`.
+        scratch.set("display", ua_default_display(node));
 
         // KYVELIX-W299A: the winner set borrows its values — the inline
         // declarations must outlive it, hence the binding before the set.
@@ -7851,15 +7927,39 @@ pub fn compute_document_styles(doc: &Document, sheets: &[StyleSheet]) -> Vec<Com
             }
         }
 
+        // KYVELIX-W756A: build the user-agent-origin layer. A UA declaration is
+        // dropped when the author already declared the property (directly or
+        // through a covering shorthand), so author styles always win
+        // regardless of specificity — the origin rule.
+        ua_decls.clear();
+        ua::push_declarations(doc, id, node, ua_decls);
+        ua_entries.clear();
+        if !ua_decls.is_empty() {
+            for (k, v) in ua_decls.iter().copied() {
+                if declared_covers(&scratch, k) {
+                    continue;
+                }
+                ua_entries.push((k, ValueStr::new(v)));
+            }
+        }
+
         // Move (not clone) the entries into an exact-capacity Vec: cloning
         // would duplicate every heap-backed ValueStr; `append` moves the
         // StyleEntry values and leaves the scratch capacity for the next
         // element.
         let mut exact = Vec::with_capacity(scratch.entries.len());
         exact.append(&mut scratch.entries);
+        let ua_boxed: Option<Box<[(&'static str, ValueStr)]>> = if ua_entries.is_empty() {
+            None
+        } else {
+            // Take the scratch buffer (one allocation for the boxed slice) and
+            // restore a small capacity for the next element.
+            Some(ua_entries.clone().into_boxed_slice())
+        };
         out[idx] = ComputedStyle {
             entries: exact,
             overflow: scratch.overflow.take(),
+            ua: ua_boxed,
         };
     }
     }
@@ -9044,11 +9144,46 @@ mod tests {
         assert_eq!(styles[a.as_u32() as usize].display(), "block");
     }
 
+    /// KYVELIX-W756A: the UA origin layer is visible to `getComputedStyle`
+    /// (`iter`) but not to layout's declared-only `get`, and an author
+    /// declaration always wins.
+    #[test]
+    fn w756a_ua_layer_visible_to_iter_only_and_author_wins() {
+        let doc = parse_html(
+            "<html><body id='b'><p id='p'>x</p><h1 id='h'>y</h1><table><tr><td id='c'>z</td></tr></table></body></html>",
+        );
+        let styles = compute_document_styles(&doc, &[]);
+        let at = |id: &str| {
+            let n = doc.get_element_by_id(id).unwrap();
+            &styles[n.as_u32() as usize]
+        };
+        // body: UA 8px margin in the serialization view ...
+        let body = at("b");
+        let pairs: Vec<(&str, &str)> = body.iter().collect();
+        assert!(pairs.contains(&("margin-top", "8px")), "{pairs:?}");
+        // ... but not in the declared-only view layout consumes.
+        assert_eq!(body.get("margin-top"), None);
+        // heading size + table cell defaults.
+        assert!(at("h").iter().any(|(k, v)| k == "font-size" && v == "32px"));
+        assert!(at("c").iter().any(|(k, v)| k == "padding-top" && v == "1px"));
+        // Author wins over the UA origin regardless of specificity.
+        let sheet = StyleSheet::parse("p { margin-top: 3px }").unwrap();
+        let styles2 = compute_document_styles(&doc, &[sheet]);
+        let p = doc.get_element_by_id("p").unwrap().as_u32() as usize;
+        let pairs2: Vec<(&str, &str)> = styles2[p].iter().collect();
+        assert!(pairs2.contains(&("margin-top", "3px")), "{pairs2:?}");
+        assert!(!pairs2.contains(&("margin-top", "16px")), "{pairs2:?}");
+        // A shorthand also covers its longhands.
+        let sheet = StyleSheet::parse("p { margin: 5px }").unwrap();
+        let styles3 = compute_document_styles(&doc, &[sheet]);
+        let pairs3: Vec<(&str, &str)> = styles3[p].iter().collect();
+        assert!(!pairs3.contains(&("margin-top", "16px")), "{pairs3:?}");
+    }
+
     /// The `iter` accessor exposes both spellings of a resolved logical
     /// declaration, so a consumer can report the physical one too.
     #[test]
-    fn w196a_computed_style_iter_reports_both_spellings() {
-        let doc = parse_html(
+    fn w196a_computed_style_iter_reports_both_spellings() {        let doc = parse_html(
             "<div id='t' style='writing-mode: vertical-rl; margin-inline-start: 4px'></div>",
         );
         let styles = compute_document_styles(&doc, &[]);
