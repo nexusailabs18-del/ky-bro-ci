@@ -296,3 +296,55 @@ window.__runs = (window.__runs || 0) + 1;
     assert_eq!(out["text"], serde_json::json!("rebuilt"), "rebuilt content present: {out}");
     restore_env(saved);
 }
+
+/// KYVELIX-WKA4/WKA8: the ChildNode mixin (`after`/`before`/`replaceWith`)
+/// must be served natively AND allowed through the Proxy. WKA8 pinned
+/// nextjs.org's `<html id="__next_error__">` (70 chars) to
+/// `TypeError: c.after is not a function` inside React 19's hydration commit;
+/// post-load the Proxy answers `undefined` for unlisted names, so the page's
+/// own error boundary replaced the document.
+#[tokio::test]
+async fn wka4_childnode_mixin_served() {
+    let _serial = ENV_SERIAL.lock().await;
+    let saved = enable_native();
+    let (_port, ws_url) = start_server().await;
+    let (mut ws, session) = open_page(&ws_url).await;
+
+    let page = r#"<!doctype html><html><body><div id="root"><b id="anchor">A</b></div>
+<script>
+var root = document.getElementById('root');
+var anchor = document.getElementById('anchor');
+window.__t = [];
+window.__t.push(typeof anchor.after, typeof anchor.before, typeof anchor.replaceWith);
+var tail = document.createElement('i'); tail.id = 'tail'; tail.textContent = 'T';
+anchor.after(tail, 'plain');
+var head = document.createElement('u'); head.id = 'head'; head.textContent = 'H';
+anchor.before(head);
+var rep = document.createElement('em'); rep.id = 'rep'; rep.textContent = 'R';
+anchor.replaceWith(rep);
+window.__html = root.innerHTML;
+</script></body></html>"#;
+    nav_data(&mut ws, &session, 11, page).await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+
+    let v = eval_value(
+        &mut ws,
+        &session,
+        12,
+        "(function(){var I=globalThis[Symbol.for('kyvelix.internal')]||{};return JSON.stringify({t:window.__t,html:window.__html,native:!!I.__kyNativeDomActive});})()",
+    )
+    .await;
+    let out: serde_json::Value = serde_json::from_str(v.as_str().unwrap()).unwrap();
+    assert_eq!(out["native"], serde_json::json!(true), "native stayed on: {out}");
+    assert_eq!(
+        out["t"],
+        serde_json::json!(["function", "function", "function"]),
+        "ChildNode methods are functions: {out}"
+    );
+    let html = out["html"].as_str().unwrap_or("");
+    assert!(html.contains("id=\"head\""), "before() inserted: {out}");
+    assert!(html.contains("id=\"rep\""), "replaceWith() inserted: {out}");
+    assert!(html.contains("id=\"tail\""), "after() inserted: {out}");
+    assert!(!html.contains("id=\"anchor\""), "replaceWith() removed the target: {out}");
+    restore_env(saved);
+}
