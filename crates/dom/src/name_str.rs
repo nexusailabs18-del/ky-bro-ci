@@ -25,12 +25,28 @@ const STATIC_BIT: u64 = 1 << 63;
 const ARC_BIT: u64 = 1 << 62;
 const LEN_MASK: u64 = (1 << 62) - 1;
 
+/// KYVELIX-W739A: hard bounds for the per-document interner. Interning only
+/// pays off when values repeat (class/rel/typeof/datetime/style); pages that
+/// generate *unique* long values (CSS-in-JS class names, per-element `style`)
+/// would otherwise grow the table without limit. Past the cap a value is
+/// still shared through `Arc` (one allocation for the payload) but the table
+/// stops growing, so the worst case per document is bounded. Interning is a
+/// memory optimisation only — nothing compares names by pointer — so this
+/// changes no semantics.
+pub const INTERNER_MAX_ENTRIES: usize = 4096;
+/// Payload-byte bound for the interner (distinct long values).
+pub const INTERNER_MAX_BYTES: usize = 512 * 1024;
+
 /// Bounded per-document interner for long tag/attr names, namespaces and
 /// attribute values. Entries are `Arc<str>` so DOM payloads share one
-/// allocation; the table is cleared with the document (no global leak).
+/// allocation; the table is cleared with the document (no global leak) and
+/// stops admitting new entries at `INTERNER_MAX_ENTRIES` / `INTERNER_MAX_BYTES`
+/// so a page with unbounded unique values cannot grow it forever.
 #[derive(Debug, Default)]
 pub struct StrInterner {
     set: std::collections::HashSet<Arc<str>>,
+    /// Sum of interned payload lengths (excludes per-entry table overhead).
+    bytes: usize,
 }
 
 impl StrInterner {
@@ -40,7 +56,10 @@ impl StrInterner {
             return a.clone();
         }
         let a: Arc<str> = Arc::from(s);
-        self.set.insert(a.clone());
+        if self.set.len() < INTERNER_MAX_ENTRIES && self.bytes + s.len() <= INTERNER_MAX_BYTES {
+            self.bytes += s.len();
+            self.set.insert(a.clone());
+        }
         a
     }
 
@@ -51,6 +70,7 @@ impl StrInterner {
 
     pub fn clear(&mut self) {
         self.set.clear();
+        self.bytes = 0;
     }
 
     pub fn len(&self) -> usize {
@@ -59,6 +79,11 @@ impl StrInterner {
 
     pub fn is_empty(&self) -> bool {
         self.set.is_empty()
+    }
+
+    /// Interned payload bytes (bounded by `INTERNER_MAX_BYTES`).
+    pub fn bytes(&self) -> usize {
+        self.bytes
     }
 }
 
