@@ -64,3 +64,10 @@ pub mod w464;
 /// KYVELIX-W469A: native readiness + native extraction default path —
 /// parity (native vs JS-shim extraction) and default-wiring harness.
 pub mod w469;
+/// KYVELIX-W753A: one-command release verification (`kyvelix-gate-runner
+/// verify`) — startup, auto engine selection, TTE med/p95, sequential
+/// retention and the 100-tab soak, reproduced from prebuilt artifact bins
+/// (no cargo, no Node, no corpus). Also fixes the W740A `readyTimeouts`
+/// counter semantics: `ready_polls` / `ready_timeout` / `nav_failures` /
+/// `extract_empty` are separate counters.
+pub mod verify;
