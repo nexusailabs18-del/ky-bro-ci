@@ -222,10 +222,79 @@ beyond one run). The full profile is the reviewer command. Neither needs the
 workspace: ship the release artifact directory and the
 `kyvelix-gate-runner` bin from the same build.
 
+## W434 extraction-resource policy gate (WKA15)
+
+`kyvelix-gate-runner w434` (alias `policy`) re-derives the W434/W442A
+"0 violations" claim **from a release artifact**. It previously lived only in
+the `kyvelix-w434` testkit binary, which is not one of the six shipped bins, so
+every published claim needed a source build.
+
+```sh
+kyvelix-gate-runner w434 --artifact /path/to/release-artifact/ --json -
+```
+
+No corpus, no Node, no workspace: the fixture pages (a clean inline-only page
+and an external CSS + 4 images + font + video page) are embedded in the
+gate-runner binary and served from an in-process `127.0.0.1` socket. Each arm
+spawns the shipped engine on `--port` (default 10775, arms use +1, +2, …) and
+the server logs every request by type with arrival times; the verdict is
+[`testkit::w434`](src/w434.rs)'s `check_policy` over that log.
+
+| arm | page | engine config | gate |
+|---|---|---|---|
+| `clean/extraction` | inline CSS + `data:` image/font | `KYVELIX_EXTRACTION_MODE=1` | **strict**: 0 visual requests |
+| `visual/extraction` | external CSS/img/font/video | `KYVELIX_EXTRACTION_MODE=1` (published config) | 0 image/media/font (a stylesheet for the CSS visibility walk is the sanctioned lazy escalation) |
+| `visual/extraction+block` | same | `… + KYVELIX_BLOCK_VISUAL_RESOURCES=1` (W442A F1/F2) | **strict**: 0 stylesheet/image/font/media |
+| `visual/render` | same | full render | **negative control**: the server must observe `Image` + `Stylesheet`, or the run fails |
+
+The negative control is the point: a gate that only ever prints `0` cannot
+prove it is measuring the engine. On a healthy pin the render arm fetches all
+four visual classes and trips the strict policy, the block arm is strict-zero,
+and `visual/extraction` reports 300 media/visual bytes = 0 while noting the one
+stylesheet (the published extraction config still fetches the external sheet
+for the visibility walk; the strict W442A resource gate is the block arm —
+stated in the output, never hidden).
+
+Output: one row per arm with per-type counts (Document/Script/Stylesheet/
+Image/Font/Media), `VIOLATION …` lines, `policy violations = N |
+W434A_POLICY_DONE`, and a `W434A_GATE_PASS|FAIL` verdict. JSON records engine
+path/size/sha256/commit, per-arm `types`, `detected`, `violations_strict` and
+`violations`. Exit codes: **0** every gated arm passed, **1** a gate failed
+(a failed arm or an unproven negative control), **2** setup error (bad args,
+missing engine, busy port).
+
+## Release checklist — which gates an artifact can actually verify
+
+The release artifact under `/mnt/sharedata/kybro-ci-artifacts/<commit>/` ships
+**six** bins: `kyvelix`, `kyvelix-gate-runner`, `kyvelix-replay`,
+`kyvelix-scrape`, `kyvelix-soak`, `kyvelix-wpt` (`kyvelix.sha256` covers all
+six). Any other testkit binary — `kyvelix-bench-gate`, `kyvelix-test262`, the
+`kyvelix-w4xx` diagnostics — is **not shipped** and cannot be used for a
+release claim.
+
+| claim / gate | artifact-runnable | how | prerequisites / why not |
+|---|---|---|---|
+| m3-playwright | ✅ | `kyvelix-gate-runner --only m3-playwright --engine-bin ART/kyvelix` | Node + repo `tests/` scripts; engine is the artifact pin |
+| puppeteer / selenium / har | ✅ | `--only puppeteer,selenium,har` | Node + repo `tests/` + fixture server |
+| fp-gate (engine contract) | ✅ | `kyvelix-gate-runner verify` (W763A arm) or `--only fp-gate` | engine-only in `verify`; the 49-rule variant shells to `fp_lint` |
+| bench-gate | ⚠️ equivalents only | `verify` startup + soak arms | `kyvelix-bench-gate` is **not** in the six bins; CDP-RTT/RSS gate needs a source build (`cargo build -p testkit --bins`) |
+| ja4-gate | ❌ source-only | `cargo test -p net --test ja4_live` | it is a Rust test, not a bin |
+| **W434 extraction-resource policy** | ✅ **new (WKA15)** | `kyvelix-gate-runner w434 --artifact ART/` | was source-only via the unshipped `kyvelix-w434`; the verdict now lives in the shipped gate-runner |
+| replay A==C | ✅ | `kyvelix-replay --engine ART/kyvelix …` | needs the loopback fixture corpus (generated under `/tmp/opencode`) |
+| soak / scrape TTE / startup / retention | ✅ | `kyvelix-soak`, `kyvelix-scrape`, `kyvelix-gate-runner verify` | live sites only for TTE |
+| WPT | ✅ corpus | `kyvelix-wpt` + frozen corpus | corpus is frozen in the CI archive |
+| Test262 | ❌ source-only | `kyvelix-test262` (not shipped) | build from source; frozen corpus is in the CI archive |
+
+Rule for future waves: a gate may only be quoted as "artifact-verified" if the
+bin that computes it is one of the six shipped bins (or a `gate-runner`
+subcommand). Otherwise write "source-only" and name the command actually run.
+
 ## Other runners
 
 * `kyvelix-gate-runner` (no subcommand) — the 7 release gates
   (`--list`, `--only`, `--skip-missing`).
+* `kyvelix-gate-runner w434` (alias `policy`) — the W434 extraction-resource
+  policy gate from a release artifact (see above).
 * `kyvelix-soak --tabs 100` — soak driver (fixture corpus + per-tab table).
 * `kyvelix-scrape --url … --runs N` — TTE benchmark with CSVs/JSON.
 * `kyvelix-wpt`, `kyvelix-test262`, `kyvelix-replay` — corpus harnesses.
