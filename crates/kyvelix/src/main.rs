@@ -2,6 +2,7 @@ mod cli;
 mod aot_baked;
 mod boot;
 mod build_info;
+mod memguard;
 mod ready;
 mod shutdown;
 mod worker_main;
@@ -175,6 +176,38 @@ fn main() -> Result<()> {
     }
     boot_mark(t0, "tracing_init");
 
+    // KYVELIX-W771A: arm the process memory watchdog BEFORE the runtime and
+    // the engine exist, so a boot-path blow-up is caught too. Default off
+    // (`KYVELIX_MAX_RSS_MB` unset or 0) — the default boot is unchanged, and
+    // an explicit 0 stays off.
+    let mem_cfg = memguard::Config::resolve(cli.mem_limit_mb);
+    if mem_cfg.enabled() {
+        // One grep-able line at boot so a scraper/operator can see the guard
+        // is live and what it will enforce.
+        eprintln!(
+            "[memguard] armed: rss_limit={} MiB hard={} MiB vsz_limit={} MiB interval={} ms grace={} ms (pid {})",
+            mem_cfg.rss_limit / (1024 * 1024),
+            mem_cfg.rss_limit / (1024 * 1024) * mem_cfg.hard_pct / 100,
+            mem_cfg.vsz_limit / (1024 * 1024),
+            mem_cfg.interval.as_millis(),
+            mem_cfg.grace.as_millis(),
+            std::process::id(),
+        );
+    } else if cli.mem_limit_mb == Some(0) {
+        eprintln!(
+            "[memguard] disabled by --mem-limit-mb 0; recommended {} MiB (KYVELIX_MAX_RSS_MB) for an extraction fleet",
+            memguard::DEFAULT_RECOMMENDED_MB
+        );
+    }
+    let memguard_guard = memguard::arm(mem_cfg);
+    boot_mark(t0, "memguard_arm");
+
+    // KYVELIX-W771A: bounded watchdog self-check (`--memguard-selftest MB`,
+    // hidden). Exits non-zero only when the guard stayed silent.
+    if let Some(code) = memguard::selftest_if_requested(cli.memguard_selftest) {
+        std::process::exit(code);
+    }
+
     // KYVELIX-W72A: build the runtime manually (instead of #[tokio::main]) so
     // the runtime-construction cost is visible and the worker count is
     // tunable via KYVELIX_TOKIO_WORKERS. Default: min(cores, 4) — spawning 12
@@ -212,20 +245,79 @@ fn main() -> Result<()> {
     let rt = rt_builder.enable_all().build()?;
     boot_mark(t0, "tokio_runtime_build");
 
+    // KYVELIX-W771A: the watchdog's breach notification, if it is armed.
+    let mem_breach = memguard_guard.as_ref().map(|g| g.breach.clone());
+    let mem_rss_limit = mem_cfg.rss_limit;
+
     rt.block_on(async move {
         boot_mark(t0, "runtime_entered");
         let boot = BootContext::new(cli, aot_baked_blob).await?;
         boot_mark(t0, "boot_context");
         let mut shutdown = ShutdownHandle::new(boot.browser.clone());
 
-        tokio::select! {
-            _ = boot.run() => {},
-            _ = shutdown.wait_for_signal() => {
-                tracing::info!("Shutdown signal received");
+        // KYVELIX-W771A: a memory breach is a third shutdown cause, and it is
+        // NOT a normal shutdown. On a breach we log the precise failure,
+        // close the browser (every in-flight navigation/target then fails
+        // with the engine's ordinary "browser closed" error) and exit with
+        // the distinctive memguard code instead of letting the kernel pick a
+        // victim. The monitor thread's hard path can still `_exit` us first
+        // if memory keeps climbing during the close.
+        let cause = match mem_breach {
+            Some(breach) => tokio::select! {
+                _ = boot.run() => ShutdownCause::EngineStopped,
+                _ = shutdown.wait_for_signal() => ShutdownCause::Signal,
+                _ = breach.notified() => ShutdownCause::MemoryLimit,
+            },
+            None => tokio::select! {
+                _ = boot.run() => ShutdownCause::EngineStopped,
+                _ = shutdown.wait_for_signal() => ShutdownCause::Signal,
+            },
+        };
+
+        match cause {
+            ShutdownCause::MemoryLimit => {
+                let rss = memguard::current_rss_bytes() / (1024 * 1024);
+                let peak = memguard::peak_rss_bytes() / (1024 * 1024);
+                let limit = mem_rss_limit / (1024 * 1024);
+                tracing::error!(
+                    "[memguard] memory limit exceeded: rss={rss} MiB peak={peak} MiB \
+                     limit={limit} MiB — failing in-flight navigations/targets, closing \
+                     browser, exit {}",
+                    memguard::EXIT_MEMGUARD
+                );
+                eprintln!(
+                    "[memguard] FAIL rss={rss} MiB peak={peak} MiB limit={limit} MiB \
+                     action=close-browser exit={}",
+                    memguard::EXIT_MEMGUARD
+                );
+                // 3 s budget: enough for the browser close to fail the
+                // in-flight work, short enough that a still-growing process
+                // cannot reach the host's memory before we are gone.
+                let _ = tokio::time::timeout(
+                    std::time::Duration::from_secs(3),
+                    shutdown.initiate(),
+                )
+                .await;
+                unsafe { libc::_exit(memguard::EXIT_MEMGUARD) };
+            }
+            other => {
+                if matches!(other, ShutdownCause::Signal) {
+                    tracing::info!("Shutdown signal received");
+                }
+                shutdown.initiate().await?;
+                Ok(())
             }
         }
-
-        shutdown.initiate().await?;
-        Ok(())
     })
+}
+
+/// KYVELIX-W771A: why the main loop stopped.
+enum ShutdownCause {
+    /// The engine's own `run()` future completed.
+    EngineStopped,
+    /// Ctrl-C / SIGTERM.
+    Signal,
+    /// The memory watchdog tripped (soft breach; the hard path exits from
+    /// the monitor thread itself).
+    MemoryLimit,
 }

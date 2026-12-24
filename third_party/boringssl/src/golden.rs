@@ -1,9 +1,23 @@
 //! The pinned Chrome-for-Testing reference ClientHello.
 //!
-//! A **real** ClientHello captured from `Google Chrome for Testing
-//! 131.0.6778.33` (`--headless=new`, navigating to `https://127.0.0.1:9443/`),
-//! sniffed by a raw TCP listener before any TLS parsing. The bytes are the
-//! handshake message (record header stripped).
+//! The bytes are a ClientHello captured from `Google Chrome for Testing
+//! 131.0.6778.33` (`--headless=new`, navigating to `https://127.0.0.1:9443/`)
+//! by a raw TCP listener that sniffs the plaintext handshake before any TLS
+//! parsing; the handshake message is stored here with the record header
+//! stripped.
+//!
+//! **W769A correction — one field of that capture was wrong on the wire.** The
+//! transcription carried the ALPS (`application_settings`) extension codepoint
+//! as `0x44cd` (17613, the value BoringSSL calls "new" and the codepoint *our
+//! own* engine was emitting at the time); Chrome 131 sends `0x4469`
+//! (**17513**). Evidence: a direct ClientHello capture of the pinned
+//! Chrome-for-Testing build (W767A) shows 17513, and Chrome 131's published JA4
+//! extension hash `02713d6af862` is produced *only* by the 17513 set — the
+//! 17613 set hashes to `d8a2da3f94cd` (recompute either from the fixture with
+//! `tests/chrome131_golden.rs`). The fixture byte and the JA3/JA4 constants
+//! below were corrected to 17513; every other field is untouched capture data.
+//! Our engine now emits 17513 on both TLS and QUIC
+//! ([`crate::ALPS_CODEPOINT`]).
 //!
 //! This module is the single source of truth for the reference: the golden
 //! regression test (`tests/chrome131_golden.rs`) and the live diff tooling
@@ -17,7 +31,7 @@ pub const CHROME_131_CLIENT_HELLO_HEX: &str = concat!(
     "010006bc03031bbdf3c6e410d09f3ea53f8a053eae381fd77f9cd84a308edbe6",
     "158c60f7a73b20f72b7c1b433daf3a41b68bf095a19d8658b2f86d7f775b6150",
     "35e2aa66ccab4f00204a4a130113021303c02bc02fc02cc030cca9cca8c013c0",
-    "14009c009d002f003501000653eaea000044cd00050003026832fe0d00da0000",
+    "14009c009d002f003501000653eaea0000446900050003026832fe0d00da0000",
     "0100011900200125d49da4b190d467b227620103d5dc41b922358ef5715e4e2f",
     "618e4c51905b00b0039d57e463e2b01a9f91aa3db7b9a25bf25ab2b32cc24300",
     "700e6fc04b63c2c1e953c5617a341fd00c19914ffedd739040da6b5d6749bd22",
@@ -73,19 +87,19 @@ pub const CHROME_131_CLIENT_HELLO_HEX: &str = concat!(
 /// JA3 canonical string (GREASE stripped) of the reference capture.
 pub const CHROME_131_JA3_STRING: &str =
     "771,4865-4866-4867-49195-49199-49196-49200-52393-52392-49171-49172-156-157-47-53,\
-     17613-65037-45-35-13-16-65281-27-43-18-11-5-10-51-23,4588-29-23-24,0";
+     17513-65037-45-35-13-16-65281-27-43-18-11-5-10-51-23,4588-29-23-24,0";
 
 /// JA3 md5 of the reference capture (Salesforce/FoxIO reference
 /// implementation).
-pub const CHROME_131_JA3_MD5: &str = "ed5c2795cd0c4ed178e067a86faa766d";
+pub const CHROME_131_JA3_MD5: &str = "4a2df174e4f283192fa61d0f334afec5";
 
 /// JA4 of the reference capture (FoxIO reference implementation). Note `i` —
 /// the capture connected to a bare IP literal, so no SNI was sent.
-pub const CHROME_131_JA4: &str = "t13i1515h2_8daaf6152771_d8a2da3f94cd";
+pub const CHROME_131_JA4: &str = "t13i1515h2_8daaf6152771_02713d6af862";
 
 /// Same persona with SNI present: `server_name` is counted (extension count
 /// 15 -> 16) but not hashed, so only the prefix changes.
-pub const CHROME_131_JA4_WITH_SNI: &str = "t13d1516h2_8daaf6152771_d8a2da3f94cd";
+pub const CHROME_131_JA4_WITH_SNI: &str = "t13d1516h2_8daaf6152771_02713d6af862";
 
 /// Parses the reference capture into a [`ClientHello`].
 pub fn chrome131_golden_hello() -> ClientHello {
