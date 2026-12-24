@@ -30,7 +30,8 @@ use crate::{
     SSL_CTX_add_cert_compression_alg, SSL_CTX_free, SSL_CTX_new, SSL_CTX_set1_groups_list,
     SSL_CTX_set1_sigalgs_list, SSL_CTX_set_alpn_protos, SSL_CTX_set_cipher_list,
     SSL_CTX_set_grease_enabled, SSL_CTX_set_max_proto_version, SSL_CTX_set_min_proto_version,
-    SSL_CTX_enable_ocsp_stapling, SSL_CTX_enable_signed_cert_timestamps, SSL_add_application_settings,
+    SSL_CTX_set_permute_extensions, SSL_CTX_enable_ocsp_stapling,
+    SSL_CTX_enable_signed_cert_timestamps, SSL_add_application_settings,
     SSL_free, SSL_get_error, SSL_new, SSL_set_enable_ech_grease,
     SSL_set_alps_use_new_codepoint, SSL_set_tlsext_host_name,
 };
@@ -154,6 +155,13 @@ pub(crate) unsafe fn quic_ctx(persona: &TlsPersona) -> Result<*mut SslCtx, Strin
         // Chrome's QUIC ClientHello carries no GREASE values (live capture,
         // Chrome-for-Testing 131.0.6778.33).
         SSL_CTX_set_grease_enabled(raw, 0);
+        // KYVELIX-WKA33: Chrome permutes the QUIC ClientHello's extension order
+        // per connection too — the same `permute_extensions` config drives the
+        // QUIC-mode handshake (handshake_client.cc calls
+        // `ssl_setup_extension_permutation` for both methods). Chrome's QUIC
+        // hello carries no GREASE, so only the order of the 11 real
+        // extensions varies.
+        SSL_CTX_set_permute_extensions(raw, c_int::from(persona.permute_extensions));
         let ciphers = c_string(persona.cipher_list)?;
         if SSL_CTX_set_cipher_list(raw, ciphers.as_ptr()) != 1 {
             return Err("BoringSSL: could not set cipher list".to_string());
@@ -162,7 +170,13 @@ pub(crate) unsafe fn quic_ctx(persona: &TlsPersona) -> Result<*mut SslCtx, Strin
         if SSL_CTX_set1_groups_list(raw, groups.as_ptr()) != 1 {
             return Err("BoringSSL: could not set groups list".to_string());
         }
-        let sigalgs = c_string(persona.sigalgs)?;
+        // KYVELIX-WKA29: Chrome 131's QUIC hello appends `rsa_pkcs1_sha1`
+        // (0x0201) after the eight TCP sigalgs — measured on the wire from
+        // Chrome-for-Testing 131.0.6778.204 (capture:
+        // crates/net/tests/identity/reference/chrome-h3.json,
+        // `signature_algorithms = 0403,0804,0401,0503,0805,0501,0806,0601,0201`).
+        // QUIC-only: the TCP hello does not carry it.
+        let sigalgs = c_string(&format!("{}:rsa_pkcs1_sha1", persona.sigalgs))?;
         if SSL_CTX_set1_sigalgs_list(raw, sigalgs.as_ptr()) != 1 {
             return Err("BoringSSL: could not set sigalgs list".to_string());
         }
@@ -171,12 +185,14 @@ pub(crate) unsafe fn quic_ctx(persona: &TlsPersona) -> Result<*mut SslCtx, Strin
         if SSL_CTX_set_alpn_protos(raw, alpn.as_ptr(), alpn.len()) != 0 {
             return Err("BoringSSL: could not set ALPN h3".to_string());
         }
-        if persona.ocsp_stapling {
-            SSL_CTX_enable_ocsp_stapling(raw);
-        }
-        if persona.sct {
-            SSL_CTX_enable_signed_cert_timestamps(raw);
-        }
+        // KYVELIX-WKA29: Chrome's QUIC hello carries NEITHER `status_request`
+        // (0x0005) nor `signed_certificate_timestamp` (0x0012), even though its
+        // TCP hello carries both — Chrome requests neither over QUIC. The
+        // capture shows 11 extensions for the QUIC hello vs 16 for TCP, and the
+        // extra pair was the only structural difference (JA4 `a` field 13 vs
+        // 11). The persona's `ocsp_stapling` / `sct` flags stay authoritative
+        // for the TCP hello (see `Context::new`), so they are simply not
+        // applied here.
         for alg in persona.cert_compression {
             if SSL_CTX_add_cert_compression_alg(
                 raw,
