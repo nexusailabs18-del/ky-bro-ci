@@ -33,9 +33,12 @@ use testkit::harness::{
     spawn_engine, CdpClient, RssSample, ENGINE_PROBE_EXPR,
 };
 use testkit::scrape::{
-    aggregate_scrape, extraction_expr_for, legacy_wait_for_paint, render_scrape_table,
-    scrape_json, site_for_url, wait_for_extraction, ExtractionOutcome, ScrapeRun, ScrapeSite,
-    DEFAULT_EXTRACT_POLL, DEFAULT_EXTRACT_TIMEOUT, LEGACY_SETTLE, SCRAPE_CORPUS,
+    aggregate_scrape, classify_page, content_evidence, extraction_expr_for, failed_run,
+    legacy_wait_for_paint, predicate_mode, probe_page_facts_detailed, render_scrape_table,
+    scrape_json, scrape_verdict, site_for_url, wait_for_extraction, wait_for_extraction_gated,
+    ExtractionOutcome, GatedExtraction, PredicateMode, ScrapeRun, ScrapeSite, ScrapeVerdict,
+    DEFAULT_EXTRACT_POLL, DEFAULT_EXTRACT_TIMEOUT, LEGACY_SETTLE, PROBE_EVAL_BUDGET_MS,
+    POST_TIMEOUT_GRACE_MAX_MS, POST_TIMEOUT_GRACE_MIN_MS, SCRAPE_CORPUS, STACK_PROBE_BUDGET_MS,
 };
 use testkit::async_ready::{wait_for_ready_cached, wait_for_ready_js, ReadinessContract};
 
@@ -106,7 +109,13 @@ const USAGE: &str = "\
                       Kyvelix.extract probe; default tries native first for
                       script-free pages, then falls back to JS)
   --marker STR        extraction marker for a custom --url (default: the
-                      per-site corpus marker; empty = non-empty body text)
+                      per-site corpus marker). An EMPTY marker is NOT a
+                      wildcard: it selects the W711A gated content predicate
+                      (non-empty title, >=120 chars of visible text plus a
+                      link/heading, or >=1000 chars of text) and every run is
+                      classified for throttle/challenge/captcha/consent
+                      interstitials (reported as `blocked` + `block_reason`
+                      and excluded from the medians)
   --quiet-ms MS       DOM-quiet window after an observed mutation (default 20)
   --grace-ms MS       bounded wait after predicate true while async work is
                       pending (default 1000)
@@ -252,6 +261,7 @@ async fn drive_run(
     url: &str,
     marker: &str,
     expr: &str,
+    mode: PredicateMode,
 ) -> Result<ScrapeRun> {
     ensure_port_free(cfg.cdp_port)?;
     let extra_args: Vec<&str> = match cfg.js_backend.as_deref() {
@@ -306,9 +316,14 @@ async fn drive_run(
                 &["Page.loadEventFired"],
             )
             .await?;
-        if let Some(err) = nav.response.get("errorText") {
-            anyhow::bail!("Page.navigate error: {}", err);
-        }
+        // KYVELIX-W715A: a Page.navigate errorText is DATA (net/CSP/abort),
+        // not a harness abort. Record it; the run still gets sampled so a
+        // benchmark row exists with `txt` (or `-1`).
+        let nav_error: Option<String> = nav
+            .response
+            .get("errorText")
+            .and_then(|e| e.as_str())
+            .map(|s| s.to_string());
         let navigate_ms = nav.response_after_ms;
         let dcl_ms = find_burst_event(&nav.events, "Page.domContentEventFired", Some(&session))
             .map(|ev| ev.arrived_after_ms)
@@ -321,13 +336,44 @@ async fn drive_run(
                 .map(|ev| ev.arrived_after_ms)
                 .unwrap_or(0.0);
 
+        // KYVELIX-W715A: bound each probe so a wedged engine (no response for
+        // 90 s on grafana-play) cannot burn the harness's 120 s command budget
+        // per attempt. The loop below still honours cfg.timeout overall.
+        let per_call = cfg
+            .timeout
+            .min(Duration::from_millis(PROBE_EVAL_BUDGET_MS))
+            .max(Duration::from_millis(500));
+        cdp.set_timeouts(per_call, per_call + Duration::from_secs(1));
+
         // ---- CLEAN metric: stop the instant the requested data is present.
         // W453A default: visible-text predicate + quiescence contract (no
         // script/style source false positives; waits for pending timers/
         // fetches/DOM mutations with a bounded grace). `--legacy-predicate`
         // or a custom `--extract` expression keeps the old predicate path.
+        // W711A: an empty marker is NOT a wildcard (`indexOf('') >= 0` was
+        // always true for Amazon's 2.8 KB "Server Busy" page) — it selects the
+        // gated content predicate, which also stops on a block shape.
         let mut native_ready = false;
-        let extraction = if cfg.legacy_predicate || cfg.extract.is_some() || marker.is_empty() {
+        let mut gated: Option<GatedExtraction> = None;
+        let extraction = if mode == PredicateMode::EmptyMarker && !cfg.legacy_predicate {
+            let g = wait_for_extraction_gated(
+                &mut cdp,
+                &session,
+                nav_send,
+                cfg.timeout,
+                cfg.poll,
+            )
+            .await;
+            let outcome = ExtractionOutcome {
+                found: g.found,
+                ready_ms: g.ready_ms,
+                checks: g.checks,
+                last: Some(g.found),
+                timed_out: g.timed_out,
+            };
+            gated = Some(g);
+            outcome
+        } else if cfg.legacy_predicate || mode == PredicateMode::Custom || marker.is_empty() {
             wait_for_extraction(&mut cdp, &session, expr, nav_send, cfg.timeout, cfg.poll).await
         } else {
             let contract = ReadinessContract {
@@ -352,6 +398,7 @@ async fn drive_run(
                 ready_ms: out.ready_ms,
                 checks: out.checks,
                 last: out.last.map(|s| s.pred),
+                timed_out: !out.found && out.ready_ms >= cfg.timeout.as_secs_f64() * 1000.0 - 50.0,
             }
         };
 
@@ -377,23 +424,73 @@ async fn drive_run(
             0.0
         };
 
-        // The caught-property stack probe is the expensive harness
-        // fingerprint (~260 ms on JSC). It is deliberately AFTER the clean
-        // extraction time has been recorded so backend detection can never
-        // inflate the measurement.
-        let probe = cdp
+        // ---- KYVELIX-W711A/W715A: post-timing block/interstitial + content
+        // classification. Sampled AFTER the clean time is recorded, so it can
+        // never inflate a measurement.
+        let mut facts: Option<testkit::scrape::PageFacts> = None;
+        let mut probe_exception: Option<String> = None;
+        if extraction.timed_out {
+            // Post-cap grace: a genuinely slow page (aliexpress DCL 36.1 s vs
+            // the 30 s cap) must still be counted as extracted when its content
+            // arrives; a wedged engine answers nothing and stays `None`.
+            let grace_ms = cfg
+                .timeout
+                .as_millis()
+                .min(u128::from(POST_TIMEOUT_GRACE_MAX_MS))
+                .max(u128::from(POST_TIMEOUT_GRACE_MIN_MS)) as u64;
+            let grace = Duration::from_millis(grace_ms);
+            cdp.set_timeouts(grace, grace + Duration::from_secs(1));
+            let p = probe_page_facts_detailed(&mut cdp, &session).await;
+            facts = p.facts;
+            probe_exception = p.exception;
+        } else if let Some(g) = gated.take() {
+            facts = g.facts;
+        } else {
+            let p = probe_page_facts_detailed(&mut cdp, &session).await;
+            facts = p.facts;
+            probe_exception = p.exception;
+        }
+        if probe_exception.is_none() {
+            if let Some(err) = facts.as_ref().and_then(|f| f.error.clone()) {
+                probe_exception = Some(err);
+            }
+        }
+        let verdict = facts.as_ref().map(classify_page).unwrap_or_default();
+        // KYVELIX-W715A: content-based verdict. The timed predicate is the
+        // selector/marker match; a page that timed out but whose sampled DOM
+        // has real content is still extracted (and flagged `timed_out`).
+        let content_extracted = !verdict.blocked
+            && (extraction.found
+                || facts
+                    .as_ref()
+                    .map(content_evidence)
+                    .unwrap_or(false));
+
+        // The caught-property stack probe is the expensive harness fingerprint
+        // (~260 ms on JSC). Bounded and failure-tolerant so a wedged engine
+        // still produces a run record instead of an error that drops the row.
+        cdp.set_timeouts(
+            Duration::from_millis(STACK_PROBE_BUDGET_MS),
+            Duration::from_millis(STACK_PROBE_BUDGET_MS + 1_000),
+        );
+        let detected = match cdp
             .call(
                 "Runtime.evaluate",
                 json!({ "expression": ENGINE_PROBE_EXPR, "returnByValue": true }),
                 Some(&session),
             )
-            .await?;
-        let stack = probe
-            .get("result")
-            .and_then(|r| r.get("value"))
-            .and_then(|v| v.as_str())
-            .unwrap_or("");
-        let detected = classify_engine_stack(stack);
+            .await
+        {
+            Ok(probe) => {
+                let stack = probe
+                    .get("result")
+                    .and_then(|r| r.get("value"))
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("");
+                classify_engine_stack(stack)
+            }
+            Err(_) => "unknown",
+        };
 
         Ok::<ScrapeRun, anyhow::Error>(ScrapeRun {
             site: site.name.to_string(),
@@ -406,8 +503,17 @@ async fn drive_run(
             load_ms,
             first_paint_ms,
             extraction_ms: extraction.ready_ms,
-            extraction_found: extraction.found,
+            predicate_matched: extraction.found && !verdict.blocked,
+            extracted: content_extracted,
+            timed_out: extraction.timed_out,
             extraction_checks: extraction.checks,
+            blocked: verdict.blocked,
+            block_reason: verdict.block_reason.clone(),
+            status: facts.as_ref().map(|f| f.status).unwrap_or(0),
+            text_len: facts.as_ref().map(|f| f.text_len),
+            title: facts.as_ref().map(|f| f.title.clone()).unwrap_or_default(),
+            nav_error,
+            probe_exception,
             native_ready,
             legacy_waits: cfg.legacy_waits,
             legacy_paint_ms,
@@ -423,6 +529,20 @@ async fn drive_run(
     let mut run = result?;
     run.rss_kb = rss.rss_kb;
     Ok(run)
+}
+
+/// Distinct block reasons seen across the run set, with counts, sorted.
+fn block_reason_counts(runs: &[ScrapeRun]) -> Vec<(String, usize)> {
+    let mut counts: Vec<(String, usize)> = Vec::new();
+    for r in runs.iter().filter(|r| r.blocked) {
+        let reason = r.block_reason.clone().unwrap_or_else(|| "unknown".to_string());
+        match counts.iter_mut().find(|(k, _)| *k == reason) {
+            Some((_, n)) => *n += 1,
+            None => counts.push((reason, 1)),
+        }
+    }
+    counts.sort();
+    counts
 }
 
 fn main() {
@@ -465,6 +585,9 @@ async fn run(cfg: Config) -> Result<bool> {
     println!(
         "[scrape] clean metric = nav send -> requested data present (predicate true), NO paint poll, NO settle window"
     );
+    println!(
+        "[scrape] W711A: empty marker => gated content predicate (title + visible text, block-aware); throttle/challenge/captcha/consent pages reported as `blocked` and EXCLUDED from medians"
+    );
     let mut runs: Vec<ScrapeRun> = Vec::with_capacity(cfg.urls.len() * cfg.runs);
     for url in &cfg.urls {
         let site = site_for_url(url);
@@ -478,11 +601,15 @@ async fn run(cfg: Config) -> Result<bool> {
             None => testkit::scrape::DEFAULT_EXTRACTION_EXPR.to_string(),
         };
         let marker: &str = if cfg.extract.is_some() { "" } else { &marker_owned };
+        let mode = predicate_mode(
+            if marker.is_empty() { None } else { Some(marker) },
+            cfg.extract.as_deref(),
+        );
         for i in 1..=cfg.runs {
-            match drive_run(&binary, &cfg, &site, url, marker, &expr).await {
+            match drive_run(&binary, &cfg, &site, url, marker, &expr, mode).await {
                 Ok(run) => {
                     println!(
-                        "[scrape] {:<20} run {}/{} | {} | nav {:>7.1} ms | DCL {:>7.1} | extract {:>7.1} ms (+{:.1} post-DCL, {} check{}, {}) | legacy total {:>7.1} | RSS {:.1} MB",
+                        "[scrape] {:<20} run {}/{} | {} | nav {:>7.1} ms | DCL {:>7.1} | extract {:>7.1} ms (+{:.1} post-DCL, {} check{}, {}) | legacy total {:>7.1} | RSS {:.1} MB | txt {}{}{} | {}",
                         run.site,
                         i,
                         cfg.runs,
@@ -496,11 +623,45 @@ async fn run(cfg: Config) -> Result<bool> {
                         if run.native_ready { "native" } else { "js" },
                         run.legacy_total_ms,
                         run.rss_kb as f64 / 1024.0,
+                        run.text_len_signal(),
+                        if run.timed_out { " TIMEOUT" } else { "" },
+                        if run.predicate_matched { " pm" } else { "" },
+                        if run.blocked {
+                            format!(
+                                "BLOCKED {} (status {}, title {:?})",
+                                run.block_reason.as_deref().unwrap_or("unknown"),
+                                run.status,
+                                run.title
+                            )
+                        } else if run.extracted {
+                            if run.predicate_matched {
+                                "extracted (predicate)".to_string()
+                            } else {
+                                "extracted (content, predicate missed)".to_string()
+                            }
+                        } else if let Some(err) = &run.nav_error {
+                            format!("NOT extracted (nav: {})", err)
+                        } else if let Some(err) = &run.probe_exception {
+                            format!("NOT extracted (probe: {})", err)
+                        } else if run.text_len_signal() < 0 {
+                            "NOT extracted (no DOM sample: txt=-1)".to_string()
+                        } else {
+                            "NOT extracted (sampled text empty/short)".to_string()
+                        },
                     );
                     runs.push(run);
                 }
                 Err(e) => {
+                    // KYVELIX-W715A: never drop a page from the benchmark. A
+                    // navigation/engine failure is a row with txt=-1 and the
+                    // error text, so it is visible and fails the verdict.
                     eprintln!("[scrape] {} run {}/{} FAILED: {:#}", site.name, i, cfg.runs, e);
+                    runs.push(failed_run(
+                        site.name,
+                        url,
+                        cfg.js_backend.as_deref().unwrap_or(""),
+                        &format!("{:#}", e),
+                    ));
                 }
             }
         }
@@ -510,19 +671,48 @@ async fn run(cfg: Config) -> Result<bool> {
     println!();
     println!("===== SCRAPE TIME-TO-EXTRACTION ({}) — QuickJS vs JSC =====", cfg.label);
     print!("{}", render_scrape_table(&aggs));
+    println!(
+        "[scrape] columns: n = runs | cnt = runs with a measured clean TTE | blk = blocked/interstitial | ext = extracted (content) | pm = predicate/marker matched | to = timed-out (counted, not timed) | ns = no DOM sample (txt=-1)"
+    );
     if let Some(path) = &cfg.json_out {
         let doc = scrape_json(&cfg.label, &runs, &aggs);
         std::fs::write(path, serde_json::to_string_pretty(&doc)?)
             .with_context(|| format!("writing JSON to {}", path))?;
         println!("json: {}", path);
     }
-    let all_found = !runs.is_empty() && runs.iter().all(|r| r.extraction_found);
+    let extracted = runs.iter().filter(|r| r.extracted).count();
+    let predicate_matched = runs.iter().filter(|r| r.predicate_matched).count();
+    let blocked = runs.iter().filter(|r| r.blocked).count();
+    let timed_out = runs.iter().filter(|r| r.timed_out).count();
+    let no_sample = runs.iter().filter(|r| r.text_len.is_none()).count();
+    let failed = runs.iter().filter(|r| !r.extracted && !r.blocked).count();
+    if blocked > 0 {
+        println!(
+            "[scrape] {} BLOCKED run(s) (reported, never counted as extracted): {}",
+            blocked,
+            block_reason_counts(&runs)
+                .into_iter()
+                .map(|(reason, n)| format!("{} x{}", reason, n))
+                .collect::<Vec<_>>()
+                .join(", ")
+        );
+    }
+    let verdict = scrape_verdict(&runs);
     println!(
-        "[scrape] {} run(s), {} extracted, {} failed | verdict {}",
+        "[scrape] {} run(s), {} extracted (content) of which {} predicate-matched, {} blocked (excluded), {} timed-out (counted, not timed), {} no-sample (txt=-1), {} failed | verdict {}{}",
         runs.len(),
-        runs.iter().filter(|r| r.extraction_found).count(),
-        runs.iter().filter(|r| !r.extraction_found).count(),
-        if all_found { "PASS" } else { "FAIL" }
+        extracted,
+        predicate_matched,
+        blocked,
+        timed_out,
+        no_sample,
+        failed,
+        verdict.as_str(),
+        if verdict == ScrapeVerdict::Insufficient {
+            " (every run was a block/interstitial page: nothing was measured)"
+        } else {
+            ""
+        }
     );
-    Ok(all_found)
+    Ok(verdict == ScrapeVerdict::Pass)
 }

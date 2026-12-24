@@ -197,7 +197,17 @@ kyvelix-gate-runner — run the 7 final-verification gates (readme.md §13)
   --cdp-port P           engine CDP port for the node gates (default 9333)
   --fixture-port P       Node fixture server port (default 9501)
   --engine-bin PATH      engine binary (default: WPT_ENGINE_BIN or the newest build)
-  --timeout-secs N       per-gate timeout in seconds (default 300)";
+  --timeout-secs N       per-gate timeout in seconds (default 300)
+
+Subcommands:
+  verify [options]       W753A one-command release verification against
+                         prebuilt bins (startup, auto engine selection, TTE,
+                         retention, 100-tab soak) plus the W763A regression
+                         gates: fingerprint (canvas/WebGL/realm/leak contract,
+                         engine-only) and frame-realm perf (20-iframe install
+                         cost). See `verify --help`.
+  probe-gates [options]  W763A regression gates only (fingerprint + frame
+                         realms) — the fast CI pre-check. Same options.";
 
 fn parse_args() -> Result<GateRunnerConfig> {
     let mut cfg = GateRunnerConfig::default();
@@ -694,6 +704,19 @@ fn run_gate(gate: GateId, cfg: &GateRunnerConfig, engine_bin: &Path) -> GateOutc
 }
 
 fn main() {
+    // KYVELIX-W753A: `kyvelix-gate-runner verify …` is the one-command release
+    // verification harness (testkit::verify). It needs no workspace source and
+    // runs against prebuilt artifact bins, so dispatch it before any of the
+    // gate-runner's workspace-root / engine resolution.
+    let argv: Vec<String> = std::env::args().collect();
+    if argv.get(1).map(|s| s.as_str()) == Some("verify") {
+        std::process::exit(testkit::verify::verify_main(&argv[2..]));
+    }
+    // KYVELIX-W763A: `probe-gates` runs only the two regression gates
+    // (fingerprint + frame realms) against the same prebuilt bins.
+    if argv.get(1).map(|s| s.as_str()) == Some("probe-gates") {
+        std::process::exit(testkit::verify::gates_main(&argv[2..]));
+    }
     let cfg = match parse_args() {
         Ok(c) => c,
         Err(e) => {
