@@ -317,7 +317,7 @@ fn test_ua_client_hints_structure() {
         assert!(!b.brand.contains('"'), "brand must be unquoted: {}", b.brand);
         assert!(!b.version.contains('"'), "version must be unquoted: {}", b.version);
     }
-    assert_eq!(hints.full_version, "131.0.6778.33");
+    assert_eq!(hints.full_version, "131.0.6778.204");
     assert_eq!(hints.platform, "Windows");
     assert_eq!(hints.architecture, "x86");
     assert_eq!(hints.bitness, "64");
