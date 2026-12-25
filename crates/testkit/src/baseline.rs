@@ -180,16 +180,9 @@ fn resolve_engine(cfg: &Config) -> Result<String> {
 }
 
 fn ensure_port_free(port: u16, what: &str) -> Result<()> {
-    match std::net::TcpListener::bind(("127.0.0.1", port)) {
-        Ok(_) => Ok(()),
-        Err(_) => anyhow::bail!(
-            "port {} is already bound — a stale {} is likely still running \
-             (find the PID with `ss -ltnp | grep :{}` and kill it)",
-            port,
-            what,
-            port
-        ),
-    }
+    // KYVELIX-WKA62: shared port guard (reuse-aware + bounded wait + holder
+    // diagnosis) instead of a plain std bind that aborted on TIME_WAIT.
+    testkit::port_guard::ensure_listenable_blocking(port, what).map_err(|e| anyhow::anyhow!(e))
 }
 
 // ===========================================================================

@@ -119,14 +119,18 @@ fn jsc_engine_is_real_and_initialized() {
     assert!(!engine.supports(EngineFeature::Inspector));
 
     // The JSC C API has no bytecode serialization, so the prelude cache is a
-    // source-only artifact (JSScriptRef/source fallback). With the shared
-    // cache gate on (default) `compile_prelude` returns that artifact; with
-    // `KYVELIX_PRELUDE_CACHE=0` it fails closed. It never panics either way.
-    // (KYVELIX-W377A: this assertion predated the JSC prelude cache and was
-    // only true on the gate-off path.)
+    // source-only artifact (JSScriptRef/source fallback). KYVELIX-WKA37: the
+    // cache gate no longer selects a *different install path* — with the gate
+    // on (default) `compile_prelude` returns the shared compiled artifact, and
+    // with `KYVELIX_PRELUDE_CACHE=0` it returns a source-backed artifact, so
+    // both states install through the same watchdog-protected path (that
+    // asymmetry was the WPT `Document-base-url-not-live` regression).
     let mut ctx = mk();
     let compiled = engine.compile_prelude(&mut *ctx, "var x = 1;", "p.js");
-    assert_eq!(compiled.is_some(), jsrt::snapshot::cache_enabled());
+    assert!(
+        compiled.is_some(),
+        "compile_prelude must always return a prelude (source-backed when the cache is off)"
+    );
 }
 
 #[test]
