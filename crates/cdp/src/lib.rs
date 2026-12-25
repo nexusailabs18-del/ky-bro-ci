@@ -21,6 +21,7 @@ pub mod offset_bridge;
 pub mod page_dispatch;
 pub mod pipe;
 pub mod protocol;
+pub mod proxy_wire;
 pub mod runtime_dispatch;
 pub mod scrape_wire;
 pub mod ssr_json;
