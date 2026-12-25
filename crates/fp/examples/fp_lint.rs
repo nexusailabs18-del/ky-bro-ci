@@ -594,7 +594,23 @@ fn reconstruct_persona(report: &ProbeReport) -> Persona {
     
     let ua_client_hints = UaClientHints {
         brands,
-        full_version: extract_chrome_version(&report.user_agent).unwrap_or("131.0.6778.33".to_string()),
+        // KYVELIX-WKA33: the UA carries only the REDUCED version
+        // (`Chrome/131.0.0.0`), so the full build number must be read from the
+        // high-entropy surface — `fullVersionList`'s real brand — exactly where
+        // Chrome exposes it. Falling back to the UA keeps old reports (and
+        // Firefox, which has no UA-CH) working.
+        full_version: report
+            .navigator
+            .user_agent_data
+            .as_ref()
+            .and_then(|uad| {
+                uad.full_version_list
+                    .iter()
+                    .find(|b| b.brand != "Not_A Brand")
+                    .map(|b| b.version.clone())
+            })
+            .or_else(|| extract_chrome_version(&report.user_agent))
+            .unwrap_or_else(|| "131.0.6778.33".to_string()),
         platform: report.navigator.user_agent_data.as_ref()
             .map(|uad| uad.platform.clone())
             .unwrap_or_else(|| extract_platform_from_ua(&report.user_agent)),
