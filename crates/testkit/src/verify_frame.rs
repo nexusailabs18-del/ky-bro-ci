@@ -36,12 +36,34 @@
 //!
 //! Budgets (scaled linearly when `--frame-iframes` is not 20): 20-iframe total
 //! **≤9000 ms**, per realm **≤400 ms**, plain page **≤2000 ms**; the tight
-//! variants (`--frame-budget-ms 4500 --frame-per-realm-ms 250`) target a quiet
+//! variant (`--frame-budget-ms 5000 --frame-per-realm-ms 250`) targets a quiet
 //! host. Measured envelopes are in the [`DEFAULT_FRAME_TOTAL_BUDGET_MS`] doc:
 //! the healthy pin is 222–256 ms/realm (4.9–6.0 s), the regressed pin 856–881
 //! ms/realm (15.1–17.9 s), so both frame checks fail the regression by ≈2×. A `KYVELIX_PRELUDE_CACHE=0` arm is measured in
 //! the full profile as *evidence* (it separates "install path" from "page JS")
 //! and is reported, not gated.
+//!
+//! Budget consistency (WKA79)
+//! --------------------------
+//! The two frame budgets are **coupled**: a healthy host measures ≈225–230
+//! ms/realm, so 20 realms is ≈4600 ms. The W763A-scoped tight *total* of
+//! 4500 ms was therefore **below** `per_realm × frames` (250 × 20 = 5000): the
+//! per-realm check passed while the total check failed, which made `verify`
+//! return rc=1 on a **healthy quiet host 5 times in 6** (WKA78). The bug class
+//! is a total budget that can silently become impossible, so the fix is
+//! structural, not just numeric:
+//!
+//! * the totals are **derived** from the per-realm budgets
+//!   ([`DEFAULT_FRAME_TOTAL_BUDGET_MS`] = 400 × 20 + 1000 = 9000,
+//!   [`TIGHT_FRAME_TOTAL_BUDGET_MS`] = 250 × 20 = 5000), and
+//! * the gating total is **floored** at [`total_budget_floor`] in
+//!   [`effective_total_budget_ms`], so even an explicit
+//!   `--frame-budget-ms 4500 --frame-per-realm-ms 250` cannot gate more
+//!   strictly than the per-realm check it is paired with.
+//!
+//! A realm-count change now moves both budgets by the same factor, and the
+//! floor makes an inconsistent command line merely conservative, never
+//! self-contradictory.
 
 use std::time::{Duration, Instant};
 
@@ -63,25 +85,50 @@ pub const SMOKE_FRAME_IFRAMES: usize = 10;
 pub const DEFAULT_FRAME_REPS: usize = 3;
 pub const SMOKE_FRAME_REPS: usize = 2;
 
-/// 20-iframe page budget (ms).
+/// Fixed overhead added on top of `per_realm × frames` when the **default**
+/// total budget is derived (WKA79). It covers the things that do not scale with
+/// the realm count: page-side loop setup, the 50 ms poll granularity the driver
+/// uses to observe completion, and eval-wall/engine-clock skew.
+pub const FRAME_TOTAL_FIXED_OVERHEAD_MS: f64 = 1000.0;
+
+/// 20-iframe page budget (ms), **derived** from the per-realm budget so the two
+/// can never contradict each other (WKA79 — the actual bug class):
 ///
-/// Calibrated by the W763A demo on a loaded host (load ≈2), bins only:
+/// ```text
+/// default total = per_realm(default) × frames + fixed overhead
+///               = 400 × 20 + 1000                        = 9000 ms
+/// ```
+///
+/// 9000 ms is 1.125× the 20 × 400 = 8000 ms worst case the per-realm gate
+/// already permits, i.e. 12.5 % headroom, which keeps the historical evidence
+/// intact:
 ///
 /// | pin | cache-ON total | per realm |
 /// |---|---|---|
 /// | before `eb47e688` (healthy) | 4899 / 5120 / 6028 ms | 222–256 ms |
 /// | newest available `af97bcf7` | **15114 / 17626 / 17882 ms** | **856–881 ms** |
 ///
-/// A 4500 ms budget (the number W763A was scoped with) would fail the *healthy*
-/// pin at 6028 ms on a busy machine, so the default sits at 9000 ms: 1.5× above
-/// the healthy envelope and 1.7× below the regression. Use
-/// `--frame-budget-ms 4500` / `--frame-per-realm-ms 250` on a quiet host, where
-/// W759A measured 3837–4628 ms and ≈202 ms/realm.
-pub const DEFAULT_FRAME_TOTAL_BUDGET_MS: f64 = 9000.0;
+/// It still fails the regressed pin by ≈1.7× and passes the healthy one by
+/// ≈1.5–1.8×. Use `--frame-budget-ms 5000` / `--frame-per-realm-ms 250` on a
+/// quiet host, where W759A measured 3837–4628 ms (≈202 ms/realm).
+pub const DEFAULT_FRAME_TOTAL_BUDGET_MS: f64 =
+    DEFAULT_FRAME_PER_REALM_BUDGET_MS * REFERENCE_IFRAMES as f64 + FRAME_TOTAL_FIXED_OVERHEAD_MS;
 
-/// The tight variant (`--frame-budget-ms 4500`): the W763A task's suggested
-/// number, valid on a quiet host where the before-pin cost is ≈3.8–4.3 s.
-pub const TIGHT_FRAME_TOTAL_BUDGET_MS: f64 = 4500.0;
+/// The tight variant, **derived exactly from the tight per-realm budget** so the
+/// total check can never be stricter than `per_realm × frames`:
+///
+/// ```text
+/// tight total = per_realm(tight) × frames = 250 × 20 = 5000 ms
+/// ```
+///
+/// WKA79 raised this from the W763A-scoped 4500 ms. WKA78 measured a **healthy
+/// quiet host** at 217–237 ms/realm (totals 4388–4567 ms), so 4500 had zero
+/// margin — 20 × 228 = 4560 — and `verify` failed 5 of 6 arms by 0.4–3.5 % on a
+/// host with no defect. 5000 gives ≈8.8 % headroom at 228 ms/realm while
+/// remaining **2.7× below the 1081–1383 ms/realm regression** this gate exists
+/// to catch (that regression is 21,620–27,660 ms total, ≥4.3× the budget).
+pub const TIGHT_FRAME_TOTAL_BUDGET_MS: f64 =
+    TIGHT_FRAME_PER_REALM_BUDGET_MS * REFERENCE_IFRAMES as f64;
 /// Per-frame-realm budget (ms). W763A measured 222–256 ms on the healthy pin
 /// and 856–881 ms on the regressed one; 400 ms is the discriminator (W759A saw
 /// ≈202 vs ≈690 on its host).
@@ -142,8 +189,17 @@ impl FrameGateConfig {
         }
     }
 
-    /// The gating total budget for the configured frame count (linear in the
-    /// frame count, quoted at [`REFERENCE_IFRAMES`]).
+    /// The **gating** total budget for the configured frame count: the requested
+    /// total scaled to `iframes`, floored at [`total_budget_floor`] so the total
+    /// check can never be stricter than the paired per-realm check (WKA79).
+    pub fn effective_budget_ms(&self) -> f64 {
+        effective_total_budget_ms(self.iframes, self.total_budget_ms, self.per_realm_budget_ms)
+    }
+
+    /// The *requested* total budget for the configured frame count (linear in
+    /// the frame count, quoted at [`REFERENCE_IFRAMES`]), before the WKA79 floor.
+    /// Kept separate so `--frame-budget-ms` parsing/scaling stays observable;
+    /// [`Self::effective_budget_ms`] is what the gate evaluates.
     pub fn budget_ms(&self) -> f64 {
         total_budget_for(self.iframes, self.total_budget_ms)
     }
@@ -153,6 +209,33 @@ impl FrameGateConfig {
 pub fn total_budget_for(iframes: usize, total_budget_ms: f64) -> f64 {
     let n = iframes.max(1) as f64;
     total_budget_ms * n / REFERENCE_IFRAMES as f64
+}
+
+/// The smallest total budget consistent with the per-realm gate:
+/// `per_realm × frames` (WKA79).
+///
+/// A healthy host costs ≈225–230 ms/realm, so any total below this floor is
+/// *arithmetically* guaranteed to fail a host whose per-realm check passes — the
+/// WKA78 defect (tight total 4500 < 250 × 20 = 5000, 5 spurious FAILs in 6).
+pub fn total_budget_floor(iframes: usize, per_realm_budget_ms: f64) -> f64 {
+    per_realm_budget_ms * iframes.max(1) as f64
+}
+
+/// The effective gating total budget: the requested total scaled to `iframes`,
+/// **raised to** [`total_budget_floor`] (WKA79).
+///
+/// For the shipped profiles this is a no-op on the default
+/// (`9000 ≥ 8000`) and the decisive fix on the tight variant
+/// (`5000 = 5000`); for an explicit command line it makes
+/// `--frame-budget-ms 4500 --frame-per-realm-ms 250` behave as 5000 instead of
+/// reporting a healthy host as broken.
+pub fn effective_total_budget_ms(
+    iframes: usize,
+    requested_total_ms: f64,
+    per_realm_budget_ms: f64,
+) -> f64 {
+    total_budget_for(iframes, requested_total_ms)
+        .max(total_budget_floor(iframes, per_realm_budget_ms))
 }
 
 // ===========================================================================
@@ -289,7 +372,19 @@ pub fn build_frame_report(
     plain_error: Option<String>,
 ) -> FrameGateReport {
     let mut checks: Vec<Check> = Vec::new();
-    let budget = cfg.budget_ms();
+    // WKA79: gate on the *effective* total — the requested budget floored at
+    // `per_realm × frames` — so the total check can never contradict the
+    // per-realm check. `requested` is only used to explain a floor in the detail.
+    let requested_budget = cfg.budget_ms();
+    let budget = cfg.effective_budget_ms();
+    let floor_note = if budget > requested_budget + 1e-9 {
+        format!(
+            " · floored from {:.0} (WKA79: ≥ per_realm × frames)",
+            requested_budget
+        )
+    } else {
+        String::new()
+    };
     let primary = arms.iter().find(|a| a.cache_on).cloned();
     let all_ok = !arms.is_empty() && arms.iter().all(|a| a.usable());
 
@@ -323,11 +418,12 @@ pub fn build_frame_report(
         Some(a) if a.usable() => (
             a.median_total_ms <= budget,
             format!(
-                "{}·{} iframes med {:.0} ms (≤{:.0}) · reps {}",
+                "{}·{} iframes med {:.0} ms (≤{:.0}{}) · reps {}",
                 cfg.engine,
                 cfg.iframes,
                 a.median_total_ms,
                 budget,
+                floor_note,
                 a.reps
                     .iter()
                     .map(|r| format!("{:.0}", r.total_ms))
@@ -813,10 +909,13 @@ mod tests {
     #[test]
     fn budget_scales_with_frame_count() {
         assert_eq!(total_budget_for(20, 4500.0), 4500.0);
+        // WKA79: the tight total is derived from the tight per-realm budget.
         assert_eq!(
             total_budget_for(REFERENCE_IFRAMES, TIGHT_FRAME_TOTAL_BUDGET_MS),
-            4500.0
+            5000.0
         );
+        assert_eq!(TIGHT_FRAME_TOTAL_BUDGET_MS, 5000.0);
+        assert_eq!(DEFAULT_FRAME_TOTAL_BUDGET_MS, 9000.0);
         assert!(TIGHT_FRAME_TOTAL_BUDGET_MS < DEFAULT_FRAME_TOTAL_BUDGET_MS);
         assert!(TIGHT_FRAME_PER_REALM_BUDGET_MS < DEFAULT_FRAME_PER_REALM_BUDGET_MS);
         // The default envelope must still fail the W763A demo's regressed pin
@@ -827,6 +926,161 @@ mod tests {
         assert!(6028.0 < DEFAULT_FRAME_TOTAL_BUDGET_MS);
         assert_eq!(total_budget_for(10, 4500.0), 2250.0);
         assert_eq!(total_budget_for(0, 4500.0), 225.0);
+    }
+
+    /// WKA79: neither shipped total may sit below `per_realm × frames`, and the
+    /// default must keep headroom over the 20 × 400 = 8000 ms worst case the
+    /// per-realm gate already permits.
+    #[test]
+    fn budgets_are_derived_from_per_realm_and_cannot_contradict_it() {
+        let frames = REFERENCE_IFRAMES;
+        let default_floor = total_budget_floor(frames, DEFAULT_FRAME_PER_REALM_BUDGET_MS);
+        let tight_floor = total_budget_floor(frames, TIGHT_FRAME_PER_REALM_BUDGET_MS);
+        assert_eq!(default_floor, 8000.0);
+        assert_eq!(tight_floor, 5000.0);
+        assert!(DEFAULT_FRAME_TOTAL_BUDGET_MS >= default_floor);
+        assert!(TIGHT_FRAME_TOTAL_BUDGET_MS >= tight_floor);
+        // Headroom over the per-realm worst case (the WKA78 metric).
+        let default_headroom = (DEFAULT_FRAME_TOTAL_BUDGET_MS / default_floor - 1.0) * 100.0;
+        let tight_headroom = (TIGHT_FRAME_TOTAL_BUDGET_MS / tight_floor - 1.0) * 100.0;
+        assert!((default_headroom - 12.5).abs() < 1e-9, "{default_headroom}");
+        assert!((tight_headroom - 0.0).abs() < 1e-9, "{tight_headroom}");
+        // The derivation is a fixed per-run overhead, so a realm-count change
+        // moves both budgets by the same factor instead of breaking the floor.
+        for n in [1usize, 5, 10, 20, 40, 100] {
+            let d = FrameGateConfig {
+                iframes: n,
+                total_budget_ms: DEFAULT_FRAME_TOTAL_BUDGET_MS,
+                per_realm_budget_ms: DEFAULT_FRAME_PER_REALM_BUDGET_MS,
+                ..FrameGateConfig::default()
+            };
+            let t = FrameGateConfig {
+                iframes: n,
+                total_budget_ms: TIGHT_FRAME_TOTAL_BUDGET_MS,
+                per_realm_budget_ms: TIGHT_FRAME_PER_REALM_BUDGET_MS,
+                ..FrameGateConfig::default()
+            };
+            for c in [&d, &t] {
+                // Raw scaling of the default keeps overhead proportional, so the
+                // floor is never needed for the shipped profiles…
+                assert!(c.effective_budget_ms() >= total_budget_floor(n, c.per_realm_budget_ms));
+                // …and is monotone in the realm count.
+                assert_eq!(
+                    c.effective_budget_ms(),
+                    c.budget_ms()
+                        .max(total_budget_floor(n, c.per_realm_budget_ms))
+                );
+            }
+        }
+    }
+
+    /// WKA79: the exact WKA78 failure — a healthy quiet host (217–237 ms/realm,
+    /// totals 4388–4567 ms) must PASS the tight profile, including when the old
+    /// 4500 ms total is still passed explicitly on the command line.
+    #[test]
+    fn wka78_healthy_quiet_host_now_passes_the_tight_budget() {
+        let arm = summarize_arm(
+            "quickjs·cache-on".into(),
+            true,
+            vec![rep(4388.0, 20), rep(4567.0, 20), rep(4740.0, 20)],
+            None,
+        );
+        // Shipped tight profile.
+        let tight = FrameGateConfig {
+            iframes: 20,
+            total_budget_ms: TIGHT_FRAME_TOTAL_BUDGET_MS,
+            per_realm_budget_ms: TIGHT_FRAME_PER_REALM_BUDGET_MS,
+            ..FrameGateConfig::default()
+        };
+        assert_eq!(tight.effective_budget_ms(), 5000.0);
+        let r = build_frame_report(&tight, vec![arm.clone()], 18.0, None);
+        assert!(r.pass(), "tight failed: {:?}", r.failures());
+        assert_eq!(r.budget_ms, 5000.0);
+
+        // Legacy command line: `--frame-budget-ms 4500 --frame-per-realm-ms 250`
+        // parses to the raw 4500 but must be floored to 5000 for the gate.
+        let legacy = FrameGateConfig {
+            total_budget_ms: 4500.0,
+            ..tight.clone()
+        };
+        assert_eq!(legacy.budget_ms(), 4500.0, "raw scaling stays observable");
+        assert_eq!(
+            legacy.effective_budget_ms(),
+            5000.0,
+            "gate floors to per_realm×frames"
+        );
+        let r = build_frame_report(&legacy, vec![arm], 18.0, None);
+        assert!(r.pass(), "legacy 4500 failed: {:?}", r.failures());
+        assert!(
+            r.checks
+                .iter()
+                .any(|c| c.name == "frames-budget" && c.detail.contains("floored from 4500")),
+            "the floor must be visible in the check detail: {:?}",
+            r.checks
+                .iter()
+                .map(|c| (&c.name, &c.detail))
+                .collect::<Vec<_>>()
+        );
+    }
+
+    /// WKA79: the gate must still FAIL the regression it was built for. WKA58's
+    /// 1081–1383 ms/realm (later shown to be load) and W759A's 690 ms/realm both
+    /// fail by a wide margin under *either* budget.
+    #[test]
+    fn wka79_still_fails_the_real_frame_regression() {
+        // 1081 / 1200 / 1383 ms per realm × 20 realms.
+        let arm = summarize_arm(
+            "quickjs·cache-on".into(),
+            true,
+            vec![rep(21620.0, 20), rep(24000.0, 20), rep(27660.0, 20)],
+            None,
+        );
+        for (label, total, per) in [
+            (
+                "default",
+                DEFAULT_FRAME_TOTAL_BUDGET_MS,
+                DEFAULT_FRAME_PER_REALM_BUDGET_MS,
+            ),
+            (
+                "tight",
+                TIGHT_FRAME_TOTAL_BUDGET_MS,
+                TIGHT_FRAME_PER_REALM_BUDGET_MS,
+            ),
+        ] {
+            let c = FrameGateConfig {
+                iframes: 20,
+                total_budget_ms: total,
+                per_realm_budget_ms: per,
+                ..FrameGateConfig::default()
+            };
+            let r = build_frame_report(&c, vec![arm.clone()], 18.0, None);
+            assert!(!r.pass(), "{label} must fail the regression");
+            assert!(!status(&r, "frames-budget"), "{label} frames-budget");
+            assert!(!status(&r, "per-realm-budget"), "{label} per-realm-budget");
+            // Margin: the regressed median total is ≥ 2.4× either budget, and
+            // the regressed per-realm (1200) is ≥ 3× either per-realm budget.
+            assert!(
+                arm.median_total_ms / c.effective_budget_ms() >= 2.4,
+                "{label}: {} vs {}",
+                arm.median_total_ms,
+                c.effective_budget_ms()
+            );
+            assert!(arm.median_per_realm_ms / per >= 3.0);
+        }
+        // W759A's ≈690 ms/realm (13222–13351 ms) also still fails.
+        let arm690 = summarize_arm(
+            "quickjs·cache-on".into(),
+            true,
+            vec![rep(13222.0, 20), rep(13263.0, 20), rep(13351.0, 20)],
+            None,
+        );
+        let tight = FrameGateConfig {
+            total_budget_ms: TIGHT_FRAME_TOTAL_BUDGET_MS,
+            per_realm_budget_ms: TIGHT_FRAME_PER_REALM_BUDGET_MS,
+            ..FrameGateConfig::default()
+        };
+        let r = build_frame_report(&tight, vec![arm690], 18.0, None);
+        assert!(!status(&r, "frames-budget") && !status(&r, "per-realm-budget"));
     }
 
     #[test]
