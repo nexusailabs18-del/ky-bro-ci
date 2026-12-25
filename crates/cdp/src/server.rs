@@ -75,6 +75,12 @@ impl CdpServer {
         // KYVELIX-W69-MEM-V3: tune before the listener/worker threads spawn
         // so their arenas are created under the capped count.
         tune_glibc_allocator();
+        // KYVELIX-WKA41: resolve the process's outbound proxy once, from its
+        // own `--proxy` / `--proxy-server` flag or `KYVELIX_PROXY`, so the
+        // scrape CLI's per-child rotation reaches the net clients. Inert
+        // (direct) when no flag/env is present — the no-proxy path is
+        // byte-identical.
+        let _ = crate::proxy_wire::init_from_process();
         let dispatcher = Arc::new(Dispatcher::new(browser, js_engine, persona_profile));
         // KYVELIX-W468A: weak self handle for background navigation tasks.
         dispatcher.set_self_weak();
