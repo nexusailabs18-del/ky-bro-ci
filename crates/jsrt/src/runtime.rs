@@ -337,15 +337,13 @@ impl Drop for AffinityGuard {
 /// `JS_STRING_LEN_MAX` is 2^30-1 and the JSON parser has no element cap).
 /// The cap only guards shell-like runtimes (`Runtime::new()`: tests, the
 /// Test262 runner, qjsc-lite); the **engine path** (`JsEngine::new_runtime`)
-/// is different: it maps `None` to *unlimited* (see
-/// [`engine_default_memory_limit`]) because a hard cap buys no RSS reduction
-/// for well-behaved pages — measured per-tab JS heap is ~7 MiB, two orders of
-/// magnitude under any sane cap — while a cap that is too low turns a heavy
-/// page into `InternalError: out of memory`. Operators who want the safety
-/// cap on the engine path set `KYVELIX_JS_MEMORY_LIMIT` (bytes; `0` =
-/// unlimited). Override per runtime via `RuntimeOptions::memory_limit` or
-/// process-wide via `KYVELIX_GC_MEM_LIMIT` (bytes; `0` = unlimited; wins over
-/// `KYVELIX_JS_MEMORY_LIMIT` because it is applied after runtime creation).
+/// applies its own budget instead ([`engine_default_memory_limit`], 1 GiB by
+/// default since KYVELIX-WKA13 — a hostile page must not be able to OOM the
+/// host; operators raise or disable it with `KYVELIX_JS_MEMORY_LIMIT_MB` /
+/// `KYVELIX_JS_MEMORY_LIMIT`). Override per runtime via
+/// `RuntimeOptions::memory_limit` or process-wide via `KYVELIX_GC_MEM_LIMIT`
+/// (bytes; `0` = unlimited; wins over both because it is applied after
+/// runtime creation).
 pub const DEFAULT_MEMORY_LIMIT: usize = 512 * 1024 * 1024;
 /// Default max native stack size for the engine: 1 MiB.
 ///
@@ -572,6 +570,10 @@ pub(crate) struct RuntimeInner {
     /// is installed measurably slows all JS execution (google.com inline
     /// script: 2.7 s for 17 KB). With no handler armed, skip the lock.
     has_handler: AtomicBool,
+    /// KYVELIX-WKA64: nesting depth of sliced evals on this runtime. The
+    /// outermost one arms the probe (see [`RuntimeInner::arm_slice`]); deeper
+    /// ones pass through because QuickJS polls one handler per runtime.
+    slice_depth: AtomicU32,
     /// KYVELIX-W82A/W504A: thread token whose stack pointer QuickJS's
     /// stack-overflow guard (`rt->stack_top`) currently refers to, plus the
     /// stack pointer recorded at that refresh. `JS_NewRuntime2` captures
@@ -639,6 +641,55 @@ impl RuntimeInner {
         self.has_handler.store(handler.is_some(), Ordering::Release);
         if let Ok(mut guard) = self.interrupt.lock() {
             guard.handler = handler;
+        }
+    }
+
+    /// KYVELIX-WKA64: arm the sliced-eval probe (see [`crate::slice`]) on THIS
+    /// runtime for the duration of one engine call.
+    ///
+    /// A QuickJS runtime polls exactly **one** interrupt handler, so slicing is
+    /// runtime-global: the OUTERMOST sliced eval on a runtime installs the
+    /// probe, and a sliced eval nested inside it is already covered by the
+    /// ambient handler. Nested calls therefore pass through **without**
+    /// touching the handler or the cadence — resetting the cadence per nested
+    /// script would restart the probe clock and, on a lane of many short
+    /// scripts, keep the probe from ever firing (the WKA51 asos shape).
+    ///
+    /// This is what lets a *borrowed host-fn facade* slice: `__kyvelix_eval_script`
+    /// re-enters the engine through a facade that carries no
+    /// `Arc<RuntimeInner>`, so before WKA64 `Context::eval_sliced` silently
+    /// degraded to an unsliced eval there (`plateau_probes == 0`). The facade
+    /// resolves this runtime through the weak registry and arms it here.
+    ///
+    /// The returned guard restores the caller's handler and the previous
+    /// deadline on drop (panic-safe), so a host-fn panic can never leave the
+    /// probe armed on the runtime.
+    pub(crate) fn arm_slice<'a>(
+        &'a self,
+        control: &crate::slice::SliceControl,
+        ceiling: Option<Duration>,
+    ) -> SliceArm<'a> {
+        let outermost = self.slice_depth.fetch_add(1, Ordering::AcqRel) == 0;
+        if !outermost {
+            // An ambient sliced eval already armed the probe for this runtime:
+            // keep its handler AND its cadence clock.
+            return SliceArm {
+                inner: self,
+                saved: None,
+                _deadline: None,
+                armed: false,
+            };
+        }
+        control.reset();
+        let saved = self.take_handler();
+        let ctl = control.clone();
+        self.install_handler(Some(Box::new(move || ctl.poll_quickjs())));
+        let deadline = ceiling.map(|c| self.arm_deadline(c));
+        SliceArm {
+            inner: self,
+            saved,
+            _deadline: deadline,
+            armed: true,
         }
     }
 
@@ -731,18 +782,57 @@ impl Drop for DeadlineGuard<'_> {
     }
 }
 
-/// KYVELIX-W495A: runtime-pointer -> RuntimeInner registry, used only by
-/// large nested evals on a borrowed host-fn facade (which has no Arc) to
-/// reach the per-runtime eval bytecode cache. Weak entries never keep a
-/// runtime alive; removed on drop.
-fn runtime_registry() -> &'static Mutex<std::collections::HashMap<usize, Weak<crate::snapshot::EvalScriptCache>>> {
-    static REG: OnceLock<Mutex<std::collections::HashMap<usize, Weak<crate::snapshot::EvalScriptCache>>>> = OnceLock::new();
+/// KYVELIX-W495A: runtime-pointer -> RuntimeInner registry, used by borrowed
+/// host-fn facades (which carry no `Arc<RuntimeInner>`) to reach the runtime
+/// they actually run on.
+///
+/// * W495A used it for the per-runtime large-source bytecode cache;
+/// * WKA64 uses it to **arm the sliced-eval probe** from a host-fn re-entry
+///   (`__kyvelix_eval_script`), where the page's inline script loops live —
+///   without it `Context::eval_sliced` silently degraded to an unsliced eval
+///   on that shape (`plateau_probes == 0`).
+///
+/// Weak entries never keep a runtime alive; they are removed on drop.
+fn runtime_registry() -> &'static Mutex<std::collections::HashMap<usize, Weak<RuntimeInner>>> {
+    static REG: OnceLock<Mutex<std::collections::HashMap<usize, Weak<RuntimeInner>>>> = OnceLock::new();
     REG.get_or_init(|| Mutex::new(std::collections::HashMap::new()))
 }
 
-pub(crate) fn runtime_cache_for(rt: *mut ffi::JSRuntime) -> Option<Arc<crate::snapshot::EvalScriptCache>> {
+/// The `RuntimeInner` behind a raw `JSRuntime` pointer, if it is still alive.
+///
+/// Cheap (one global mutex + a weak upgrade) and only used on facade paths
+/// (large nested evals, sliced evals entered from a host fn) — never in a hot
+/// loop.
+pub(crate) fn runtime_inner_for(rt: *mut ffi::JSRuntime) -> Option<Arc<RuntimeInner>> {
     let g = runtime_registry().lock().ok()?;
     g.get(&(rt as usize))?.upgrade()
+}
+
+pub(crate) fn runtime_cache_for(rt: *mut ffi::JSRuntime) -> Option<Arc<crate::snapshot::EvalScriptCache>> {
+    runtime_inner_for(rt).map(|inner| inner.eval_script_cache.clone())
+}
+
+/// KYVELIX-WKA64: RAII guard for [`RuntimeInner::arm_slice`].
+///
+/// Restores the caller's interrupt handler, then the previous eval deadline
+/// (field drop order), then leaves the nesting depth — on every return path,
+/// including an unwinding panic from a host fn.
+pub(crate) struct SliceArm<'a> {
+    inner: &'a RuntimeInner,
+    saved: Option<InterruptHandler>,
+    /// Hard ceiling armed for this eval; dropped after the handler restore.
+    _deadline: Option<DeadlineGuard<'a>>,
+    /// `true` when THIS call installed the probe (outermost sliced eval).
+    armed: bool,
+}
+
+impl Drop for SliceArm<'_> {
+    fn drop(&mut self) {
+        if self.armed {
+            self.inner.install_handler(self.saved.take());
+        }
+        self.inner.slice_depth.fetch_sub(1, Ordering::AcqRel);
+    }
 }
 
 impl Drop for RuntimeInner {
@@ -1102,15 +1192,18 @@ impl Runtime {
 /// Memory limit the engine path (`JsEngine::new_runtime`) applies when the
 /// engine-agnostic `RuntimeOptions::memory_limit` is `None`.
 ///
-/// **Unlimited** (`0`) by default — see [`DEFAULT_MEMORY_LIMIT`] for why a
-/// cap buys no RSS reduction here. `KYVELIX_JS_MEMORY_LIMIT` (bytes;
-/// `0` = unlimited) lets an operator opt into the safety cap process-wide;
-/// `KYVELIX_GC_MEM_LIMIT` wins over it when both are set.
+/// **1 GiB by default** (KYVELIX-WKA13). The cap used to be *unlimited*
+/// (W83A) on the reasoning that a cap "buys no RSS reduction for
+/// well-behaved pages" — true, but it also bought no protection: one hostile
+/// page could allocate until the cgroup or the host died (WKA10: the WPT
+/// `html5lib_url.html` fixture at 3.14 GB / 132 % CPU; 2026-12-24 host
+/// OOM-kill at 11.6 GB RSS). `KYVELIX_JS_MEMORY_LIMIT_MB` (MiB; `0` =
+/// unlimited) or the legacy `KYVELIX_JS_MEMORY_LIMIT` (bytes) override it;
+/// `KYVELIX_GC_MEM_LIMIT` wins over both when set because [`crate::gc`]
+/// applies it after runtime creation. See [`crate::mem_guard`] for the full
+/// contract and the per-backend enforcement.
 pub fn engine_default_memory_limit() -> usize {
-    match std::env::var("KYVELIX_JS_MEMORY_LIMIT") {
-        Ok(v) => crate::gc::parse_bytes(&v).unwrap_or(0),
-        Err(_) => 0,
-    }
+    crate::mem_guard::engine_memory_budget()
 }
 
 /// Stack guard the engine path applies when the engine-agnostic
