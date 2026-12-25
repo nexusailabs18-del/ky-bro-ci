@@ -9,6 +9,16 @@
 //! Deterministic fields (url, method, header CONTENT, postData, per-type
 //! initialPriority, referrerPolicy, isSameSite, mixedContentType, initiator,
 //! redirectResponse's response-derived facts, ...) must be byte-equal.
+//!
+//! KYVELIX-WKA33: the captured `User-Agent` value in these fixtures was
+//! re-measured and corrected to Chrome 131's **reduced** UA
+//! (`Chrome/131.0.0.0`). Measured on Chrome-for-Testing 131.0.6778.204 on this
+//! host, four surfaces agree on the reduced string: the raw wire header (seen
+//! by the fixture server), CDP
+//! `Network.requestWillBeSent.request.headers["User-Agent"]`,
+//! `Browser.getVersion().userAgent`, and `navigator.userAgent` /
+//! `navigator.appVersion`. The previous `Chrome/131.0.6778.33` value was the
+//! pre-reduction UA shape and is not what Chrome 131 sends.
 //! Non-deterministic fields (requestId/loaderId/frameId, timestamp/wallTime,
 //! connectionId/connectionReused, the measured `timing` values, responseTime)
 //! are normalised away before the diff — they cannot be byte-equal across
