@@ -18,8 +18,9 @@
 //! attribute epoch (bumped by `set_attr`/`remove_attr`) and invalidated by
 //! `bump_style_version`, so repeated checks are O(1).
 
-use crate::arena::ElementData;
+use crate::arena::{ElementData, NodeData};
 use crate::node::NodeId;
+use smallvec::SmallVec;
 use crate::soa::{DomStore, NodeType};
 use std::sync::atomic::Ordering;
 
@@ -177,10 +178,260 @@ impl DomStore {
     }
 }
 
+impl DomStore {
+    /// KYVELIX-WKA16: **extraction-only** hidden-subtree test for signals that
+    /// need no CSS parse and that `InlineVisibility` deliberately ignores
+    /// (W410A: honeypot probes must keep answering `aria-hidden` as visible).
+    ///
+    /// * `aria-hidden="true"` on the element — the standard marker for
+    ///   decorative duplicates (icons, mobile menu copies, off-canvas nav)
+    ///   that a visible-text payload must not repeat;
+    /// * the children of a **closed** `<details>` other than its first
+    ///   `<summary>` — the HTML user-agent rule, which pruning by inline
+    ///   declarations cannot see.
+    ///
+    /// O(attrs + first child) per element, allocation-free, no stylesheet or
+    /// computed-style consultation. Callers that need Chrome `innerText`
+    /// parity (which keeps both) must not use this.
+    pub fn extract_ua_hidden(&self, id: NodeId) -> bool {
+        let Some(node) = self.node(id) else { return false };
+        let Some(el) = node.data.as_element() else { return false };
+        for attr in el.attrs.iter() {
+            if attr.name.eq_ignore_ascii_case("aria-hidden") {
+                let v = attr.value.trim();
+                if v.eq_ignore_ascii_case("true") || v == "1" {
+                    return true;
+                }
+            }
+        }
+        let Some(parent) = self.parent(id) else { return false };
+        let Some(pnode) = self.node(parent) else { return false };
+        let Some(pel) = pnode.data.as_element() else { return false };
+        if !pel.tag_name.eq_ignore_ascii_case("details") {
+            return false;
+        }
+        if pel.attrs.iter().any(|a| a.name.eq_ignore_ascii_case("open")) {
+            return false;
+        }
+        // Only the first element child of a closed `<details>` may be the
+        // visible `<summary>`; every other child generates no box.
+        let mut first: Option<NodeId> = None;
+        if let Some(kids) = self.children(parent) {
+            for &c in kids {
+                if let Some(cn) = self.node(c) {
+                    if cn.is_element() {
+                        first = Some(c);
+                        break;
+                    }
+                }
+            }
+        }
+        if first != Some(id) {
+            return true;
+        }
+        !el.tag_name.eq_ignore_ascii_case("summary")
+    }
+}
+
+// ---------------------------------------------------------------------------
+// KYVELIX-WKA47 — extraction-only collapsed-menu heuristic (no CSS fetch)
+// ---------------------------------------------------------------------------
+//
+// WKA30's fidelity audit measured the residual precision defect: extraction
+// resolves only *inline* styles plus the UA rules above, so every menu whose
+// closed state lives in a **stylesheet** rule (`.dropdown-content{display:none}`,
+// `.usagov-mobile-menu{display:none}`, `.invisible{visibility:hidden}`) stays in
+// the emitted text. wiki precision 0.635, github 0.475 (WKA30 §M1).
+//
+// The style-fetch half of the fix is `css::visplan`/cdp (WKA36), which cannot
+// help pages whose sheets are cross-origin (github `githubassets.com`, bbc
+// `bbci.co.uk`) or when the fetch is off by default. This is the **no-fetch
+// complement**: drop subtrees that are *DOM-only identifiable* as collapsed
+// overlay panes — a class/id name fragment naming a menu pane **and** the
+// link-list shape such a pane always has.
+//
+// Measured on 11 live pages (Chrome 131 `getComputedStyle` ground truth, every
+// text node attributed to its nearest matching ancestor, WKA47 report):
+//
+// * token set below + shape gate ⇒ **5,536 hidden chars dropped, 0 visible
+//   chars dropped** (wiki 3,454, github 1,304, usa.gov 356, vercel 352,
+//   kernel 70).
+// * rejected by measurement (each costs Chrome-visible text, so NOT shipped):
+//   `submenu` (+239 visible), `drawer` (+58 visible), `noprint` (+262),
+//   `sr-only`/`visually-hidden` (+322: clip/1px text IS in Chrome's text),
+//   `hide` (+9,133), `overlay`/`modal`/`consent`, inline `opacity:0`
+//   (+61 visible chars on github), and closed-disclosure (`aria-expanded=false`
+//   + `aria-controls`) linkage (+1,598 visible chars on mdn).
+//
+// Deliberately **extraction-only**: `Document::innerText`, the W410A honeypot
+// probes and selector matching keep their exact semantics (a honeypot probe
+// must still see `.dropdown` content as present).
+
+/// Class/id **name fragments** that name a collapsed menu/overlay pane in
+/// server-rendered markup (see the module comment for the measurement).
+pub(crate) const EXTRACT_COLLAPSED_TOKENS: &[&str] = &[
+    "dropdown",
+    "mobile-menu",
+    "mobile-nav",
+    "mobile-banner",
+    "nav-panel",
+];
+
+/// Corroboration: a collapsed pane is a *link list* — at least this many
+/// anchors, and at most 25 % of the subtree's words outside them.
+const EXTRACT_SHAPE_MIN_LINKS: u32 = 2;
+/// Subtree cost ceilings; a bigger subtree just declines the heuristic.
+const EXTRACT_SHAPE_MAX_NODES: u32 = 20_000;
+const EXTRACT_SHAPE_MAX_WORDS: u32 = 4_000;
+
+/// Allocation-free ASCII-case-insensitive substring test.
+fn contains_ascii_ci(hay: &str, needle: &str) -> bool {
+    let h = hay.as_bytes();
+    let n = needle.as_bytes();
+    if n.is_empty() || h.len() < n.len() {
+        return false;
+    }
+    h.windows(n.len()).any(|w| w.eq_ignore_ascii_case(n))
+}
+
+/// Word count with the same definition the browser-side audit used
+/// (whitespace-separated runs, NBSP included).
+fn count_words(s: &str) -> u32 {
+    let mut n = 0u32;
+    let mut in_word = false;
+    for c in s.chars() {
+        if c.is_whitespace() {
+            in_word = false;
+        } else if !in_word {
+            in_word = true;
+            n = n.saturating_add(1);
+        }
+    }
+    n
+}
+
+impl DomStore {
+    /// Cheap half of the WKA47 heuristic: does the element's own `class`/`id`
+    /// value contain one of [`EXTRACT_COLLAPSED_TOKENS`]?
+    ///
+    /// O(attrs × name length), allocation-free, no stylesheet consulted.
+    pub fn extract_collapsed_menu_token(&self, id: NodeId) -> bool {
+        let Some(node) = self.node(id) else { return false };
+        let Some(el) = node.data.as_element() else { return false };
+        for attr in el.attrs.iter() {
+            let name = attr.name.as_str();
+            if name.eq_ignore_ascii_case("class") || name.eq_ignore_ascii_case("id") {
+                let value = attr.value.as_str();
+                if EXTRACT_COLLAPSED_TOKENS
+                    .iter()
+                    .any(|tok| contains_ascii_ci(value, tok))
+                {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
+    /// Expensive half (O(subtree), capped): the subtree under `id` is a link
+    /// list — `>= 2` anchors and `outside_words * 3 <= inside_words` (i.e. at
+    /// most 25 % of the words sit outside a link). `script`/`style`/`template`/
+    /// `noscript`/… text does not count as words, matching the extraction
+    /// walk's non-rendered rules.
+    pub fn extract_collapsed_menu_shape(&self, id: NodeId) -> bool {
+        let mut links = 0u32;
+        let mut words_in = 0u32;
+        let mut words_out = 0u32;
+        let mut visited = 0u32;
+        let mut stack: SmallVec<[(NodeId, bool); 64]> = SmallVec::new();
+        if let Some(children) = self.children(id) {
+            for &c in children.iter().rev() {
+                stack.push((c, false));
+            }
+        }
+        while let Some((cur, inside_link)) = stack.pop() {
+            visited = visited.saturating_add(1);
+            if visited > EXTRACT_SHAPE_MAX_NODES {
+                return false;
+            }
+            let Some(node) = self.node(cur) else { continue };
+            match &node.data {
+                NodeData::Text(text) => {
+                    let words = count_words(text.as_str());
+                    if words == 0 {
+                        continue;
+                    }
+                    if inside_link {
+                        words_in = words_in.saturating_add(words);
+                    } else {
+                        words_out = words_out.saturating_add(words);
+                    }
+                    if words_in.saturating_add(words_out) > EXTRACT_SHAPE_MAX_WORDS {
+                        return false;
+                    }
+                }
+                NodeData::Element(elem) => {
+                    if crate::inner_text::is_non_rendered_tag(elem.tag_name.as_str()) {
+                        continue;
+                    }
+                    let is_anchor = elem.tag_name.eq_ignore_ascii_case("a");
+                    if is_anchor {
+                        links = links.saturating_add(1);
+                    }
+                    let next_inside = inside_link || is_anchor;
+                    if let Some(children) = self.children(cur) {
+                        for &c in children.iter().rev() {
+                            stack.push((c, next_inside));
+                        }
+                    }
+                }
+                _ => {
+                    if let Some(children) = self.children(cur) {
+                        for &c in children.iter().rev() {
+                            stack.push((c, inside_link));
+                        }
+                    }
+                }
+            }
+        }
+        links >= EXTRACT_SHAPE_MIN_LINKS
+            && words_in > 0
+            && words_out.saturating_mul(3) <= words_in
+    }
+
+    /// Full WKA47 test: token + shape, i.e. "this element is a collapsed menu
+    /// pane" under the DOM-only model. Callers must still gate on their own
+    /// extraction-only / stylesheet-present flags.
+    pub fn extract_collapsed_menu(&self, id: NodeId) -> bool {
+        self.extract_collapsed_menu_token(id) && self.extract_collapsed_menu_shape(id)
+    }
+}
+
 impl crate::Document {
+    /// Mirror of [`DomStore::extract_collapsed_menu_token`].
+    pub fn extract_collapsed_menu_token(&self, id: NodeId) -> bool {
+        self.arena.extract_collapsed_menu_token(id)
+    }
+
+    /// Mirror of [`DomStore::extract_collapsed_menu_shape`].
+    pub fn extract_collapsed_menu_shape(&self, id: NodeId) -> bool {
+        self.arena.extract_collapsed_menu_shape(id)
+    }
+
+    /// Mirror of [`DomStore::extract_collapsed_menu`].
+    pub fn extract_collapsed_menu(&self, id: NodeId) -> bool {
+        self.arena.extract_collapsed_menu(id)
+    }
+
     /// Mirror of [`DomStore::inline_visibility`] for document-level callers.
     pub fn inline_visibility(&self, id: NodeId) -> InlineVisibility {
         self.arena.inline_visibility(id)
+    }
+
+    /// Mirror of [`DomStore::extract_ua_hidden`] (WKA16 extraction-only UA
+    /// visibility).
+    pub fn extract_ua_hidden(&self, id: NodeId) -> bool {
+        self.arena.extract_ua_hidden(id)
     }
 
     /// Mirror of [`DomStore::is_inline_hidden_subtree`].
@@ -572,6 +823,69 @@ mod tests {
     use super::*;
     use crate::{parse_html, Document};
     use std::sync::atomic::Ordering;
+
+    #[test]
+    fn wka47_collapsed_menu_token_and_shape() {
+        // KYVELIX-WKA47 — measured token set + link-list corroboration.
+        let doc = parse_html(
+            "<html><head><style>.dropdown-content{display:none}</style></head><body>\
+             <div id=a class=\"Dropdown__mIjZVL\" data-x=1>\
+               <ul><li><a href=/1>Platform</a></li><li><a href=/2>Docs</a></li></ul></div>\
+             <nav id=b class=\"usa-nav usagov-mobile-menu\">\
+               <ul><li><a href=/1>Home</a></li><li><a href=/2>Topics</a></li>\
+               <li><a href=/3>Close</a></li></ul></nav>\
+             <div id=c class=\"NavigationDrawer-submenuItem\">\
+               <a href=/1>x</a><a href=/2>y</a></div>\
+             <div id=d class=\"dropdown\">\
+               <ul><li><a href=/1>x</a></li><li><a href=/2>y</a></li></ul>\
+               <p>A long descriptive paragraph outside the links that dominates the pane text.</p></div>\
+             <div id=e class=\"dropdown-content\"><a href=/1>only one anchor</a></div>\
+             <div id=f class=\"contents max-[880px]:hidden\">\
+               <a href=/1>a</a><a href=/2>b</a></div>\
+             <div id=g class=\"vector-dropdown-content\">\
+               <ul><li><a href=/1>Аԥсшәа</a></li><li><a href=/2>Deutsch</a></li></ul></div>\
+             <header id=h class=\"body mobile-banner\">\
+               <a href=/1>About</a><a href=/2>Contact</a></header>\
+             </body></html>",
+        );
+        let g = |id: &str| doc.get_element_by_id(id).unwrap();
+        // token half: class/id name fragments, ASCII-case-insensitive, no
+        // camel-case splitting (`NavigationDrawer-submenuItem` is not a token)
+        assert!(doc.extract_collapsed_menu_token(g("a")));
+        assert!(doc.extract_collapsed_menu_token(g("b")));
+        assert!(doc.extract_collapsed_menu_token(g("g")));
+        assert!(doc.extract_collapsed_menu_token(g("h")));
+        assert!(!doc.extract_collapsed_menu_token(g("c")), "submenu is not in the token set");
+        assert!(!doc.extract_collapsed_menu_token(g("f")), "`hidden` utility is not a token");
+        // shape half: >= 2 anchors and <= 25 % of words outside links
+        assert!(doc.extract_collapsed_menu_shape(g("a")));
+        assert!(doc.extract_collapsed_menu_shape(g("b")));
+        assert!(doc.extract_collapsed_menu_shape(g("c")), "shape is independent of the token");
+        assert!(!doc.extract_collapsed_menu_shape(g("d")), "prose outside links dominates");
+        assert!(!doc.extract_collapsed_menu_shape(g("e")), "one anchor is not a link list");
+        // combined
+        assert!(doc.extract_collapsed_menu(g("a")));
+        assert!(doc.extract_collapsed_menu(g("b")));
+        assert!(!doc.extract_collapsed_menu(g("c")));
+        assert!(!doc.extract_collapsed_menu(g("d")));
+        assert!(!doc.extract_collapsed_menu(g("e")));
+    }
+
+    #[test]
+    fn wka47_inline_and_inner_text_semantics_untouched() {
+        // The heuristic is extraction-only: the W410A inline model and the
+        // `innerText` walk must keep reporting these elements as visible.
+        let doc = parse_html(
+            "<html><head><style>.x{display:none}</style></head><body>\
+             <div id=a class=\"dropdown-content\"><a href=/1>Alpha</a><a href=/2>Beta</a></div>\
+             </body></html>",
+        );
+        let a = doc.get_element_by_id("a").unwrap();
+        assert!(doc.inline_visibility(a).visible);
+        assert!(!doc.is_inline_hidden_subtree(a));
+        assert!(!doc.extract_ua_hidden(a));
+        assert!(doc.inner_text(a).contains("Alpha"));
+    }
 
     #[test]
     fn w410a_inline_parser_edges() {
