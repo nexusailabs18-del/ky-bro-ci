@@ -140,6 +140,38 @@ impl SsrJson {
     pub fn payload_bytes(&self) -> usize {
         self.payloads.iter().map(|p| p.bytes).sum()
     }
+
+    /// KYVELIX-WKA35: characters contributed by a recognised *framework*
+    /// hydration payload (`__NEXT_DATA__`, `__next_f` RSC, `__NUXT__`,
+    /// `__INITIAL_STATE__` family, JSON-LD). Generic `application/json` blobs
+    /// (GitHub's `react-app.embeddedData`) and YouTube's renderer data are
+    /// deliberately excluded, so the tier-0 sufficiency gate only trusts the
+    /// frameworks whose payload *is* the server-rendered page.
+    pub fn framework_content_chars(&self) -> usize {
+        self.payloads
+            .iter()
+            .filter(|p| is_framework_kind(&p.kind))
+            .map(|p| p.chars)
+            .sum()
+    }
+}
+
+/// KYVELIX-WKA35: is this payload kind a framework whose embedded data is the
+/// page content (so a thin visible text can still be "sufficient")? Generic
+/// JSON and YouTube renderer globals are intentionally not included.
+fn is_framework_kind(kind: &str) -> bool {
+    matches!(kind, "next-data" | "next-rsc" | "json-ld")
+        || matches!(
+            kind,
+            "global:__NUXT__"
+                | "global:__INITIAL_STATE__"
+                | "global:__PRELOADED_STATE__"
+                | "global:__APOLLO_STATE__"
+                | "global:__INITIAL_DATA__"
+                | "global:__INITIAL_PROPS__"
+                | "global:preloadedState"
+                | "global:initialState"
+        )
 }
 
 /// Scan a parsed document for SSR/hydration JSON payloads.
@@ -150,6 +182,10 @@ pub fn from_document(doc: &dom::Document) -> SsrJson {
     };
     let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
     let mut idx = 0usize;
+    // KYVELIX-WKA35: Next.js App Router streams its RSC payload as
+    // `self.__next_f.push([1,"…"])` across MANY <script> elements, so the
+    // chunks are accumulated here and parsed once after the scan.
+    let mut rsc_buf = String::new();
     for id in scripts {
         if out.payloads.len() >= MAX_PAYLOADS {
             break;
@@ -199,6 +235,12 @@ pub fn from_document(doc: &dom::Document) -> SsrJson {
         if essence == "module" {
             continue;
         }
+        // 3) Next.js App Router RSC streaming payload. Chunks are split across
+        //    scripts; accumulate and parse once at the end.
+        if text.contains("self.__next_f.push(") {
+            collect_rsc_chunks(&text, &mut rsc_buf);
+            continue;
+        }
         // 2) An inline classic script assigning a hydration global.
         for g in GLOBALS {
             let Some(pos) = find_assignment(&text, g) else { continue };
@@ -218,6 +260,9 @@ pub fn from_document(doc: &dom::Document) -> SsrJson {
             }
         }
     }
+    if !rsc_buf.is_empty() {
+        parse_rsc(&mut out, &mut seen, &rsc_buf);
+    }
     out
 }
 
@@ -225,6 +270,223 @@ pub fn from_document(doc: &dom::Document) -> SsrJson {
 pub fn from_html(html: &str) -> SsrJson {
     let doc = dom::parse_html(html);
     from_document(&doc)
+}
+
+// ---------------------------------------------------------------------------
+// KYVELIX-WKA35 — Next.js App Router RSC streaming payload (`self.__next_f`)
+// ---------------------------------------------------------------------------
+//
+// App-Router pages stream their flight payload as a run of
+//   self.__next_f.push([1,"<chunk>"])
+// The chunks concatenate to a newline-delimited wire format `<hexid>:<json>`
+// where a JSON value is a React element `["$", type, key, props]`, a props
+// object, an array of children, or a scalar. Text children live under a
+// `children` key (string or array). This is the payload that carries the page
+// content of nextjs.org / vercel.com, which the visible SSR text omits.
+
+/// Accumulate every `self.__next_f.push([1,"…"])` string literal in one script.
+fn collect_rsc_chunks(script: &str, buf: &mut String) {
+    const MARK: &str = "self.__next_f.push(";
+    let mut from = 0usize;
+    while let Some(rel) = script[from..].find(MARK) {
+        let at = from + rel + MARK.len();
+        from = at;
+        let rest = &script[at..];
+        let Some(q) = rest.find('"') else { break };
+        // Between `push(` and the string there may only be `[1,` + whitespace.
+        if rest[..q]
+            .chars()
+            .any(|c| c != '[' && c != '1' && c != ',' && !c.is_whitespace())
+        {
+            continue;
+        }
+        let bytes = rest.as_bytes();
+        let mut i = q + 1;
+        let mut closed = false;
+        while i < bytes.len() {
+            match bytes[i] {
+                b'\\' => i += 2,
+                b'"' => {
+                    closed = true;
+                    break;
+                }
+                _ => i += 1,
+            }
+        }
+        if !closed {
+            break;
+        }
+        let lit = &rest[q..=i];
+        if let Ok(s) = serde_json::from_str::<String>(lit) {
+            buf.push_str(&s);
+        }
+        from = at + i + 1;
+    }
+}
+
+/// Parse the accumulated RSC wire format and append its content strings.
+fn parse_rsc(out: &mut SsrJson, seen: &mut std::collections::HashSet<String>, buf: &str) {
+    let before_items = out.items;
+    let before_len = out.text.len();
+    let mut parts: Vec<String> = Vec::new();
+    for line in buf.split('\n') {
+        if line.is_empty() {
+            continue;
+        }
+        let Some(colon) = line.find(':') else { continue };
+        let id = &line[..colon];
+        // Row id is a hex number (`1`, `a`, `1f`, …). `I[...]`/`$…` rows have
+        // no colon and are skipped by the find above.
+        if id.is_empty() || !id.bytes().all(|b| b.is_ascii_hexdigit()) {
+            continue;
+        }
+        let val = &line[colon + 1..];
+        if !(val.starts_with('[') || val.starts_with('{')) {
+            continue;
+        }
+        if let Ok(v) = serde_json::from_str::<Value>(val) {
+            walk_rsc(&v, "", false, seen, &mut parts);
+        }
+    }
+    for p in parts {
+        if out.items >= MAX_ITEMS || out.text.len() >= MAX_CHARS {
+            break;
+        }
+        if !out.text.is_empty() {
+            out.text.push('\n');
+        }
+        out.text.push_str(&p);
+        out.items += 1;
+    }
+    let added = out.items.saturating_sub(before_items);
+    if added > 0 {
+        out.payloads.push(Payload {
+            source: "next-rsc".to_string(),
+            kind: "next-rsc".to_string(),
+            bytes: buf.len(),
+            chars: out.text.len().saturating_sub(before_len),
+            items: added,
+        });
+    }
+}
+
+/// Depth-first walk of an RSC value collecting content strings. React elements
+/// (`["$", type, key, props]`) contribute through their props; text children
+/// live under `children`; other props contribute only when their key is a
+/// content key.
+fn walk_rsc(
+    v: &Value,
+    key: &str,
+    under_children: bool,
+    seen: &mut std::collections::HashSet<String>,
+    parts: &mut Vec<String>,
+) {
+    match v {
+        Value::String(s) => {
+            if under_children || is_content_key(key) {
+                if let Some(t) = keep_rsc_string(s, key, under_children) {
+                    if seen.insert(t.clone()) {
+                        parts.push(t);
+                    }
+                }
+            }
+        }
+        Value::Array(arr) => {
+            if arr.first().and_then(Value::as_str) == Some("$") {
+                // React element: props are the 4th element.
+                if let Some(props) = arr.get(3) {
+                    walk_rsc(props, "props", false, seen, parts);
+                }
+            } else {
+                for x in arr {
+                    walk_rsc(x, key, under_children, seen, parts);
+                }
+            }
+        }
+        Value::Object(map) => {
+            for (k, val) in map {
+                walk_rsc(val, k, k == "children", seen, parts);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Is `key` a content-bearing property name? Matches the same strong-key set as
+/// the JSON walker, but as a prefix/suffix test on the normalised key.
+fn is_content_key(key: &str) -> bool {
+    let nk = norm_key(key);
+    if nk.is_empty() {
+        return false;
+    }
+    STRONG_KEYS
+        .iter()
+        .any(|k| nk == *k || nk.ends_with(*k) || nk.starts_with(*k))
+}
+
+/// Structural words that are never page text even when they look like prose.
+const RSC_STRUCTURAL: &[&str] = &[
+    "children", "components", "utils", "precomputed", "props", "segment", "home",
+    "layout", "template", "page", "loading", "error", "notfound",
+];
+
+/// Boilerplate error-boundary phrases that a payload may embed.
+const RSC_BOILER: &[&str] = &["could not be found", "page not found", "404 not found"];
+
+/// Keep a content string from an RSC value. Applies the JSON masks plus
+/// RSC-specific rejection (code, CSS, meta, paths, segment names) and, for a
+/// text node under `children`, accepts short prose that `keep_string`'s length
+/// floor would otherwise drop.
+fn keep_rsc_string(s: &str, key: &str, force: bool) -> Option<String> {
+    let folded = s.split_whitespace().collect::<Vec<_>>().join(" ");
+    if folded.is_empty() {
+        return None;
+    }
+    let low = folded.to_ascii_lowercase();
+    if RSC_BOILER.iter().any(|b| low.contains(b)) {
+        return None;
+    }
+    if low.starts_with("next.") || low.contains("size-adjust") {
+        return None;
+    }
+    let structural = RSC_STRUCTURAL.iter().any(|w| low == *w);
+    if structural {
+        return None;
+    }
+    if folded.starts_with('/')
+        || folded.starts_with('#')
+        || folded.starts_with('$')
+    {
+        return None;
+    }
+    if folded.contains('{')
+        || folded.contains('}')
+        || folded.contains("=>")
+        || folded.contains("function(")
+        || folded.contains("window.")
+        || folded.contains("document.")
+        || folded.contains("localStorage")
+        || folded.contains("CSS.")
+        || folded.contains("const ")
+        || folded.contains("return ")
+    {
+        return None;
+    }
+    if folded.contains('=') && !folded.contains(' ') {
+        return None;
+    }
+    if let Some(t) = keep_string(&folded, key) {
+        return Some(t);
+    }
+    // A short text node under `children` (`Docs`, `Evals`, …): keep it when it
+    // is genuinely prose. The length floor is skipped only in this position.
+    if force {
+        let letters = folded.chars().filter(|c| c.is_alphabetic()).count();
+        if letters >= 2 && (folded.contains(' ') || folded.chars().count() >= 4) {
+            return Some(folded);
+        }
+    }
+    None
 }
 
 /// Locate `global` used as an assignment target (not a bare mention):
@@ -608,5 +870,54 @@ mod tests {
         assert!(pb > 0);
         assert!(v["chars"].as_u64().unwrap() > 0);
         assert_eq!(v["payloads"][0]["kind"], json!("next-data"));
+    }
+
+    /// KYVELIX-WKA35: the App-Router RSC payload (`self.__next_f.push`) is
+    /// parsed and its `children` text is extracted.
+    #[test]
+    fn wka35_next_rsc_payload_is_extracted() {
+        let rsc = concat!(
+            "1:\"$Sreact.fragment\"\n",
+            "2:[\"$\",\"h1\",null,{\"children\":\"The React Framework for the Web\"}]\n",
+            "3:[\"$\",\"p\",null,{\"children\":\"Built-in Optimizations\"}]\n",
+            "4:[\"$\",\"div\",null,{\"className\":\"x\",\"children\":[\"$\",\"span\",null,{\"children\":\"Dynamic HTML Streaming\"}]}]\n"
+        );
+        let lit = serde_json::to_string(rsc).unwrap();
+        let html = format!(
+            r#"<html><body><div id="__next"></div>
+<script>self.__next_f.push([1,{}])</script></body></html>"#,
+            lit
+        );
+        let j = from_html(&html);
+        assert!(
+            j.payloads.iter().any(|p| p.kind == "next-rsc"),
+            "{:?}",
+            j.payloads
+        );
+        assert!(j.text.contains("The React Framework for the Web"), "{}", j.text);
+        assert!(j.text.contains("Built-in Optimizations"), "{}", j.text);
+        assert!(j.text.contains("Dynamic HTML Streaming"), "{}", j.text);
+        // The class name is plumbing, never content.
+        assert!(!j.text.contains("\"x\""), "{}", j.text);
+        assert!(j.framework_content_chars() > 0);
+    }
+
+    /// KYVELIX-WKA35: a generic `application/json` blob (GitHub's embedded
+    /// data) and a JSON-only page are NOT framework content, so the tier-0
+    /// gate can never be satisfied by them.
+    #[test]
+    fn wka35_generic_json_is_not_framework_content() {
+        let html = r#"<html><body>
+<script type="application/json" data-target="react-app.embeddedData">
+{"payload":{"items":[{"name":"Some long enough content string here"}]}}
+</script></body></html>"#;
+        let j = from_html(html);
+        assert!(j.payloads.iter().all(|p| p.kind != "next-rsc"));
+        assert_eq!(j.framework_content_chars(), 0, "{:?}", j.payloads);
+        // A JSON-LD block IS framework content (SEO schema is page data).
+        let ld = r#"<html><body><script type="application/ld+json">
+{"@type":"NewsArticle","headline":"A real article headline for the page","url":"https://x/y"}</script></body></html>"#;
+        let j2 = from_html(ld);
+        assert!(j2.framework_content_chars() > 0, "{:?}", j2.payloads);
     }
 }
