@@ -19,15 +19,38 @@ const CDP_PORT = process.env.KYVELIX_CDP_PORT || 9333;
 const CDP_ENDPOINT = `http://127.0.0.1:${CDP_PORT}`;
 const PROBE_PATH = path.resolve(__dirname, 'probe.html');
 const PROBE_URL = `data:text/html,${encodeURIComponent(fs.readFileSync(PROBE_PATH, 'utf8'))}`;
-const FP_LINT_BIN = process.env.FP_LINT_BIN || (() => {
-  const ctd = process.env.CARGO_TARGET_DIR || path.resolve(__dirname, '../../../target');
-  const cands = [
-    path.join(ctd, 'x86_64-unknown-linux-gnu/release/examples/fp_lint'),
-    path.join(ctd, 'release/examples/fp_lint'),
-    path.resolve(__dirname, '../../crates/fp/target/release/examples/fp_lint'),
-  ];
-  return cands.find(p => fs.existsSync(p)) || cands[0];
-})();
+// KYVELIX-WKA56: the linter is now a SHIPPED binary (`kyvelix-fp-lint`, built
+// from `crates/fp/src/bin/fp_lint.rs`), so this gate can run from a release
+// artifact with NO cargo build. Resolution order:
+//   1. $FP_LINT_BIN (explicit override, unchanged)
+//   2. the artifact directory ($KYVELIX_ARTIFACT_DIR / $KYVELIX_ARTIFACT) and
+//      the directory holding the engine binary ($KYVELIX_ENGINE_BIN)
+//   3. `kyvelix-fp-lint` on $PATH (an installed release)
+//   4. cargo's release dir (`kyvelix-fp-lint` bin, then the legacy
+//      `examples/fp_lint` built by `make fp-gate`)
+// WKA50 §3: "fp-gate 52/0 not artifact-executable (no fp_lint shipped)" — the
+// example-only linter was the whole reason.
+function resolveFpLint() {
+    if (process.env.FP_LINT_BIN) return process.env.FP_LINT_BIN;
+    const cands = [];
+    const artDirs = [process.env.KYVELIX_ARTIFACT_DIR, process.env.KYVELIX_ARTIFACT].filter(Boolean);
+    if (process.env.KYVELIX_ENGINE_BIN) artDirs.push(path.dirname(process.env.KYVELIX_ENGINE_BIN));
+    for (const d of artDirs) cands.push(path.join(d, 'kyvelix-fp-lint'));
+    for (const dir of (process.env.PATH || '').split(':')) {
+        if (dir) cands.push(path.join(dir, 'kyvelix-fp-lint'));
+    }
+    const ctd = process.env.CARGO_TARGET_DIR || path.resolve(__dirname, '../../../target');
+    cands.push(
+        path.join(ctd, 'x86_64-unknown-linux-gnu/release/kyvelix-fp-lint'),
+        path.join(ctd, 'release/kyvelix-fp-lint'),
+        path.resolve(__dirname, '../../target/release/kyvelix-fp-lint'),
+        path.join(ctd, 'x86_64-unknown-linux-gnu/release/examples/fp_lint'),
+        path.join(ctd, 'release/examples/fp_lint'),
+        path.resolve(__dirname, '../../crates/fp/target/release/examples/fp_lint'),
+    );
+    return cands.find(p => { try { return fs.existsSync(p); } catch (_) { return false; } }) || cands[0];
+}
+const FP_LINT_BIN = resolveFpLint();
 const REPORT_DIR = path.resolve(__dirname, 'reports');
 
 // Parse command line arguments
@@ -72,7 +95,14 @@ async function main() {
     // Check if fp_lint binary exists
     if (!fs.existsSync(FP_LINT_BIN)) {
         console.error(`ERROR: fp_lint binary not found at ${FP_LINT_BIN}`);
-        console.error('Build it first: cargo build --release -p fp --examples');
+        console.error('This gate needs the fingerprint linter. Two ways to provide it:');
+        console.error('  * artifact run: ship `kyvelix-fp-lint` next to the engine');
+        console.error('    (see wka56-report.md §4 — scripts/package_release.sh BINS + the');
+        console.error('    CI build-only `--bin kyvelix-fp-lint` step) and point');
+        console.error('    KYVELIX_ARTIFACT_DIR / KYVELIX_ENGINE_BIN at it, or put it on PATH;');
+        console.error('  * source tree: cargo build --release -p fp --bin kyvelix-fp-lint');
+        console.error('    (or `cargo build --release -p fp --examples` for the legacy name),');
+        console.error('    then set FP_LINT_BIN=/path/to/kyvelix-fp-lint.');
         process.exit(1);
     }
 

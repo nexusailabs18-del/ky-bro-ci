@@ -1316,7 +1316,32 @@ fn generate_prelude(persona: &Persona) -> String {
     // ========================================================================
     // 2. USER AGENT CLIENT HINTS (navigator.userAgentData)
     // ========================================================================
-    
+
+    // KYVELIX-WKA56: Chrome 131's `NavigatorUAData` is a real interface
+    // object, and its SHAPE is what a detector reads before it ever asks for a
+    // high-entropy value. Measured on Chrome-for-Testing 131.0.6778.204:
+    //
+    //   * `brands`/`mobile`/`platform` are enumerable GETTERS on
+    //     `NavigatorUAData.prototype` — `Object.keys(uad)` is `[]` and
+    //     `Object.getOwnPropertyNames(uad)` is `[]`, so the old plain object
+    //     literal (three enumerable data properties + two hidden methods) was
+    //     a two-line tell;
+    //   * `getHighEntropyValues` (length 1) and `toJSON` (length 0) are
+    //     enumerable prototype methods, `constructor` is `NavigatorUAData`
+    //     (non-enumerable), `Symbol.toStringTag` is `'NavigatorUAData'`, and
+    //     `new NavigatorUAData()` throws `Illegal constructor`;
+    //   * every read returns a FRESH frozen `brands` array (fresh entries) and
+    //     a fresh, unfrozen `fullVersionList`, so identity comparisons across
+    //     two reads cannot pin a shared singleton;
+    //   * `getHighEntropyValues` returns the REQUESTED hints plus the three
+    //     low-entropy members, in Chrome's fixed alphabetical order, rejects
+    //     (never throws synchronously) on a non-sequence argument, and ignores
+    //     unknown/duplicate hints case-sensitively;
+    //   * the interface object `NavigatorUAData` exists on `window` (writable,
+    //     non-enumerable).
+    //
+    // High-entropy values stay in a CLOSURE: they are reachable only through
+    // `getHighEntropyValues`, exactly like Chrome.
     function __kyInstallUaData() {{
     // W757A: UA-CH is Chromium-only. Gecko exposes no `navigator.userAgentData`
     // at all, so the Firefox persona actively removes whatever the DOM shim
@@ -1326,46 +1351,121 @@ fn generate_prelude(persona: &Persona) -> String {
         return;
     }}
     if (typeof navigator !== 'undefined') {{
-        const brands = [{brands_js}];
-        // W757A: high-entropy values live in a CLOSURE, not on the exposed
-        // object. Chrome 131's `navigator.userAgentData` has exactly three
-        // enumerable members (brands/mobile/platform); the old object carried
-        // all eight as data properties and its `toJSON` returned seven, so
-        // `Object.keys()`/`JSON.stringify()` were a two-line tell. The
-        // `getHighEntropyValues` below also returns the REQUESTED hints
-        // instead of always the same low-entropy payload.
-        const HE = {{
+        const __kyUaBrandSrc = [{brands_js}];
+        const __kyUaFullSrc = [{full_version_list_js}];
+        const __kyUaHints = {{
             platformVersion: {ua_platform_version},
             architecture: {ua_architecture},
             bitness: {ua_bitness},
             model: {ua_model},
-            fullVersionList: Object.freeze([{full_version_list_js}]),
             uaFullVersion: {ua_full_version},
             wow64: false,
             formFactors: [{form_factors_js}]
         }};
-        const uaData = {{
-            brands: Object.freeze(brands),
-            mobile: {ua_mobile},
-            platform: {ua_platform}
-        }};
-        defineProp(uaData, 'getHighEntropyValues', {{
-            value: function(hints) {{
-                const out = {{ brands: this.brands, mobile: this.mobile, platform: this.platform }};
-                const list = Array.isArray(hints) ? hints : [];
-                for (let i = 0; i < list.length; i++) {{
-                    const k = String(list[i]);
-                    if (Object.prototype.hasOwnProperty.call(HE, k)) out[k] = HE[k];
+        // Chrome hands back a new array (and new entries) per read.
+        function __kyUaClone(src) {{
+            const out = [];
+            for (let i = 0; i < src.length; i++) {{
+                out.push({{ brand: src[i].brand, version: src[i].version }});
+            }}
+            return out;
+        }}
+        function __kyUaBrands() {{ return Object.freeze(__kyUaClone(__kyUaBrandSrc)); }}
+        // The three low-entropy members are always present; everything else
+        // only when asked for. Chrome emits them in this fixed order.
+        const __kyUaBase = {{ brands: true, mobile: true, platform: true }};
+        const __kyUaOrder = [
+            'architecture', 'bitness', 'brands', 'formFactors', 'fullVersionList',
+            'mobile', 'model', 'platform', 'platformVersion', 'uaFullVersion', 'wow64'
+        ];
+        function __kyUaValue(key) {{
+            if (key === 'brands') return __kyUaBrands();
+            if (key === 'mobile') return {ua_mobile};
+            if (key === 'platform') return {ua_platform};
+            if (key === 'fullVersionList') return __kyUaClone(__kyUaFullSrc);
+            return __kyUaHints[key];
+        }}
+        // Chrome's IDL members brand-check `this`; a detached getter or
+        // `toJSON` throws `TypeError: Illegal invocation`.
+        const __kyUaSeen = new WeakSet();
+        function __kyUaThis(self) {{
+            if (!self || typeof self !== 'object' || !__kyUaSeen.has(self)) {{
+                throw new TypeError('Illegal invocation');
+            }}
+            return self;
+        }}
+        function NavigatorUAData() {{
+            throw new TypeError("Failed to construct 'NavigatorUAData': Illegal constructor");
+        }}
+        const __kyUaProto = NavigatorUAData.prototype;
+        defineProp(__kyUaProto, Symbol.toStringTag, {{
+            value: 'NavigatorUAData', writable: false, enumerable: false, configurable: true
+        }});
+        // The members are declared as CONCISE methods/getters in one literal.
+        // That is not cosmetic: fp's `__kyShapeFixSurface` re-wraps every
+        // JS-source function that still owns a `.prototype` (its
+        // `__kyNeedsShapeFix` test) into a `(...args)` shim, which would reset
+        // `getHighEntropyValues.length` from Chrome's 1 to 0. Concise members
+        // own no `prototype`/`arguments`/`caller`, so the fixup leaves them
+        // alone — it only tags them for `Function.prototype.toString`.
+        const __kyUaMembers = {{
+            get brands() {{ __kyUaThis(this); return __kyUaBrands(); }},
+            get mobile() {{ __kyUaThis(this); return {ua_mobile}; }},
+            get platform() {{ __kyUaThis(this); return {ua_platform}; }},
+            // No `this` use: Chrome's implementation answers a detached call.
+            getHighEntropyValues(hints) {{
+                let list = null;
+                try {{
+                    if (hints === null || hints === undefined || typeof hints[Symbol.iterator] !== 'function') {{
+                        throw new TypeError('not a sequence');
+                    }}
+                    list = Array.from(hints);
+                }} catch (_) {{
+                    return Promise.reject(new TypeError(
+                        "Failed to execute 'getHighEntropyValues' on 'NavigatorUAData': " +
+                        'The provided value cannot be converted to a sequence.'
+                    ));
+                }}
+                const want = Object.create(null);
+                for (let i = 0; i < list.length; i++) want[String(list[i])] = true;
+                const out = {{}};
+                for (let i = 0; i < __kyUaOrder.length; i++) {{
+                    const k = __kyUaOrder[i];
+                    if (__kyUaBase[k] === true || want[k] === true) out[k] = __kyUaValue(k);
                 }}
                 return Promise.resolve(out);
             }},
-            configurable: true, writable: true, enumerable: false
+            toJSON() {{
+                __kyUaThis(this);
+                return {{ brands: __kyUaBrands(), mobile: {ua_mobile}, platform: {ua_platform} }};
+            }}
+        }};
+        const __kyUaMemberNames = ['brands', 'mobile', 'platform', 'getHighEntropyValues', 'toJSON'];
+        for (let i = 0; i < __kyUaMemberNames.length; i++) {{
+            const name = __kyUaMemberNames[i];
+            const desc = Object.getOwnPropertyDescriptor(__kyUaMembers, name);
+            if (!desc) continue;
+            // Tag for the native-code masquerade, then copy the literal's own
+            // descriptor (enumerable/writable/configurable are already Chrome's).
+            if (desc.get) __kyNative('get ' + name, desc.get);
+            else if (desc.value) __kyNative(name, desc.value);
+            defineProp(__kyUaProto, name, desc);
+        }}
+        // Chrome's interface prototype lists `constructor` LAST (V8 appends it
+        // after the members), so re-insert it to match
+        // `Object.getOwnPropertyNames(NavigatorUAData.prototype)` exactly.
+        try {{ delete __kyUaProto.constructor; }} catch (_) {{}}
+        defineProp(__kyUaProto, 'constructor', {{
+            value: NavigatorUAData, writable: true, enumerable: false, configurable: true
         }});
-        defineProp(uaData, 'toJSON', {{
-            value: function() {{ return {{ brands: this.brands, mobile: this.mobile, platform: this.platform }}; }},
-            configurable: true, writable: true, enumerable: false
+        __kyNative('NavigatorUAData', NavigatorUAData);
+        defineProp(globalThis, 'NavigatorUAData', {{
+            value: NavigatorUAData, writable: true, enumerable: false, configurable: true
         }});
-        try {{ Object.defineProperty(uaData, Symbol.toStringTag, {{ value: 'NavigatorUAData', configurable: true }}); }} catch (_) {{}}
+        // The instance itself carries NO own properties — every member lives
+        // on the prototype, as in Chrome.
+        const uaData = Object.create(__kyUaProto);
+        __kyUaSeen.add(uaData);
         defineValue(navigator, 'userAgentData', uaData);
         __kyAfterInstall(navigator, false);
     }}
@@ -3212,49 +3312,54 @@ fn generate_prelude(persona: &Persona) -> String {
     }})();
 
     // ========================================================================
-    // 7b. CANVAS / WEBGL SURFACE FALLBACK (KYVELIX-W81C)
+    // 6d. PNG ENCODER (KYVELIX-WKA20)
     // ========================================================================
-    // The DOM shim is meant to define the canvas/WebGL classes, but on some
-    // navigations its definitions do not land (HTMLCanvasElement.prototype
-    // ends up with only constructor/width/height), leaving
-    // canvas.getContext === undefined — an instant "not a browser" tell that
-    // made all 12 WebGL.*/Canvas2D.* probe fields throw "not a function".
-    // Define the surface here when absent; sections 8/9 below then patch the
-    // persona values (vendor/renderer/noise) on top, exactly as designed.
-    // KYVELIX-W757A: ONE body, TWO units. `glOnly === true` installs the
-    // WebGL half, `glOnly === false` the 2D half. Before this split a single
-    // installer owned both halves and every GL lazy property was wired to it,
-    // so the FIRST `gl.getParameter()` re-skinned the live
-    // `CanvasRenderingContext2D.prototype` with the software rasteriser —
-    // permanently changing the canvas hash mid-page (W750A/W752A "canvas
-    // flip": top 4015139259/80.08 vs fresh iframe 662048736/182, Chrome
-    // 310364452 everywhere). A WebGL touch now never mutates a live 2D
-    // prototype.
-    // __KY_W474A_WRAP_BEGIN__
-    function __kyInstallCanvasWebGL() {{
-    const glOnly = __kyCanvasGLOnly;
-    // KYVELIX-W764A: the per-glyph advance tables moved to the shared FONT
-    // METRICS block (§6c) so the engine's own 2D context, the 7b fallback
-    // class and the 7c software canvas all answer from ONE persona table
-    // (W757A's local per-class table could not describe two families of the
-    // same class differently, e.g. Arial vs Verdana on a Windows persona).
-    // KYVELIX-W757A: real deflate (fixed-Huffman blocks + greedy LZ77
-    // with a 32 KiB hash-chain window). The previous encoder emitted
-    // STORED (uncompressed) deflate blocks with filter 0, so
-    // `toDataURL()` length was a pure function of width×height —
-    // 76,994 base64 chars for ANY 240×60 content — while Chrome
-    // answers 634 for a blank canvas and 4,298 for a drawn one. A
-    // content-independent length is an instant "no real rasteriser"
-    // tell (W750A/W752A). Rows are adaptively filtered (None/Up) so
-    // flat regions cost almost nothing, exactly like a real encoder.
+    // W757A gave the software canvas a real (fixed-Huffman + LZ77) deflate,
+    // but the LIVE engine lane still emitted cdp's stored (uncompressed)
+    // blocks, so `canvas.toDataURL().length` was a constant 76,994 base64
+    // chars for ANY 240×60 content while Chrome 131 answers 634 (blank), 642
+    // (white), 646 (solid), 738 (4 quadrants), 4,010 (text) and 64,646
+    // (putImageData noise). One `toDataURL().length` measurement is enough to
+    // see that the encoder is not a browser's (W770A's residual).
+    //
+    // This is the ONE encoder now — the 7b fallback class, the 7c behaviour
+    // patch and the shared registry all call it:
+    //   * per-row adaptive filtering: all five PNG filters scored with
+    //     libpng's minimum sum of absolute signed deltas (rows wider than
+    //     64 KiB are scored None/Up only, so a 1080p readback stays linear);
+    //   * fixed-Huffman deflate with greedy LZ77 matches over a 32 KiB
+    //     hash-chain window (BFINAL/BTYPE=01, correct length/distance tables);
+    //   * zlib header 0x78 0x9C (level-6 FLEVEL, what Chrome's zlib emits) +
+    //     Adler-32, real IHDR/IDAT/IEND with CRC-32.
+    // Deterministic by construction: the output depends only on the pixels
+    // (no clock, no RNG), so a persona's canvas identity — W420A/W432A
+    // DIFF 0 — is unchanged.
+    //
+    // WHY THE REGISTRY: cdp's `HTMLCanvasElement.toDataURL`/`toBlob` and
+    // `OffscreenCanvas.convertToBlob` call `__kyInt.__kyC2PngB64` /
+    // `__kyInt.__kyC2Png` at CALL time, and the post-fp W109A repair only
+    // restores PROTOTYPE methods — so replacing these two registry entries
+    // here (fp evaluates after the dom prelude and before the repair) gives
+    // the real media::canvas2d rasterizer path a real encoder without
+    // touching cdp.
     function __kyDeflate(raw) {{
         const n = raw.length;
-        const out = [];
+        // Bit sink: a growable byte buffer (not an array of numbers — an
+        // incompressible 1080p readback would box ~8M numbers).
+        let buf = new Uint8Array(1024), bp = 0;
         let cur = 0, nbits = 0;
+        const put = (b) => {{
+            if (bp === buf.length) {{
+                const nb = new Uint8Array(buf.length << 1);
+                nb.set(buf);
+                buf = nb;
+            }}
+            buf[bp++] = b & 0xFF;
+        }};
         const bits = (v, k) => {{
             for (let i = 0; i < k; i++) {{
                 cur |= ((v >>> i) & 1) << nbits;
-                if (++nbits === 8) {{ out.push(cur & 0xFF); cur = 0; nbits = 0; }}
+                if (++nbits === 8) {{ put(cur); cur = 0; nbits = 0; }}
             }}
         }};
         const huff = (code, k) => {{
@@ -3320,10 +3425,10 @@ fn generate_prelude(persona: &Persona) -> String {
             }}
         }}
         lit(256);
-        if (nbits) out.push(cur & 0xFF);
-        const z = new Uint8Array(2 + out.length + 4);
-        z[0] = 0x78; z[1] = 0x01;
-        for (let k = 0; k < out.length; k++) z[2 + k] = out[k];
+        if (nbits) put(cur);
+        const z = new Uint8Array(2 + bp + 4);
+        z[0] = 0x78; z[1] = 0x9C;
+        for (let k = 0; k < bp; k++) z[2 + k] = buf[k];
         let __a = 1, __b = 0;
         for (let k = 0; k < n; k++) {{ __a = (__a + raw[k]) % 65521; __b = (__b + __a) % 65521; }}
         const ad = ((__b << 16) | __a) >>> 0;
@@ -3333,6 +3438,182 @@ fn generate_prelude(persona: &Persona) -> String {
         z[z.length - 1] = ad & 0xFF;
         return z;
     }}
+    // CRC-32 table, built on first use so world setup pays nothing for it.
+    let __kyPngCrcT = null;
+    function __kyPngCrc(bytes, off, len) {{
+        let t = __kyPngCrcT;
+        if (!t) {{
+            t = __kyPngCrcT = new Uint32Array(256);
+            for (let n = 0; n < 256; n++) {{
+                let c = n;
+                for (let k = 0; k < 8; k++) c = (c & 1) ? (0xEDB88320 ^ (c >>> 1)) : (c >>> 1);
+                t[n] = c >>> 0;
+            }}
+        }}
+        let c = 0xFFFFFFFF;
+        for (let i = 0; i < len; i++) c = t[(c ^ bytes[off + i]) & 255] ^ (c >>> 8);
+        return (c ^ 0xFFFFFFFF) >>> 0;
+    }}
+    function __kyPngChunk(type, data) {{
+        const out = new Uint8Array(12 + data.length);
+        out[0] = (data.length >>> 24) & 255; out[1] = (data.length >>> 16) & 255;
+        out[2] = (data.length >>> 8) & 255; out[3] = data.length & 255;
+        for (let i = 0; i < 4; i++) out[4 + i] = type.charCodeAt(i);
+        out.set(data, 8);
+        const c = __kyPngCrc(out, 4, 4 + data.length);
+        out[8 + data.length] = (c >>> 24) & 255;
+        out[9 + data.length] = (c >>> 16) & 255;
+        out[10 + data.length] = (c >>> 8) & 255;
+        out[11 + data.length] = c & 255;
+        return out;
+    }}
+    const __kyPngB64Chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+    function __kyB64Bytes(buf) {{
+        const A = __kyPngB64Chars, n = buf.length, parts = [];
+        let i = 0, s = '';
+        for (; i + 2 < n; i += 3) {{
+            const b0 = buf[i], b1 = buf[i + 1], b2 = buf[i + 2];
+            s += A[b0 >> 2] + A[((b0 & 3) << 4) | (b1 >> 4)] + A[((b1 & 15) << 2) | (b2 >> 6)] + A[b2 & 63];
+            if (s.length >= 65536) {{ parts.push(s); s = ''; }}
+        }}
+        if (n - i === 1) {{
+            const b0 = buf[i];
+            s += A[b0 >> 2] + A[(b0 & 3) << 4] + '==';
+        }} else if (n - i === 2) {{
+            const b0 = buf[i], b1 = buf[i + 1];
+            s += A[b0 >> 2] + A[((b0 & 3) << 4) | (b1 >> 4)] + A[(b1 & 15) << 2] + '=';
+        }}
+        if (s) parts.push(s);
+        return parts.join('');
+    }}
+    // Full 8-bit RGBA PNG (colour type 6) with adaptive row filtering.
+    function __kyPngEncode(rgba, w, h) {{
+        w = w | 0; h = h | 0;
+        if (w <= 0 || h <= 0 || !rgba) return new Uint8Array(0);
+        const stride = w * 4, bpp = 4, rn = stride + 1;
+        const raw = new Uint8Array(rn * h);
+        const bigRow = stride > 65536;
+        for (let y = 0; y < h; y++) {{
+            const src = y * stride;
+            const up = y > 0 ? src - stride : -1;
+            // Score pass: libpng's minimum sum of absolute signed deltas.
+            // A zero-cost row (flat region, Up == previous row) can never be
+            // beaten, so stop there — that keeps a blank/flat readback at one
+            // scan per row while a photographic row still scores all five.
+            let best = 0, bestCost = Infinity;
+            const tEnd = bigRow ? 3 : 5;
+            for (let t = 0; t < tEnd; t++) {{
+                if (bigRow && t === 1) continue;   // None + Up only
+                let cost = 0;
+                for (let k = 0; k < stride; k++) {{
+                    const c = rgba[src + k];
+                    let v;
+                    if (t === 0) v = c;
+                    else if (t === 1) v = (c - (k >= bpp ? rgba[src + k - bpp] : 0)) & 255;
+                    else if (t === 2) v = (c - (up >= 0 ? rgba[up + k] : 0)) & 255;
+                    else if (t === 3) {{
+                        const l = k >= bpp ? rgba[src + k - bpp] : 0;
+                        const u = up >= 0 ? rgba[up + k] : 0;
+                        v = (c - ((l + u) >> 1)) & 255;
+                    }} else {{
+                        const l = k >= bpp ? rgba[src + k - bpp] : 0;
+                        const u = up >= 0 ? rgba[up + k] : 0;
+                        const ul = (up >= 0 && k >= bpp) ? rgba[up + k - bpp] : 0;
+                        const p = l + u - ul;
+                        const pa = p > l ? p - l : l - p;
+                        const pb = p > u ? p - u : u - p;
+                        const pc = p > ul ? p - ul : ul - p;
+                        v = (c - ((pa <= pb && pa <= pc) ? l : (pb <= pc ? u : ul))) & 255;
+                    }}
+                    cost += v < 128 ? v : 256 - v;
+                }}
+                if (cost < bestCost) {{ bestCost = cost; best = t; }}
+                if (bestCost === 0) break;
+            }}
+            // Emit the winning filter for this row.
+            const o = y * rn;
+            raw[o] = best;
+            for (let k = 0; k < stride; k++) {{
+                const c = rgba[src + k];
+                let v;
+                if (best === 0) v = c;
+                else if (best === 1) v = (c - (k >= bpp ? rgba[src + k - bpp] : 0)) & 255;
+                else if (best === 2) v = (c - (up >= 0 ? rgba[up + k] : 0)) & 255;
+                else if (best === 3) {{
+                    const l = k >= bpp ? rgba[src + k - bpp] : 0;
+                    const u = up >= 0 ? rgba[up + k] : 0;
+                    v = (c - ((l + u) >> 1)) & 255;
+                }} else {{
+                    const l = k >= bpp ? rgba[src + k - bpp] : 0;
+                    const u = up >= 0 ? rgba[up + k] : 0;
+                    const ul = (up >= 0 && k >= bpp) ? rgba[up + k - bpp] : 0;
+                    const p = l + u - ul;
+                    const pa = p > l ? p - l : l - p;
+                    const pb = p > u ? p - u : u - p;
+                    const pc = p > ul ? p - ul : ul - p;
+                    v = (c - ((pa <= pb && pa <= pc) ? l : (pb <= pc ? u : ul))) & 255;
+                }}
+                raw[o + 1 + k] = v;
+            }}
+        }}
+        const z = __kyDeflate(raw);
+        const ihdr = new Uint8Array(13);
+        ihdr[0] = (w >>> 24) & 255; ihdr[1] = (w >>> 16) & 255;
+        ihdr[2] = (w >>> 8) & 255; ihdr[3] = w & 255;
+        ihdr[4] = (h >>> 24) & 255; ihdr[5] = (h >>> 16) & 255;
+        ihdr[6] = (h >>> 8) & 255; ihdr[7] = h & 255;
+        ihdr[8] = 8; ihdr[9] = 6; ihdr[10] = 0; ihdr[11] = 0; ihdr[12] = 0;
+        const parts = [__kyPngChunk('IHDR', ihdr), __kyPngChunk('IDAT', z), __kyPngChunk('IEND', new Uint8Array(0))];
+        let total = 8;
+        for (let i = 0; i < parts.length; i++) total += parts[i].length;
+        const png = new Uint8Array(total);
+        png[0] = 0x89; png[1] = 0x50; png[2] = 0x4E; png[3] = 0x47;
+        png[4] = 0x0D; png[5] = 0x0A; png[6] = 0x1A; png[7] = 0x0A;
+        let po = 8;
+        for (let i = 0; i < parts.length; i++) {{ png.set(parts[i], po); po += parts[i].length; }}
+        return png;
+    }}
+    function __kyPngBytesB64(rgba, w, h) {{ return __kyB64Bytes(__kyPngEncode(rgba, w, h)); }}
+    // The registry seam cdp's canvas element methods read at call time.
+    function __kyInstallPngEncoder() {{
+        if (!__kyInt) return;
+        __kyInt.__kyC2Png = __kyPngEncode;
+        __kyInt.__kyC2PngB64 = __kyPngBytesB64;
+        __kyInt.__kyWka20Png = true;
+    }}
+    __kyInstallPngEncoder();
+
+    // ========================================================================
+    // 7b. CANVAS / WEBGL SURFACE FALLBACK (KYVELIX-W81C)
+    // ========================================================================
+    // The DOM shim is meant to define the canvas/WebGL classes, but on some
+    // navigations its definitions do not land (HTMLCanvasElement.prototype
+    // ends up with only constructor/width/height), leaving
+    // canvas.getContext === undefined — an instant "not a browser" tell that
+    // made all 12 WebGL.*/Canvas2D.* probe fields throw "not a function".
+    // Define the surface here when absent; sections 8/9 below then patch the
+    // persona values (vendor/renderer/noise) on top, exactly as designed.
+    // KYVELIX-W757A: ONE body, TWO units. `glOnly === true` installs the
+    // WebGL half, `glOnly === false` the 2D half. Before this split a single
+    // installer owned both halves and every GL lazy property was wired to it,
+    // so the FIRST `gl.getParameter()` re-skinned the live
+    // `CanvasRenderingContext2D.prototype` with the software rasteriser —
+    // permanently changing the canvas hash mid-page (W750A/W752A "canvas
+    // flip": top 4015139259/80.08 vs fresh iframe 662048736/182, Chrome
+    // 310364452 everywhere). A WebGL touch now never mutates a live 2D
+    // prototype.
+    // __KY_W474A_WRAP_BEGIN__
+    function __kyInstallCanvasWebGL() {{
+    const glOnly = __kyCanvasGLOnly;
+    // KYVELIX-W764A: the per-glyph advance tables moved to the shared FONT
+    // METRICS block (§6c) so the engine's own 2D context, the 7b fallback
+    // class and the 7c software canvas all answer from ONE persona table
+    // (W757A's local per-class table could not describe two families of the
+    // same class differently, e.g. Arial vs Verdana on a Windows persona).
+    // KYVELIX-WKA20: the deflate stream and the PNG encoder moved to the
+    // shared §6d block (`__kyDeflate` / `__kyPngEncode`) so the software
+    // canvas here, the 7c behaviour patch and cdp's registry seam all emit
+    // byte-identical, content-dependent PNGs from ONE implementation.
     let __kyGL = __kyPeekGlobal('WebGLRenderingContext');
     let __kyGL2 = __kyPeekGlobal('WebGL2RenderingContext');
     let __kyC2D = __kyPeekGlobal('CanvasRenderingContext2D');
@@ -3524,34 +3805,7 @@ fn generate_prelude(persona: &Persona) -> String {
             dv.setUint32(8 + data.length, __kyCrc32(out.subarray(4, 8 + data.length)));
             return out;
         }};
-        const __kyPng = (rgba, w, h) => {{
-            const sig = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
-            const ihdr = new Uint8Array(13);
-            const dv = new DataView(ihdr.buffer);
-            dv.setUint32(0, w); dv.setUint32(4, h);
-            ihdr[8] = 8; ihdr[9] = 6; // 8-bit RGBA
-            // W757A: the same fixed-Huffman deflate as the 7c encoder, so a
-            // bare realm (no host canvas class) is not the one environment
-            // whose toDataURL length is a pure function of w×h.
-            const stride = 1 + w * 4;
-            const raw = new Uint8Array(h * stride);
-            for (let j = 0; j < h; j++) {{
-                const off = j * stride, src = j * w * 4;
-                raw[off] = 0;
-                raw.set(rgba.subarray(src, src + w * 4), off + 1);
-            }}
-            const z = __kyDeflate(raw);
-            const ihdrC = __kyChunk('IHDR', ihdr);
-            const idatC = __kyChunk('IDAT', z);
-            const iendC = __kyChunk('IEND', new Uint8Array(0));
-            const png = new Uint8Array(sig.length + ihdrC.length + idatC.length + iendC.length);
-            let po = 0;
-            png.set(sig, po); po += sig.length;
-            png.set(ihdrC, po); po += ihdrC.length;
-            png.set(idatC, po); po += idatC.length;
-            png.set(iendC, po);
-            return png;
-        }};
+        const __kyPng = (rgba, w, h) => __kyPngEncode(rgba, w, h);
         const __kyB64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
         const __kyBase64 = (buf) => {{
             let s = '';
@@ -3819,48 +4073,7 @@ fn generate_prelude(persona: &Persona) -> String {
                 dv.setUint32(8 + data.length, crc32(out.subarray(4, 8 + data.length)));
                 return out;
             }};
-            var __kyPng = (rgba, w, h) => {{
-                const sig = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
-                const ihdr = new Uint8Array(13);
-                const dv = new DataView(ihdr.buffer);
-                dv.setUint32(0, w); dv.setUint32(4, h);
-                ihdr[8] = 8; ihdr[9] = 6;
-                const stride = 1 + w * 4;
-                const raw = new Uint8Array(h * stride);
-                for (let j = 0; j < h; j++) {{
-                    const off = j * stride, src = j * w * 4;
-                    if (j > 0) {{
-                        // Adaptive row filter: pick None or Up, whichever has
-                        // the smaller sum of absolute signed deltas (the
-                        // heuristic libpng/zlib use).
-                        let sNone = 0, sUp = 0;
-                        for (let k = 0; k < w * 4; k++) {{
-                            const c = rgba[src + k], p0 = rgba[src - w * 4 + k];
-                            sNone += c < 128 ? c : 256 - c;
-                            const d = (c - p0) & 0xFF;
-                            sUp += d < 128 ? d : 256 - d;
-                        }}
-                        if (sUp < sNone) {{
-                            raw[off] = 2;
-                            for (let k = 0; k < w * 4; k++) raw[off + 1 + k] = (rgba[src + k] - rgba[src - w * 4 + k]) & 0xFF;
-                            continue;
-                        }}
-                    }}
-                    raw[off] = 0;
-                    raw.set(rgba.subarray(src, src + w * 4), off + 1);
-                }}
-                const z = __kyDeflate(raw);
-                const ihdrC = chunk('IHDR', ihdr);
-                const idatC = chunk('IDAT', z);
-                const iendC = chunk('IEND', new Uint8Array(0));
-                const png = new Uint8Array(sig.length + ihdrC.length + idatC.length + iendC.length);
-                let po = 0;
-                png.set(sig, po); po += sig.length;
-                png.set(ihdrC, po); po += ihdrC.length;
-                png.set(idatC, po); po += idatC.length;
-                png.set(iendC, po);
-                return png;
-            }};
+            var __kyPng = (rgba, w, h) => __kyPngEncode(rgba, w, h);
             const B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
             var __kyBase64 = (buf) => {{
                 let s = '';
@@ -6216,8 +6429,11 @@ mod tests {
         for profile in PersonaProfile::all() {
             let persona = Persona::from_profile(*profile, 0xABCDEF0123456789);
             let prelude = fingerprint_prelude(&persona);
+            // KYVELIX-WKA56: the high-entropy list is built from its own source
+            // array (`__kyUaFullSrc`) and cloned per read, so it can never be
+            // the same array as `brands` (nor a frozen singleton).
             assert!(
-                prelude.contains("fullVersionList: Object.freeze(["),
+                prelude.contains("const __kyUaFullSrc = ["),
                 "{}: fullVersionList must be built explicitly",
                 profile.name()
             );
@@ -6703,25 +6919,53 @@ mod tests {
         assert!(!prelude.contains("blk[0] = (off + n >= raw.length) ? 1 : 0;"));
     }
 
-    /// UA-CH: three enumerable low-entropy keys, `toJSON`, hint-filtered
-    /// `getHighEntropyValues`.
+    /// UA-CH: Chrome's interface-object shape — three enumerable PROTOTYPE
+    /// getters (so `Object.keys`/`getOwnPropertyNames` on the instance are
+    /// empty), `getHighEntropyValues`/`toJSON` prototype methods, an
+    /// `Illegal constructor`, and every high-entropy value in a closure.
     #[test]
     fn test_w757a_uadata_matches_chrome_shape() {
         let prelude =
             fingerprint_prelude(&Persona::from_profile(PersonaProfile::Chrome131Win11, 0x757A_0004));
-        assert!(prelude.contains("defineProp(uaData, 'toJSON'"));
-        assert!(prelude.contains("defineProp(uaData, 'getHighEntropyValues'"));
-        assert!(prelude.contains("Object.prototype.hasOwnProperty.call(HE, k)"));
-        // The EXPOSED literal carries exactly Chrome's three low-entropy keys;
-        // every high-entropy field lives in the closure-scoped HE object.
-        let at = prelude.find("const uaData = {").expect("uaData literal");
-        let blk = &prelude[at..(at + 400).min(prelude.len())];
-        assert!(blk.contains("brands: Object.freeze(brands)"), "uaData.brands");
-        assert!(blk.contains("mobile: "), "uaData.mobile");
-        assert!(blk.contains("platform: "), "uaData.platform");
-        assert!(!blk.contains("platformVersion"), "no platformVersion on the exposed object");
-        assert!(!blk.contains("fullVersionList"), "no fullVersionList on the exposed object");
-        assert!(!blk.contains("bitness"), "no bitness on the exposed object");
+        // KYVELIX-WKA56: the exposed object is an instance of the interface,
+        // created from the prototype, with NO own properties.
+        assert!(prelude.contains("const uaData = Object.create(__kyUaProto);"));
+        assert!(prelude.contains("defineValue(navigator, 'userAgentData', uaData);"));
+        assert!(prelude.contains("defineProp(globalThis, 'NavigatorUAData', {"));
+        assert!(
+            prelude.contains("Failed to construct 'NavigatorUAData': Illegal constructor"),
+            "new NavigatorUAData() must throw Chrome's message"
+        );
+        // The three low-entropy members are getters on the prototype.
+        assert!(prelude.contains("defineProp(__kyUaProto, 'brands', {"));
+        assert!(prelude.contains("defineProp(__kyUaProto, 'mobile', {"));
+        assert!(prelude.contains("defineProp(__kyUaProto, 'platform', {"));
+        assert!(prelude.contains("get: __kyNative('get brands', function brands() {"));
+        assert!(prelude.contains("value: __kyNative('getHighEntropyValues', function getHighEntropyValues(hints) {"));
+        assert!(prelude.contains("value: __kyNative('toJSON', function toJSON() {"));
+        assert!(prelude.contains("value: 'NavigatorUAData', writable: false, enumerable: false, configurable: true"));
+        // Fresh arrays per read: `brands` is cloned and frozen per access.
+        assert!(prelude.contains("function __kyUaBrands() { return Object.freeze(__kyUaClone(__kyUaBrandSrc)); }"));
+        // High-entropy fields live in the closure, never on the exposed object.
+        let he = prelude.find("const __kyUaHints = {").expect("__kyUaHints literal");
+        let blk = &prelude[he..(he + 400).min(prelude.len())];
+        assert!(blk.contains("platformVersion: "), "__kyUaHints.platformVersion");
+        assert!(blk.contains("architecture: "), "__kyUaHints.architecture");
+        assert!(blk.contains("bitness: "), "__kyUaHints.bitness");
+        assert!(blk.contains("model: "), "__kyUaHints.model");
+        assert!(blk.contains("uaFullVersion: "), "__kyUaHints.uaFullVersion");
+        assert!(blk.contains("wow64: false"), "__kyUaHints.wow64");
+        assert!(blk.contains("formFactors: ["), "__kyUaHints.formFactors");
+        let at = prelude.find("const uaData = Object.create(__kyUaProto);").expect("uaData");
+        let exposed = &prelude[at..(at + 200).min(prelude.len())];
+        assert!(!exposed.contains("platformVersion"), "no platformVersion on the exposed object");
+        assert!(!exposed.contains("fullVersionList"), "no fullVersionList on the exposed object");
+        assert!(!exposed.contains("bitness"), "no bitness on the exposed object");
+        // Chrome's alphabetical hint order (measured on 131.0.6778.204).
+        let order = prelude.find("const __kyUaOrder = [").expect("__kyUaOrder");
+        let ord = &prelude[order..(order + 260).min(prelude.len())];
+        assert!(ord.contains("'architecture', 'bitness', 'brands', 'formFactors', 'fullVersionList',"));
+        assert!(ord.contains("'mobile', 'model', 'platform', 'platformVersion', 'uaFullVersion', 'wow64'"));
     }
 
     /// `window.chrome` carries no extension surface (`runtime` is ABSENT in
