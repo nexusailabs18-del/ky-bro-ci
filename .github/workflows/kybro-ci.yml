@@ -4,7 +4,7 @@ name: KY-BRO CI
 # A wave push (`ci/agent-*` snapshot) only needs a TEST verdict; the release
 # artifact (build + repro + package) is only needed when a wave asks for a pin.
 # Before WKA63 every push paid for the whole release chain, so `build` (LTO=fat,
-# codegen-units=1, 6 bins) 11-15 min + `repro` +9 min serialised behind the test
+# codegen-units=1, 7 bins) 11-15 min + `repro` +9 min serialised behind the test
 # matrix and three to five runs queued against each other (19-23 min per push).
 #
 # Event split (see `push-release-requested` below):
@@ -321,16 +321,21 @@ jobs:
           echo "pinned channel=$want rustc release=$got epoch=$SOURCE_DATE_EPOCH"
           rustc -vV
           [ "$want" = "$got" ] || { echo "::error::toolchain drift: pinned '$want', rustc is '$got'"; exit 1; }
-      - name: Build release (engine + testkit harness bins)
+      - name: Build release (engine + testkit harness bins + fp linter)
         run: |
           rustc -vV
           cargo build --locked --release -p kyvelix --bin kyvelix
           cargo build --locked --release -p testkit --bins
+          # WKA68: the M6 fingerprint gate calls `kyvelix-fp-lint`, so the
+          # linter ships as the 7th bin (separate invocation => the engine
+          # build above keeps the exact feature resolution that produced the
+          # previous artifact; the 6 older bins stay byte-identical).
+          cargo build --locked --release -p fp --bin kyvelix-fp-lint
       - name: Verify glibc symbol floor
         run: |
           set -euo pipefail
           rc=0
-          for b in kyvelix kyvelix-wpt kyvelix-gate-runner kyvelix-soak kyvelix-scrape kyvelix-replay; do
+          for b in kyvelix kyvelix-wpt kyvelix-gate-runner kyvelix-soak kyvelix-scrape kyvelix-replay kyvelix-fp-lint; do
             f="target/x86_64-unknown-linux-gnu/release/$b"
             max=$(objdump -T "$f" | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -1 || true)
             echo "$b: max ${max:-none}"
@@ -343,7 +348,7 @@ jobs:
       - name: Package release
         run: |
           mkdir -p artifact
-          bins="kyvelix kyvelix-wpt kyvelix-gate-runner kyvelix-soak kyvelix-scrape kyvelix-replay"
+          bins="kyvelix kyvelix-wpt kyvelix-gate-runner kyvelix-soak kyvelix-scrape kyvelix-replay kyvelix-fp-lint"
           for b in $bins; do cp "target/x86_64-unknown-linux-gnu/release/$b" artifact/; done
           chmod +x artifact/*
           git rev-parse HEAD > artifact/source-commit.txt
@@ -357,9 +362,26 @@ jobs:
           cd artifact
           sha256sum $bins > kyvelix.sha256
           cat kyvelix.sha256
-          # WKA40: complete, signable manifest (6 bins + the commit id).
+          # WKA40/WKA68: complete, signable manifest (7 bins + the commit id).
           sha256sum $bins source-commit.txt > SHA256SUMS
           cat SHA256SUMS
+      - name: Shipped fp linter executes (WKA68 — M6 artifactability)
+        run: |
+          set -uo pipefail
+          # The M6 gate (`tests/fingerprint/fp-gate.js`) shells out to the
+          # linter. Prove it *executes and parses a report* from the artifact,
+          # with no cargo build — that is exactly the WKA50 §3 gap.
+          echo "-- no-arg invocation (usage, rc=2)"
+          ./artifact/kyvelix-fp-lint 2>&1 | head -3
+          echo "-- lint the checked-in Chrome-131/win11 probe report"
+          set -o pipefail
+          ./artifact/kyvelix-fp-lint tests/fingerprint/reports/fp-report-chrome131-win11.json | tee /tmp/fp-lint-smoke.txt
+          grep -q '=== KYVELIX Fingerprint Lint Report ===' /tmp/fp-lint-smoke.txt \
+            || { echo "::error::shipped kyvelix-fp-lint did not emit a lint report"; exit 1; }
+          grep -q 'Total rules:' /tmp/fp-lint-smoke.txt \
+            || { echo "::error::shipped kyvelix-fp-lint emitted no rule count"; exit 1; }
+          echo "artifact linter OK: $(sed -n 's/^Total rules: //p' /tmp/fp-lint-smoke.txt) rules," \
+               "$(sed -n 's/^Summary: //p' /tmp/fp-lint-smoke.txt)"
       - uses: actions/upload-artifact@v4
         with:
           name: kyvelix-linux-x64
@@ -435,6 +457,8 @@ jobs:
           rustc -vV
           cargo build --locked --release -p kyvelix --bin kyvelix
           cargo build --locked --release -p testkit --bins
+          # WKA68: the 7th bin must rebuild byte-identically too.
+          cargo build --locked --release -p fp --bin kyvelix-fp-lint
       - name: Prelude blob byte-stability (build script output)
         run: |
           set -euo pipefail
