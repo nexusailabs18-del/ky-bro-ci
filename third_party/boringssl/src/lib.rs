@@ -135,6 +135,10 @@ extern "C" {
     fn SSL_CTX_set_max_proto_version(ctx: *mut SslCtx, version: u16) -> c_int;
     #[link_name = "kyv_bsl_SSL_CTX_set_grease_enabled"]
     fn SSL_CTX_set_grease_enabled(ctx: *mut SslCtx, enabled: c_int);
+    // KYVELIX-WKA33: per-connection ClientHello extension permutation — the
+    // same knob Chromium sets on its client `SSL_CTX`.
+    #[link_name = "kyv_bsl_SSL_CTX_set_permute_extensions"]
+    fn SSL_CTX_set_permute_extensions(ctx: *mut SslCtx, enabled: c_int);
     #[link_name = "kyv_bsl_SSL_CTX_set_cipher_list"]
     fn SSL_CTX_set_cipher_list(ctx: *mut SslCtx, str: *const c_char) -> c_int;
     #[link_name = "kyv_bsl_SSL_CTX_set1_groups_list"]
@@ -569,6 +573,14 @@ pub struct TlsPersona {
     pub max_version: u16,
     /// RFC 8701 GREASE cipher/extension/group/version values.
     pub grease: bool,
+    /// Permute the ClientHello extension order **per connection** (BoringSSL's
+    /// `SSL_CTX_set_permute_extensions`, the knob Chromium sets on its client
+    /// `SSL_CTX`). Chrome never sends the same extension order twice, so a
+    /// fixed order is a two-connection tell; the extension *set*, the GREASE
+    /// placement (empty GREASE first, non-empty GREASE last) and JA4 are
+    /// invariant under it. Measured on Chrome-for-Testing 131.0.6778.204
+    /// (WKA33): 12/12 fresh connections, one stable set, 12 distinct orders.
+    pub permute_extensions: bool,
     /// TLS 1.2 cipher suites, in wire order. (TLS 1.3 suite order is fixed by
     /// BoringSSL and already matches Chrome: AES128-GCM, AES256-GCM, CHACHA20.)
     pub cipher_list: &'static str,
@@ -600,6 +612,7 @@ pub const CHROME_131: TlsPersona = TlsPersona {
     min_version: TLS1_2_VERSION,
     max_version: TLS1_3_VERSION,
     grease: true,
+    permute_extensions: true,
     // BoringSSL's cipher-list parser appends in rule order, so this string *is*
     // the wire order.
     cipher_list: "ECDHE-ECDSA-AES128-GCM-SHA256:\
@@ -658,6 +671,15 @@ impl Context {
                 return Err("BoringSSL: could not set protocol versions".to_string());
             }
             SSL_CTX_set_grease_enabled(raw, c_int::from(persona.grease));
+            // KYVELIX-WKA33: Chrome permutes the ClientHello extension order per
+            // connection. Two Chrome connections to the same host therefore
+            // never share an order, while the extension SET is stable — so a
+            // fixed order is detectable by simply opening two connections.
+            // BoringSSL does the work: `ssl_setup_extension_permutation` draws
+            // a fresh Fisher-Yates permutation per handshake, and the empty
+            // GREASE extension stays first / the non-empty one last, exactly
+            // as Chrome writes them.
+            SSL_CTX_set_permute_extensions(raw, c_int::from(persona.permute_extensions));
             let ciphers = c_string(persona.cipher_list)?;
             if SSL_CTX_set_cipher_list(raw, ciphers.as_ptr()) != 1 {
                 return Err("BoringSSL: could not set cipher list".to_string());
