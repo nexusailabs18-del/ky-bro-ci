@@ -247,10 +247,13 @@ impl EngineProcess {
         for k in unset {
             cmd.env_remove(k);
         }
-        let mut child = cmd
-            .spawn()
+        let mut child = crate::port_guard::spawn_engine_in_group(&mut cmd)
             .with_context(|| format!("Failed to spawn kyvelix binary: {}", binary))?;
         let pid = child.id();
+        // KYVELIX-WKA62: the child is its own group leader, so its PGID == PID
+        // and `kill()` can reap the whole tree deterministically — a grandchild
+        // left behind by a `bash` that never reached `exec` cannot leak and
+        // hold the CDP port.
 
         // Bounded stderr tail: a dead engine takes the CDP socket with it,
         // and "connection reset" alone never says why (the vlimit abort
@@ -362,8 +365,8 @@ impl EngineProcess {
             let remaining = match deadline.checked_duration_since(Instant::now()) {
                 Some(r) => r,
                 None => {
-                    let _ = child.kill();
-                    let _ = child.wait();
+                    // KYVELIX-WKA62: deterministic group reap (PGID == PID).
+                    crate::port_guard::reap_engine(&mut child, Some(pid as i32));
                     anyhow::bail!(
                         "timeout ({:?}) waiting for the engine to become CDP-ready on port {}",
                         ENGINE_STARTUP_TIMEOUT,
@@ -380,13 +383,13 @@ impl EngineProcess {
                     }
                 }
                 Ok(Err(e)) => {
-                    let _ = child.kill();
-                    let _ = child.wait();
+                    // KYVELIX-WKA62: deterministic group reap (PGID == PID).
+                    crate::port_guard::reap_engine(&mut child, Some(pid as i32));
                     anyhow::bail!("failed reading engine stdout: {}", e);
                 }
                 Err(_) => {
-                    let _ = child.kill();
-                    let _ = child.wait();
+                    // KYVELIX-WKA62: deterministic group reap (PGID == PID).
+                    crate::port_guard::reap_engine(&mut child, Some(pid as i32));
                     anyhow::bail!(
                         "timeout ({:?}) waiting for the engine to become CDP-ready on port {}",
                         ENGINE_STARTUP_TIMEOUT,
@@ -440,9 +443,12 @@ impl EngineProcess {
     }
 
     /// Kill by exact pid and reap. Idempotent.
+    ///
+    /// KYVELIX-WKA62: kills the engine's process group by exact PGID (= the
+    /// PID recorded at spawn) and `wait()`s on the PID, so no orphan can
+    /// survive holding the CDP port.
     pub fn kill(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
+        crate::port_guard::reap_engine(&mut self.child, Some(self.pid as i32));
     }
 }
 
