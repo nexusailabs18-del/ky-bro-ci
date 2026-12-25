@@ -22,6 +22,10 @@ path = "tests/chrome131_golden.rs"
 name = "alps_codepoint"
 path = "tests/alps_codepoint.rs"
 
+[[test]]
+name = "extension_permutation"
+path = "tests/extension_permutation.rs"
+
 [dependencies]
 sha2 = { workspace = true }
 # Real RFC 8874 brotli certificate decompression (the Chrome 131 persona

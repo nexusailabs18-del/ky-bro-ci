@@ -63,6 +63,27 @@ pub const LINT_RULES: &[LintRule] = &[
         description: "User agent string contains Chrome version consistent with UA-CH",
         check: rule_ua_contains_chrome_version,
     },
+    // KYVELIX-WKA56: the high-entropy UA-CH surface is what
+    // `getHighEntropyValues([...])` returns, and Chrome 131 reports it in a
+    // shape no reduced-UA persona can fake by accident. These three rules pin
+    // the parts the old lint never looked at (it only checked the low-entropy
+    // brands/mobile/platform), so a persona whose `platformVersion` is the
+    // frozen UA token — the pre-WKA56 macOS bug — now fails the gate.
+    LintRule {
+        id: "UA-09",
+        description: "UA-CH platformVersion is a plausible 3-part version for the platform",
+        check: rule_uach_platform_version_matches_platform,
+    },
+    LintRule {
+        id: "UA-10",
+        description: "UA-CH bitness is consistent with the architecture",
+        check: rule_uach_bitness_matches_architecture,
+    },
+    LintRule {
+        id: "UA-11",
+        description: "UA-CH platformVersion is not the reduced-UA OS token",
+        check: rule_uach_platform_version_is_not_ua_token,
+    },
 
     // Platform consistency (Rules 9-12)
     LintRule {
@@ -483,6 +504,135 @@ fn rule_uach_bitness_64(p: &Persona) -> Result<(), String> {
 fn rule_ua_contains_chrome_version(p: &Persona) -> Result<(), String> {
     if !p.user_agent.contains("Chrome/") {
         return Err("User agent missing Chrome version".to_string());
+    }
+    Ok(())
+}
+
+/// KYVELIX-WKA56: `getHighEntropyValues(['platformVersion'])` on Chrome 131 is
+/// always a THREE-part numeric version, and its value is platform-specific:
+/// Windows encodes the OS release (`10.0.0` for Win10, `15.0.0` for Win11 —
+/// NOT the `NT 10.0` UA token), macOS reports the real `major.minor.patch`,
+/// Linux the kernel release, Android `major.minor.patch` (`14.0.0`).
+///
+/// Skips personas with no UA-CH surface at all (Gecko), where the field is
+/// legitimately absent.
+fn rule_uach_platform_version_matches_platform(p: &Persona) -> Result<(), String> {
+    if !p.user_agent.contains("Chrome/") {
+        return Ok(());
+    }
+    let pv = p.ua_client_hints.platform_version.trim();
+    if pv.is_empty() {
+        return Err("UA-CH platformVersion is empty for a Chromium persona".to_string());
+    }
+    let parts: Vec<&str> = pv.split('.').collect();
+    if parts.len() != 3 {
+        return Err(format!(
+            "UA-CH platformVersion must be major.minor.patch, got {:?}",
+            pv
+        ));
+    }
+    if parts.iter().any(|part| part.is_empty() || !part.chars().all(|c| c.is_ascii_digit())) {
+        return Err(format!("UA-CH platformVersion must be numeric, got {:?}", pv));
+    }
+    let major: u32 = parts[0].parse().unwrap_or(0);
+    match p.ua_client_hints.platform.as_str() {
+        // Chrome's Windows encoding: `0.x.0` for the pre-10 releases, `10.0.0`
+        // for Windows 10 and `15.0.0`+ for Windows 11.
+        "Windows" => {
+            if major != 0 && major != 10 && (major < 15 || major > 16) {
+                return Err(format!(
+                    "Windows platformVersion {:?} is not a Chrome OS encoding (10.0.0 / 15.0.0)",
+                    pv
+                ));
+            }
+        }
+        "macOS" => {
+            if major < 11 || major > 20 {
+                return Err(format!(
+                    "macOS platformVersion {:?} is not a supported macOS release",
+                    pv
+                ));
+            }
+        }
+        "Linux" => {
+            if !(3..=9).contains(&major) {
+                return Err(format!(
+                    "Linux platformVersion {:?} is not a kernel release",
+                    pv
+                ));
+            }
+        }
+        "Android" => {
+            if !(10..=20).contains(&major) {
+                return Err(format!(
+                    "Android platformVersion {:?} is not an Android release",
+                    pv
+                ));
+            }
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
+/// KYVELIX-WKA56: Chrome reports the pointer width — `64` for every 64-bit
+/// build, `""` only for a 32-bit one. ARM is not an exception: a 64-bit ARM
+/// build reports `architecture:"arm", bitness:"64"`.
+fn rule_uach_bitness_matches_architecture(p: &Persona) -> Result<(), String> {
+    if !p.user_agent.contains("Chrome/") {
+        return Ok(());
+    }
+    let bitness = p.ua_client_hints.bitness.as_str();
+    match p.ua_client_hints.architecture.as_str() {
+        "x86" => {
+            if bitness != "64" {
+                return Err(format!(
+                    "x86 UA-CH bitness must be '64', got {:?}",
+                    bitness
+                ));
+            }
+        }
+        // A 32-bit ARM build reports an empty bitness; 64-bit reports "64".
+        "arm" => {
+            if bitness != "64" && !bitness.is_empty() {
+                return Err(format!(
+                    "arm UA-CH bitness must be '64' or '', got {:?}",
+                    bitness
+                ));
+            }
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
+/// KYVELIX-WKA56: the reduced User-Agent carries frozen OS tokens
+/// (`Mac OS X 10_15_7`, `Windows NT 10.0`, `Linux x86_64`). UA-CH
+/// `platformVersion` is the HIGH-ENTROPY value and must never echo one of
+/// them — the pre-WKA56 macOS persona reported `10_15_7`, a two-line
+/// self-contradiction against Chrome.
+fn rule_uach_platform_version_is_not_ua_token(p: &Persona) -> Result<(), String> {
+    if !p.user_agent.contains("Chrome/") {
+        return Ok(());
+    }
+    let pv = p.ua_client_hints.platform_version.trim();
+    if pv.is_empty() {
+        // UA-09 reports the emptiness; nothing to compare here.
+        return Ok(());
+    }
+    // Frozen UA OS tokens, in both the underscore and dotted spellings.
+    const FROZEN: [&str; 4] = ["10_15_7", "10.15.7", "NT 10.0", "10_15_"];
+    if FROZEN.contains(&pv) {
+        return Err(format!(
+            "UA-CH platformVersion {:?} is the reduced-UA OS token, not the real release",
+            pv
+        ));
+    }
+    if pv.contains('_') {
+        return Err(format!(
+            "UA-CH platformVersion {:?} uses UA-token separators, not dots",
+            pv
+        ));
     }
     Ok(())
 }

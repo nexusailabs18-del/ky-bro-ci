@@ -7,12 +7,14 @@ pub mod entropy;
 pub mod fontmetrics;
 pub mod prelude;
 pub mod registry;
+pub mod report;
 pub mod scrape;
 
 pub use persona::{Persona, PersonaGenerator, UaClientHints, Viewport, Screen, Timezone, Locale, WebGlInfo, CanvasNoiseSeed, AudioNoiseSeed};
 pub use linter::{lint, RuleViolation, LintRule};
 pub use entropy::{derive_site_seed, derive_canvas_seed, derive_audio_seed, EntropyGovernor};
 pub use prelude::{fingerprint_prelude, fingerprint_prelude_shared, PRELUDE_UNITS};
+pub use report::{reconstruct_persona, ua_ch_shape_violations};
 pub use registry::{
     global_registry, persona_entropy_seeds, persona_prelude, persona_prelude_shared,
     register_persona, set_active_persona, LoadReport, PersonaRegistry, RotationEvent,
