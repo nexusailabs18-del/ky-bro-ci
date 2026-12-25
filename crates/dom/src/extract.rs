@@ -1197,6 +1197,10 @@ impl Document {
             truncated: false,
             text: String::new(),
         };
+        // KYVELIX-WKA47: lazily resolved "the document has a stylesheet"
+        // flag for the collapsed-menu heuristic (one document scan, only when
+        // an element's class/id actually names a menu pane).
+        let mut css_present: Option<bool> = None;
         if !self.arena.is_live(root) {
             let (text, truncated) = acc.finish();
             res.text = text;
@@ -1284,6 +1288,31 @@ impl Document {
                     if opts.only_visible && tag == "dialog" && elem.get_attr("open").is_none() {
                         res.hidden_nodes_skipped += 1;
                         continue;
+                    }
+                    // KYVELIX-WKA16: extraction-only UA hiding that needs no
+                    // CSS parse — `aria-hidden="true"` and the children of a
+                    // closed `<details>` (UA rule). `inline_visibility` and
+                    // `Document::innerText` keep their W410A/W758A semantics.
+                    if opts.only_visible && self.arena.extract_ua_hidden(cur) {
+                        res.hidden_nodes_skipped += 1;
+                        continue;
+                    }
+                    // KYVELIX-WKA47: extraction-only collapsed-menu heuristic
+                    // (no stylesheet fetch). A pane whose closed state is a
+                    // *stylesheet* rule is invisible to the inline model; a
+                    // class/id name fragment naming a menu pane plus the
+                    // link-list shape catches it. Gated twice: only when the
+                    // document has a stylesheet at all (nothing can be hidden
+                    // by class otherwise) and only for the rendered/`only_visible`
+                    // text contract — `innerText` and the W410A probe semantics
+                    // are untouched.
+                    if opts.only_visible && self.arena.extract_collapsed_menu_token(cur) {
+                        let css_present =
+                            *css_present.get_or_insert_with(|| self.has_stylesheet_hint());
+                        if css_present && self.arena.extract_collapsed_menu_shape(cur) {
+                            res.hidden_nodes_skipped += 1;
+                            continue;
+                        }
                     }
                     let eff_hidden = if opts.only_visible {
                         own_vis.unwrap_or(inh_hidden)
@@ -1497,10 +1526,22 @@ impl Document {
         }
     }
 
+    /// KYVELIX-WKA47: `true` when the document carries a `<style>` element or a
+    /// `<link rel=stylesheet>` — i.e. class-driven hiding is *possible*.
+    ///
+    /// Only consulted by the collapsed-menu heuristic (a page with no
+    /// stylesheet cannot hide anything by class name, so the heuristic must not
+    /// drop anything there). One document scan, called at most once per
+    /// extraction, and only when an element's class/id names a menu pane.
+    pub(crate) fn has_stylesheet_hint(&self) -> bool {
+        let mut scratch = String::new();
+        let (_, _, has_stylesheets) = self.scan_title_and_hazards(false, &mut scratch);
+        has_stylesheets
+    }
+
     /// KYVELIX-W503A: combined title + hazards in one walk (used by the
     /// extraction entry points so title and hazard scans share a traversal).
-    fn extraction_title_and_hazards_cow(&self) -> (Cow<'_, str>, bool, bool) {
-        if !self.title.is_empty() {
+    fn extraction_title_and_hazards_cow(&self) -> (Cow<'_, str>, bool, bool) {        if !self.title.is_empty() {
             let mut dummy = String::new();
             let (_, s, c) = self.scan_title_and_hazards(false, &mut dummy);
             return (Cow::Borrowed(&self.title), s, c);
@@ -2465,8 +2506,69 @@ mod w422a_unit {
     }
 
     #[test]
-    fn str_span_and_trim_in_place() {
-        let arena = "hello world";
+    fn wka47_collapsed_menu_pruned_from_rendered_extraction_only() {
+        // KYVELIX-WKA47 end-to-end: the rendered (`only_visible`) extraction
+        // text drops a stylesheet-collapsed menu pane; the raw text contract,
+        // pages without a stylesheet, and `innerText` keep it.
+        let with_css = "<html><head><style>.dropdown-content{display:none}</style></head><body>\
+             <p>Visible prose.</p>\
+             <div class=\"dropdown-content\"><ul>\
+               <li><a href=/a>Alpha</a></li><li><a href=/b>Beta</a></li>\
+             </ul></div>\
+             <p>Tail prose.</p></body></html>";
+        let res = parse_and_extract_compact(with_css, &NativeExtractOptions::default()).unwrap();
+        let text = &res.extraction.text;
+        assert!(text.contains("Visible prose."), "{text}");
+        assert!(text.contains("Tail prose."), "{text}");
+        assert!(!text.contains("Alpha"), "collapsed pane must be pruned: {text}");
+        assert!(!text.contains("Beta"), "{text}");
+        // links of a pruned pane are not emitted either
+        assert!(
+            res.extraction.links.iter().all(|l| !l.href.get(&res.extraction.strings).contains("/a")),
+            "pruned pane links must not be emitted"
+        );
+        // innerText (DOM semantics) is untouched
+        let doc = crate::parse_html(with_css);
+        let body = doc.body().unwrap();
+        assert!(doc.inner_text(body).contains("Alpha"));
+
+        // `only_visible: false` keeps the raw textContent-parity contract
+        let raw_opts = NativeExtractOptions {
+            only_visible: false,
+            ..NativeExtractOptions::default()
+        };
+        let raw = parse_and_extract_compact(with_css, &raw_opts).unwrap();
+        assert!(raw.extraction.text.contains("Alpha"), "raw text contract unchanged");
+
+        // No stylesheet ⇒ class hiding is impossible ⇒ heuristic stands down.
+        let no_css = "<html><body><p>Visible prose.</p>\
+             <div class=\"dropdown-content\"><ul>\
+               <li><a href=/a>Alpha</a></li><li><a href=/b>Beta</a></li>\
+             </ul></div><p>Tail prose.</p></body></html>";
+        let plain = parse_and_extract_compact(no_css, &NativeExtractOptions::default()).unwrap();
+        assert!(plain.extraction.text.contains("Alpha"), "no-stylesheet page unchanged");
+    }
+
+    #[test]
+    fn wka47_link_list_without_hidden_token_is_kept() {
+        // The heuristic needs BOTH halves: a plain visible link list (HN-style)
+        // and a pane whose text dominates outside links are kept verbatim.
+        let html = "<html><head><style>a{color:blue}</style></head><body>\
+             <div class=\"story-list\"><ul>\
+               <li><a href=/1>First story</a></li><li><a href=/2>Second story</a></li>\
+             </ul></div>\
+             <div class=\"dropdown-content\"><ul>\
+               <li><a href=/3>Item</a></li><li><a href=/4>Item2</a></li></ul>\
+               <p>A long paragraph of pane prose that Chrome actually shows when the menu is open.</p>\
+             </div></body></html>";
+        let res = parse_and_extract_compact(html, &NativeExtractOptions::default()).unwrap();
+        let text = &res.extraction.text;
+        assert!(text.contains("First story") && text.contains("Second story"), "{text}");
+        assert!(text.contains("long paragraph of pane prose"), "{text}");
+    }
+
+    #[test]
+    fn str_span_and_trim_in_place() {        let arena = "hello world";
         let sp = StrSpan { off: 6, len: 5 };
         assert_eq!(sp.get(arena), "world");
         assert_eq!(StrSpan { off: 99, len: 2 }.get(arena), "");
