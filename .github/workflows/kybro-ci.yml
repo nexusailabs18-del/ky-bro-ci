@@ -32,7 +32,70 @@ jobs:
       - name: Restore conformance corpora
         run: tar -xzf third_party/conformance-corpora.tar.gz -C third_party
       - name: Test package
-        run: timeout --kill-after=15s 3600s cargo test --locked -p "${{ matrix.package }}" --tests -- --test-threads=1
+        run: timeout --kill-after=15s 3600s cargo test --locked -p "${{ matrix.package }}" --tests --no-fail-fast -- --test-threads=1
+      # WKA12: the matrix line above runs DEFAULT features only, so every
+      # `#[cfg(feature = ...)]` test in the crate was compiled out. For jsrt
+      # that hid the whole JSC backend (the shipped compute-heavy engine:
+      # `backends/jsc/**`, tests/jsc_backend.rs, the JSC arms of
+      # w281a/w334a/w345a/w356a/w377a/w394a/w404a/w408a/w420a/w424a/w461a/
+      # w488a/w500a/w541a/w755a/w761a/w767a). `--tests` already includes the
+      # lib unit-test target (verified on cargo 1.100.1), so no `--lib` needed.
+      # `--no-fail-fast` so one red binary cannot hide the remaining targets.
+      - name: Test jsrt with backend-jsc (the shipped default engine)
+        if: always() && matrix.package == 'jsrt'
+        run: timeout --kill-after=15s 3600s cargo test --locked -p jsrt --tests
+          --features backend-jsc --no-fail-fast -- --test-threads=1
+      # WKA12: Node / Bun / V8-skeleton / AOT suites are gated on features that
+      # no CI job compiled. Run them WITHOUT `backend-jsc`: their selector
+      # tests assert the pre-W295A "default backend is QuickJS" expectation,
+      # which is false once `backend-jsc` is compiled in (see WKA12 finding 1).
+      # `always()` so a JSC-only failure in the step above cannot hide these
+      # results (the job still fails; both verdicts stay visible in one log).
+      - name: Test jsrt optional backends (Node/Bun/V8-skeleton/AOT)
+        if: always() && matrix.package == 'jsrt'
+        run: timeout --kill-after=15s 3600s cargo test --locked -p jsrt --tests
+          --features backend-node,backend-bun,backend-v8,backend-aot
+          --no-fail-fast -- --test-threads=1
+      # WKA12: fp's real-engine fingerprint probe harness (W413A DIFF-0
+      # identity: personas x eager/lazy x QuickJS + JSC) is behind
+      # `probe-engine`/`backend-jsc` and was never built in CI.
+      - name: Test fp probe harness (probe-engine + JSC arm)
+        if: always() && matrix.package == 'fp'
+        run: timeout --kill-after=15s 3600s cargo test --locked -p fp --tests
+          --features probe-engine,backend-jsc --no-fail-fast -- --test-threads=1
+      # WKA12: ipc's `shmem` ring-buffer path (hard constraint #2) is off in
+      # every default build and was never compiled.
+      - name: Test ipc shmem ring
+        if: always() && matrix.package == 'ipc'
+        run: timeout --kill-after=15s 3600s cargo test --locked -p ipc --tests
+          --features shmem --no-fail-fast -- --test-threads=1
+  # WKA12: `wasm-wasmtime` is the only JS feature that no CI job ever
+  # compiled, so `crates/jsrt/src/wasm.rs` + tests/wasm_wasmtime.rs could rot
+  # silently. Separate job (not a step in `test / jsrt`) because wasmtime is a
+  # heavy optional dep and it must not lengthen the JSC critical path.
+  jsrt-wasm:
+    name: test / jsrt-wasm
+    if: ${{ !inputs.build_only }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      CARGO_BUILD_JOBS: 2
+      CARGO_PROFILE_TEST_DEBUG: 0
+      CARGO_INCREMENTAL: 0
+    steps:
+      - uses: actions/checkout@v6
+      - name: Install system libraries
+        run: sudo apt-get update -qq && sudo apt-get install -y lld pkg-config libjavascriptcoregtk-4.1-dev cmake
+      - name: Restore conformance corpora
+        run: tar -xzf third_party/conformance-corpora.tar.gz -C third_party
+      - name: Test jsrt wasm-wasmtime
+        run: timeout --kill-after=15s 3600s cargo test --locked -p jsrt --tests
+          --features wasm-wasmtime --no-fail-fast -- --test-threads=1
+      # Same job so the already-built wasmtime is reused for cdp's wasm host
+      # bridge (dispatch.rs `#[cfg(feature = "wasm-wasmtime")]`), which no
+      # other job compiles.
+      - name: Check cdp wasm host bridge
+        run: cargo check --locked -p cdp --all-targets --features wasm-wasmtime
   check:
     if: ${{ !inputs.build_only }}
     runs-on: ubuntu-latest
@@ -46,6 +109,20 @@ jobs:
       - run: sudo apt-get update -qq && sudo apt-get install -y lld pkg-config libjavascriptcoregtk-4.1-dev cmake
       - run: tar -xzf third_party/conformance-corpora.tar.gz -C third_party
       - run: cargo check --locked --workspace --all-targets
+      # WKA12: the workspace check above also runs DEFAULT features only, so
+      # every `required-features` example/bench (`crates/jsrt`: the 7 JSC
+      # measurement examples + the AOT cost probe; `crates/fp`: the probe
+      # examples) and every feature-gated `#[cfg(feature)]` path was never
+      # even type-checked. Check the optional-backend surface explicitly.
+      - name: Check jsrt optional backends + gated examples/benches
+        run: cargo check --locked -p jsrt --all-targets
+          --features backend-jsc,backend-node,backend-bun,backend-v8,backend-aot
+      - name: Check cdp optional backends
+        run: cargo check --locked -p cdp --all-targets --features backend-jsc,backend-aot
+      - name: Check kyvelix optional backends
+        run: cargo check --locked -p kyvelix --all-targets --features backend-aot
+      - name: Check ipc shmem
+        run: cargo check --locked -p ipc --all-targets --features shmem
   build:
     # W632A: build on the oldest supported LTS (glibc 2.35) so the artifact
     # runs on Ubuntu 22.04/24.04 hosts. Tests stay on ubuntu-latest.
@@ -58,6 +135,15 @@ jobs:
       MAX_GLIBC: "2.35"
     steps:
       - uses: actions/checkout@v6
+      # WKA40: reproducible-build environment. SOURCE_DATE_EPOCH is the
+      # commit timestamp (identical for every builder of this commit), and
+      # CARGO_ENCODED_RUSTFLAGS carries the lld/SIMD flags plus the path
+      # remapping that keeps checkout/registry paths out of the binary.
+      - name: Pin build environment (WKA40)
+        run: |
+          set -euo pipefail
+          echo "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)" >> "$GITHUB_ENV"
+          echo "CARGO_ENCODED_RUSTFLAGS=$(bash scripts/ci-rustflags.sh)" >> "$GITHUB_ENV"
       - name: Install system libraries
         run: |
           sudo apt-get update -qq
@@ -65,8 +151,17 @@ jobs:
           sudo apt-get install -y libjavascriptcoregtk-4.1-dev \
             || sudo apt-get install -y libjavascriptcoregtk-4.0-dev
       - run: tar -xzf third_party/conformance-corpora.tar.gz -C third_party
+      - name: Assert pinned toolchain (WKA40)
+        run: |
+          set -euo pipefail
+          want="$(sed -n 's/^channel *= *"\(.*\)"/\1/p' rust-toolchain.toml)"
+          got="$(rustc -vV | sed -n 's/^release: *//p')"
+          echo "pinned channel=$want rustc release=$got epoch=$SOURCE_DATE_EPOCH"
+          rustc -vV
+          [ "$want" = "$got" ] || { echo "::error::toolchain drift: pinned '$want', rustc is '$got'"; exit 1; }
       - name: Build release (engine + testkit harness bins)
         run: |
+          rustc -vV
           cargo build --locked --release -p kyvelix --bin kyvelix
           cargo build --locked --release -p testkit --bins
       - name: Verify glibc symbol floor
@@ -90,11 +185,108 @@ jobs:
           for b in $bins; do cp "target/x86_64-unknown-linux-gnu/release/$b" artifact/; done
           chmod +x artifact/*
           git rev-parse HEAD > artifact/source-commit.txt
+          bash scripts/ci-build-info.sh "$GITHUB_WORKSPACE" > artifact/build-info.txt
+          cat artifact/build-info.txt
           cd artifact
           sha256sum $bins > kyvelix.sha256
           cat kyvelix.sha256
+          # WKA40: complete, signable manifest (6 bins + the commit id).
+          sha256sum $bins source-commit.txt > SHA256SUMS
+          cat SHA256SUMS
       - uses: actions/upload-artifact@v4
         with:
           name: kyvelix-linux-x64
           path: artifact/
           retention-days: 7
+  # WKA40: independent second build of the SAME commit, in a DIFFERENT
+  # absolute directory (so every embedded path is different), with a fresh
+  # target dir, on a different runner instance — compared byte-for-byte
+  # against the artifact the `build` job shipped. This is the release
+  # reproducibility gate: a mismatch means the shipped binary cannot be
+  # reproduced from the commit, and the job fails with the differing ELF
+  # sections and first differing bytes.
+  repro:
+    needs: build
+    runs-on: ubuntu-22.04
+    timeout-minutes: 90
+    env:
+      CARGO_BUILD_JOBS: 2
+      CARGO_INCREMENTAL: 0
+    steps:
+      - uses: actions/checkout@v6
+      # WKA40: identical build environment to the `build` job — same epoch,
+      # byte-identical rustflags (the remap list is path-independent).
+      - name: Pin build environment (WKA40)
+        run: |
+          set -euo pipefail
+          echo "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)" >> "$GITHUB_ENV"
+          echo "CARGO_ENCODED_RUSTFLAGS=$(bash scripts/ci-rustflags.sh)" >> "$GITHUB_ENV"
+      - uses: actions/download-artifact@v4
+        with:
+          name: kyvelix-linux-x64
+          path: shipped
+      - name: Install system libraries
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y lld pkg-config cmake
+          sudo apt-get install -y libjavascriptcoregtk-4.1-dev \
+            || sudo apt-get install -y libjavascriptcoregtk-4.0-dev
+      - name: Assert pinned toolchain (WKA40)
+        run: |
+          set -euo pipefail
+          want="$(sed -n 's/^channel *= *"\(.*\)"/\1/p' rust-toolchain.toml)"
+          got="$(rustc -vV | sed -n 's/^release: *//p')"
+          echo "pinned channel=$want rustc release=$got epoch=$SOURCE_DATE_EPOCH"
+          [ "$want" = "$got" ] || { echo "::error::toolchain drift: pinned '$want', rustc is '$got'"; exit 1; }
+      - name: Verify shipped checksum manifest
+        run: |
+          set -euo pipefail
+          cd shipped
+          sha256sum -c SHA256SUMS
+          cat source-commit.txt
+          test "$(cat source-commit.txt)" = "$GITHUB_SHA"
+          echo "shipped manifest verified for commit $GITHUB_SHA"
+      - name: Copy source to a different absolute path
+        run: |
+          set -euo pipefail
+          rm -rf /tmp/rebuild
+          mkdir -p /tmp/rebuild
+          # .git is copied on purpose: the build stamp embeds `git rev-parse
+          # HEAD`, so a tree without its repository would embed "unknown" and
+          # differ from the shipped binary for a reason that is not a
+          # reproducibility defect.
+          rsync -a --exclude=target ./ /tmp/rebuild/
+          echo "checkout: $GITHUB_WORKSPACE"
+          echo "rebuild:  /tmp/rebuild"
+      - name: Rebuild release at the second path
+        working-directory: /tmp/rebuild
+        run: |
+          rustc -vV
+          cargo build --locked --release -p kyvelix --bin kyvelix
+          cargo build --locked --release -p testkit --bins
+      - name: Prelude blob byte-stability (build script output)
+        run: |
+          set -euo pipefail
+          bash scripts/ci-build-info.sh "$GITHUB_WORKSPACE" > /tmp/info-checkout.txt || true
+          bash scripts/ci-build-info.sh /tmp/rebuild /tmp/rebuild/target > /tmp/info-rebuild.txt || true
+          cat /tmp/info-rebuild.txt
+          echo "--- diff of the two build fingerprints (must be empty)"
+          if diff -u /tmp/info-checkout.txt /tmp/info-rebuild.txt; then
+            echo "FINGERPRINTS IDENTICAL"
+          else
+            echo "::warning::build fingerprints differ (see diff above)"
+          fi
+          echo "--- shipped fingerprint (build job) vs rebuild"
+          if [ -f shipped/build-info.txt ]; then
+            if diff -u shipped/build-info.txt /tmp/info-rebuild.txt; then
+              echo "SHIPPED FINGERPRINT IDENTICAL"
+            else
+              echo "::error::shipped build fingerprint differs from the rebuild"
+              exit 1
+            fi
+          else
+            echo "::warning::shipped/build-info.txt absent (older artifact)"
+          fi
+      - name: Compare with shipped artifact
+        run: bash scripts/ci-repro-check.sh shipped /tmp/rebuild/target/x86_64-unknown-linux-gnu/release
+
