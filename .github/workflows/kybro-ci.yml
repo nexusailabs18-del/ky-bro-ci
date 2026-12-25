@@ -107,16 +107,22 @@ jobs:
           key: cargo-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
           restore-keys: |
             cargo-${{ runner.os }}-
-      - name: Cache compiled dependencies
-        uses: actions/cache@v4
+      # WKA63: ONE shared dependency entry per lockfile/toolchain/rustflags era,
+      # restore-only here. Measured reason: per-package keys produced 53 entries
+      # = 10.15 GB (the repo ceiling), so LRU eviction ate the hits. The single
+      # entry is SAVED by the `cdp` row below (its dep set is the broadest:
+      # quickjs-ng + boringssl + net/dom/css/layout). Restoring costs ~2 s for
+      # ~300-550 MB.
+      - name: Restore compiled dependencies (shared)
+        uses: actions/cache/restore@v4
         with:
           path: |
             target/x86_64-unknown-linux-gnu/debug/deps
             target/x86_64-unknown-linux-gnu/debug/build
             target/x86_64-unknown-linux-gnu/debug/.fingerprint
-          key: deps-debug-${{ matrix.pkg }}-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml', 'scripts/ci-rustflags.sh') }}
+          key: deps-debug-shared-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml', 'scripts/ci-rustflags.sh') }}
           restore-keys: |
-            deps-debug-${{ matrix.pkg }}-${{ runner.os }}-
+            deps-debug-shared-${{ runner.os }}-
             deps-debug-
       # WKA12: `--tests` already includes the lib unit-test target (verified on
       # cargo 1.100.1), so no `--lib` needed. `--no-fail-fast` so one red binary
@@ -132,6 +138,19 @@ jobs:
           echo "cargo test -p ${{ matrix.pkg }} ${args[*]-} (features='${KYV_FEATURES}')"
           timeout --kill-after=15s 3600s cargo test --locked -p "${{ matrix.pkg }}" --tests \
             --no-fail-fast ${args[@]+"${args[@]}"} -- --test-threads=1
+      # WKA63: `cdp` is the designated saver of the shared dependency entry (it
+      # builds the broadest dep set). `continue-on-error` because losing the
+      # save race to another run is not a failure.
+      - name: Save compiled dependencies (shared, cdp only)
+        if: always() && matrix.pkg == 'cdp'
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            target/x86_64-unknown-linux-gnu/debug/deps
+            target/x86_64-unknown-linux-gnu/debug/build
+            target/x86_64-unknown-linux-gnu/debug/.fingerprint
+          key: deps-debug-shared-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml', 'scripts/ci-rustflags.sh') }}
       # WKA12: fp's real-engine fingerprint probe harness (W413A DIFF-0
       # identity: personas x eager/lazy x QuickJS + JSC) is behind
       # `probe-engine`/`backend-jsc`. Kept in the fp job so it reuses the compile.
@@ -186,6 +205,7 @@ jobs:
           key: deps-debug-wasm-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml', 'scripts/ci-rustflags.sh') }}
           restore-keys: |
             deps-debug-wasm-${{ runner.os }}-
+            deps-debug-shared-${{ runner.os }}-
             deps-debug-
       - name: Test jsrt wasm-wasmtime
         run: timeout --kill-after=15s 3600s cargo test --locked -p jsrt --tests
@@ -217,16 +237,16 @@ jobs:
           key: cargo-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
           restore-keys: |
             cargo-${{ runner.os }}-
-      - name: Cache compiled dependencies
-        uses: actions/cache@v4
+      - name: Restore compiled dependencies (shared)
+        uses: actions/cache/restore@v4
         with:
           path: |
             target/x86_64-unknown-linux-gnu/debug/deps
             target/x86_64-unknown-linux-gnu/debug/build
             target/x86_64-unknown-linux-gnu/debug/.fingerprint
-          key: deps-debug-check-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml', 'scripts/ci-rustflags.sh') }}
+          key: deps-debug-shared-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml', 'scripts/ci-rustflags.sh') }}
           restore-keys: |
-            deps-debug-check-${{ runner.os }}-
+            deps-debug-shared-${{ runner.os }}-
             deps-debug-
       - run: cargo check --locked --workspace --all-targets
       # WKA12: the workspace check above also runs DEFAULT features only, so
