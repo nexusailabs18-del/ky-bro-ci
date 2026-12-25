@@ -125,6 +125,23 @@ fn main() -> anyhow::Result<()> {
                     config.js_backend = Some(args[i].clone());
                 }
             }
+            // KYVELIX-WKA43: per-test DCL budgets. Default: 30 s / 300 s /
+            // 10 s; the long tier is above the known-slow fixtures
+            // (characterSet-normalization-1/-2 need 120-145 s of per-frame
+            // realm bootstrap), so a budget kill is not scored as a
+            // semantics failure. Flag > env (WPT_TIMEOUT_*_MS) > default.
+            "--timeout-ms" => {
+                i += 1;
+                if i < args.len() {
+                    config.timeouts = config.timeouts.with_overrides(args[i].parse().ok(), None);
+                }
+            }
+            "--timeout-long-ms" => {
+                i += 1;
+                if i < args.len() {
+                    config.timeouts = config.timeouts.with_overrides(None, args[i].parse().ok());
+                }
+            }
             "--help" => {
                 print_help();
                 return Ok(());
@@ -190,6 +207,9 @@ fn print_help() {
     println!("  --filter SUBSTR       Run only tests whose path contains SUBSTR");
     println!("  --max-tests N         Maximum number of tests to run");
     println!("  --js-backend KIND     Force JS backend (e.g., jsc, quickjs)");
+    println!("  --timeout-ms N        Per-test budget (ms) for the default tier (default 30000).");
+    println!("  --timeout-long-ms N   Per-test budget (ms) for `<meta name=timeout content=long>`");
+    println!("                        (default 300000; the two known-slow fixtures need 120-145 s).");
     println!("  --dry-run             List discovered tests and exit (no engine)");
     println!("  --update-baseline     Update baseline with current results");
     println!("  --verbose             Verbose output");
