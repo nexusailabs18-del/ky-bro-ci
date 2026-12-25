@@ -26,10 +26,21 @@ pub struct BrowserVersion {
 impl Default for BrowserVersion {
     fn default() -> Self {
         // Pinned to Chrome-for-Testing bundled with Playwright 1.49.x (readme.md PART 0).
+        //
+        // KYVELIX-WKA42: `user_agent` is the **reduced** UA Chrome 131 actually
+        // sends and exposes. `/json/version`'s `User-Agent` and
+        // `Browser.getVersion().userAgent` are built from this field, so it must
+        // match `fp`'s persona UA (`Chrome/131.0.0.0`, WKA33) and the wire /
+        // `navigator.userAgent` — otherwise CDP discovery advertised the full
+        // build version that no other surface carried (WKA33 residual, fixed
+        // here). `product` stays the FULL build version: measured Chrome 131
+        // returns `"Browser": "Chrome/131.0.6778.204"`, and the full version is
+        // otherwise exposed only through UA-CH high-entropy values
+        // (`fp::persona::UaClientHints::full_version`).
         Self {
             product: "Chrome/131.0.6778.33".to_string(),
             protocol_version: "1.3".to_string(),
-            user_agent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.6778.33 Safari/537.36".to_string(),
+            user_agent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36".to_string(),
             js_version: "13.1.201".to_string(),
             webkit_version: "537.36".to_string(),
         }
