@@ -204,16 +204,27 @@ impl PersonaProfile {
     }
 
     fn user_agent(&self) -> &'static str {
+        // KYVELIX-WKA33: Chrome 131 sends the **reduced** User-Agent —
+        // `Chrome/131.0.0.0`, with minor/build/patch frozen to zero (UA
+        // reduction, Chrome 101+). Measured on Chrome-for-Testing
+        // 131.0.6778.204 on this host, 4 surfaces agreeing: the raw wire
+        // `User-Agent` header (fixture server), CDP
+        // `Network.requestWillBeSent.request.headers["User-Agent"]`,
+        // `Browser.getVersion().userAgent`, and `navigator.userAgent` /
+        // `navigator.appVersion`. The full build version is exposed ONLY
+        // through `navigator.userAgentData.getHighEntropyValues(...)`
+        // (`uaFullVersion` / `fullVersionList`), which reads
+        // `UaClientHints::full_version` — never these strings.
         match self {
-            PersonaProfile::Chrome131Win11 => "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.6778.33 Safari/537.36",
-            PersonaProfile::Chrome131MacOS => "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.6778.33 Safari/537.36",
-            PersonaProfile::Chrome131Linux => "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.6778.33 Safari/537.36",
+            PersonaProfile::Chrome131Win11 => "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+            PersonaProfile::Chrome131MacOS => "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+            PersonaProfile::Chrome131Linux => "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
             // KYVELIX-W80B: new-headless Chrome reports the SAME UA as headed
             // (the linter forbids the "HeadlessChrome" token), so the headless
             // persona reuses the Linux UA and differs only in GPU surface
             // (SwiftShader) and locale/timezone defaults.
-            PersonaProfile::Chrome131HeadlessLinux => "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.6778.33 Safari/537.36",
-            PersonaProfile::Chrome131Android => "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.6778.33 Mobile Safari/537.36",
+            PersonaProfile::Chrome131HeadlessLinux => "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+            PersonaProfile::Chrome131Android => "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36",
             PersonaProfile::FirefoxLinux => "Mozilla/5.0 (X11; Linux x86_64; rv:132.0) Gecko/20100101 Firefox/132.0",
         }
     }
@@ -568,6 +579,12 @@ impl PersonaGenerator {
                 BrandVersion { brand: "Chromium".to_string(), version: "131".to_string() },
                 BrandVersion { brand: "Not_A Brand".to_string(), version: "24".to_string() },
             ],
+            // KYVELIX-WKA33: the FULL build version. It never appears in
+            // `User-Agent` / `navigator.userAgent` / `navigator.appVersion`
+            // (those carry the reduced `131.0.0.0`); Chrome exposes it only via
+            // `navigator.userAgentData.getHighEntropyValues(["uaFullVersion",
+            // "fullVersionList"])` and `Sec-CH-UA-Full-Version[-List]` after an
+            // `Accept-CH` opt-in — all three read this field.
             full_version: "131.0.6778.33".to_string(),
             platform: self.profile.ua_platform().to_string(),
             platform_version: self.profile.ua_platform_version().to_string(),
@@ -621,7 +638,7 @@ impl Persona {
 
     /// Get the Chrome major version from user agent.
     pub fn chrome_major_version(&self) -> Option<u32> {
-        // Parse "Chrome/131.0.6778.33"
+        // Parse "Chrome/131.0.0.0"
         self.user_agent
             .split("Chrome/")
             .nth(1)?
@@ -649,6 +666,119 @@ impl Persona {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// KYVELIX-WKA33: every Chrome profile sends the **reduced** User-Agent.
+    ///
+    /// Chrome 131 freezes the minor/build/patch to zero (`Chrome/131.0.0.0`)
+    /// on the wire, in CDP and in `navigator.userAgent`/`appVersion` — measured
+    /// on Chrome-for-Testing 131.0.6778.204 on this host (wire header, CDP
+    /// `Network.requestWillBeSent`, `Browser.getVersion`, JS: all four agree).
+    /// The full build number is a HIGH-ENTROPY hint, exposed only by
+    /// `getHighEntropyValues` / `Sec-CH-UA-Full-Version[-List]`.
+    ///
+    /// A full version in the UA is a one-line tell (it is a build Chrome never
+    /// puts there) and it also contradicts `brands`, which are major-only.
+    #[test]
+    fn chrome_profiles_send_the_reduced_user_agent() {
+        for profile in PersonaProfile::all() {
+            let p = Persona::from_profile(*profile, 0x5EED_5EED_5EED_5EED);
+            if *profile == PersonaProfile::FirefoxLinux {
+                assert!(
+                    !p.user_agent.contains("Chrome/"),
+                    "firefox-linux must not carry a Chrome token"
+                );
+                continue;
+            }
+
+            // 1. The UA carries the reduced version and nothing finer.
+            assert!(
+                p.user_agent.contains("Chrome/131.0.0.0 "),
+                "{}: UA must carry the reduced version: {}",
+                profile.name(),
+                p.user_agent
+            );
+            assert!(
+                !p.user_agent.contains("131.0.6778"),
+                "{}: the full build must never leak into the UA: {}",
+                profile.name(),
+                p.user_agent
+            );
+            assert!(
+                !p.user_agent.contains("131.0.0.0."),
+                "{}: reduced version must be exactly 131.0.0.0",
+                profile.name()
+            );
+
+            // 2. The full build survives ONLY as the high-entropy hint.
+            assert_eq!(
+                p.ua_client_hints.full_version, "131.0.6778.33",
+                "{}: full_version is the getHighEntropyValues value",
+                profile.name()
+            );
+
+            // 3. Low-entropy brands stay major-only (what `Sec-CH-UA` sends).
+            for b in &p.ua_client_hints.brands {
+                assert!(
+                    !b.version.contains('.'),
+                    "{}: brand version must be major-only, got {:?}",
+                    profile.name(),
+                    b.version
+                );
+            }
+
+            // 4. Platform hints agree with the UA family (no mixed persona).
+            match *profile {
+                PersonaProfile::Chrome131Win11 => {
+                    assert!(p.user_agent.contains("Windows NT 10.0; Win64; x64"));
+                    assert_eq!(p.ua_client_hints.platform, "Windows");
+                    assert!(!p.ua_client_hints.mobile);
+                }
+                PersonaProfile::Chrome131MacOS => {
+                    assert!(p.user_agent.contains("Macintosh; Intel Mac OS X"));
+                    assert_eq!(p.ua_client_hints.platform, "macOS");
+                    assert!(!p.ua_client_hints.mobile);
+                }
+                PersonaProfile::Chrome131Linux | PersonaProfile::Chrome131HeadlessLinux => {
+                    assert!(p.user_agent.contains("X11; Linux x86_64"));
+                    assert_eq!(p.ua_client_hints.platform, "Linux");
+                    assert!(!p.ua_client_hints.mobile);
+                }
+                PersonaProfile::Chrome131Android => {
+                    assert!(p.user_agent.contains("Linux; Android 14; Pixel 8"));
+                    assert_eq!(p.ua_client_hints.platform, "Android");
+                    assert!(p.ua_client_hints.mobile);
+                    assert!(p.user_agent.contains("Mobile Safari/537.36"));
+                }
+                PersonaProfile::FirefoxLinux => unreachable!(),
+            }
+        }
+    }
+
+    /// The linter's UA↔UA-CH rule must keep passing on the reduced UA: it
+    /// compares the MAJOR version only (`131`), which is exactly Chrome's
+    /// invariant between the reduced UA and the full high-entropy version.
+    #[test]
+    fn reduced_ua_keeps_the_major_version_consistent() {
+        // The same four profiles the crate's existing lint-clean test covers.
+        for profile in [
+            PersonaProfile::Chrome131Win11,
+            PersonaProfile::Chrome131MacOS,
+            PersonaProfile::Chrome131Linux,
+            PersonaProfile::Chrome131Android,
+        ] {
+            let p = Persona::from_profile(profile, 0x5EED_5EED_5EED_5EED);
+            let violations = crate::linter::lint(&p);
+            assert!(
+                violations.is_empty(),
+                "{}: reduced UA must keep the persona lint-clean: {:?}",
+                profile.name(),
+                violations
+            );
+            let major = p.chrome_major_version().expect("Chrome token in UA");
+            assert_eq!(Some(major), p.ua_ch_major_version());
+            assert_eq!(major, 131);
+        }
+    }
 
     /// KYVELIX-W91A: `navigator.languages` is the UI-language list, and a stock
     /// single-locale Chrome 131 reports exactly ONE entry — verified live
