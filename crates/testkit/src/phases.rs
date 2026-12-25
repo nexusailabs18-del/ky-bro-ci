@@ -371,16 +371,11 @@ fn parse_args() -> Result<PhasesConfig> {
 }
 
 /// Fail fast when a stale engine still holds the CDP port.
+///
+/// KYVELIX-WKA62: delegates to the shared port guard (see `port_guard`).
 fn ensure_port_free(port: u16) -> Result<()> {
-    match std::net::TcpListener::bind(("127.0.0.1", port)) {
-        Ok(_) => Ok(()),
-        Err(_) => anyhow::bail!(
-            "port {} is already bound — a stale kyvelix engine is likely still running \
-             (find the PID with `ss -ltnp | grep :{}` and kill it)",
-            port,
-            port
-        ),
-    }
+    testkit::port_guard::ensure_listenable_blocking(port, "kyvelix-phases")
+        .map_err(|e| anyhow::anyhow!(e))
 }
 
 fn main() {
