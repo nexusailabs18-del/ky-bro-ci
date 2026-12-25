@@ -1945,6 +1945,165 @@ fn ky_nav_bounded_eval(
     }
 }
 
+/// KYVELIX-WKA53: what one page-JS unit did under WKA55's sliced eval.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Wka53Eval {
+    /// Ran to completion (the probe never stopped it) — today's behaviour.
+    Completed,
+    /// The plateau probe stopped it: the live text stopped growing.
+    Plateau,
+    /// The navigation deadline (W723A) or the slice ceiling stopped it —
+    /// exactly today's `ky_nav_bounded_eval` timeout.
+    Deadline,
+    /// The script raised a JS exception (not a slice cut).
+    Exception,
+}
+
+/// KYVELIX-WKA53: native, page-JS-free probe for WKA55's sliced page-JS eval.
+///
+/// The WKA27 plateau stop samples the live text BETWEEN scripts, so a single
+/// long bundle is invisible to it: on asos.com one eval held the VM ~18 s, the
+/// probe never ran (`plateau_probes = 0`) and the W723A deadline cut the lane
+/// at 21.2 s. `jsrt::slice::eval_sliced` calls a probe from the engine's
+/// interrupt path WHILE the eval is suspended, which is what makes the stop
+/// reachable inside a bundle.
+///
+/// Contract (WKA55 §2): the probe must be cheap, must not run page JS and must
+/// not take a lock the escalation loop holds. It therefore
+///   * reads `NavBudget` atomics only for `Deadline` (lock-free), and
+///   * measures the live text by walking the NATIVE arena
+///     ([`wka4_inline_text_len`] — the walk the content gate already uses)
+///     through `DocHolder::with_document`. That adapter mutex is held only for
+///     the duration of one DOM host call, never across the eval, so the JS
+///     thread can take it here; it is the same call `Kyvelix.extract` makes.
+///
+/// Only the NATIVE-DOM lane trusts that number: in the JS-shim lane the arena
+/// is stale until the journal drain at the end of the eval, so the probe
+/// reports `Continue` there and the shim lane keeps today's between-script
+/// behaviour byte-for-byte.
+struct Wka53SliceProbe {
+    nav: Arc<NavBudget>,
+    /// `Some` only in the native-DOM lane (the arena is authoritative there).
+    doc: Option<Arc<crate::native_dom::DocHolder>>,
+    plateau_ms: u64,
+    floor: usize,
+    /// Live arena text length at the last probe.
+    last: std::sync::atomic::AtomicUsize,
+    peak: std::sync::atomic::AtomicUsize,
+    /// `ky_mono_ms()` of the last observed growth.
+    grow_at: std::sync::atomic::AtomicU64,
+    /// Probe calls (published as `plateau_probes`).
+    probes: std::sync::atomic::AtomicU32,
+    /// Adaptive cost guard (W664A/W666A shape): one expensive arena read turns
+    /// probing off for this navigation — the plateau can only ever save time.
+    off: AtomicBool,
+}
+
+impl Wka53SliceProbe {
+    fn new(
+        nav: Arc<NavBudget>,
+        doc: Option<Arc<crate::native_dom::DocHolder>>,
+        plateau_ms: u64,
+        floor: usize,
+    ) -> Self {
+        Self {
+            nav,
+            doc,
+            plateau_ms,
+            floor,
+            last: std::sync::atomic::AtomicUsize::new(0),
+            peak: std::sync::atomic::AtomicUsize::new(0),
+            grow_at: std::sync::atomic::AtomicU64::new(ky_mono_ms()),
+            probes: std::sync::atomic::AtomicU32::new(0),
+            off: AtomicBool::new(false),
+        }
+    }
+
+    /// Probe cadence: the plateau window, floored at 1 s so a misconfigured
+    /// `KYVELIX_TEXT_PLATEAU_MS` can never busy-walk the arena.
+    fn slice(&self) -> std::time::Duration {
+        std::time::Duration::from_millis(self.plateau_ms.max(1_000))
+    }
+
+    fn verdict(&self) -> jsrt::slice::SliceVerdict {
+        use std::sync::atomic::Ordering as O;
+        self.probes.fetch_add(1, O::Relaxed);
+        // 1. Hard bound first: the navigation is already dead (W723A).
+        if self.nav.expired() {
+            return jsrt::slice::SliceVerdict::Deadline;
+        }
+        let Some(doc) = self.doc.as_ref() else {
+            return jsrt::slice::SliceVerdict::Continue;
+        };
+        if self.off.load(O::Relaxed) {
+            return jsrt::slice::SliceVerdict::Continue;
+        }
+        // 2. Live text from the arena (no page JS, no world lock).
+        let t0 = std::time::Instant::now();
+        let n = doc.with_document(wka4_inline_text_len);
+        if t0.elapsed().as_millis() > 40 {
+            self.off.store(true, O::Relaxed);
+            return jsrt::slice::SliceVerdict::Continue;
+        }
+        let now = ky_mono_ms();
+        let last = self.last.load(O::Relaxed);
+        if n > last {
+            self.last.store(n, O::Relaxed);
+            self.grow_at.store(now, O::Relaxed);
+            let mut peak = self.peak.load(O::Relaxed);
+            while n > peak {
+                match self.peak.compare_exchange(peak, n, O::Relaxed, O::Relaxed) {
+                    Ok(_) => break,
+                    Err(cur) => peak = cur,
+                }
+            }
+            return jsrt::slice::SliceVerdict::Continue;
+        }
+        // 3. Plateau — the same rule the between-script probe uses (floor met
+        // + no growth for `plateau_ms`), now observable INSIDE one eval.
+        let grew_at = self.grow_at.load(O::Relaxed);
+        if last >= self.floor && now.saturating_sub(grew_at) >= self.plateau_ms {
+            return jsrt::slice::SliceVerdict::Plateau;
+        }
+        jsrt::slice::SliceVerdict::Continue
+    }
+}
+
+/// KYVELIX-WKA53: one page-JS unit through WKA55's sliced eval, keeping the
+/// W723A ceiling and the post-eval job drain exactly like
+/// [`ky_nav_bounded_eval`] (`Continue` ⇒ byte-identical).
+fn wka53_sliced_eval(
+    ctx: &mut dyn jsrt::engine::JsContextHandle,
+    code: &str,
+    filename: &str,
+    left: Option<u64>,
+    ctl: Option<&jsrt::slice::SliceControl>,
+) -> Wka53Eval {
+    let Some(ctl) = ctl else {
+        // No probe for this navigation (plateau disabled, small page,
+        // non-extraction): today's path, unchanged.
+        return match ky_nav_bounded_eval(ctx, code, filename, left, true) {
+            Ok(_) => Wka53Eval::Completed,
+            Err(JsError::Timeout) | Err(JsError::Interrupted) => Wka53Eval::Deadline,
+            Err(_) => Wka53Eval::Exception,
+        };
+    };
+    ctl.reset();
+    let ceiling = left.map(|l| std::time::Duration::from_millis(l.max(KY_NAV_EVAL_FLOOR_MS)));
+    match jsrt::slice::eval_sliced(ctx, code, filename, ceiling, ctl) {
+        jsrt::slice::SliceOutcome::Completed(_) => {
+            // `ky_nav_bounded_eval(.., drain=true)` drains microtasks after a
+            // successful eval; a STOPPED eval leaves them queued, exactly like
+            // today's timeout.
+            let _ = ctx.run_jobs();
+            Wka53Eval::Completed
+        }
+        jsrt::slice::SliceOutcome::PlateauStopped => Wka53Eval::Plateau,
+        jsrt::slice::SliceOutcome::DeadlineStopped => Wka53Eval::Deadline,
+        jsrt::slice::SliceOutcome::Exception(_) => Wka53Eval::Exception,
+    }
+}
+
 /// KYVELIX-W723A: the frame-init failure LATCH + child-realm load release.
 ///
 /// W716A spec (b)/(c): a frame realm that never initializes (realm cap, C-stack
@@ -2857,6 +3016,72 @@ fn native_dom_universal() -> bool {
     )
 }
 
+/// KYVELIX-WKA21: restore the W769A broad heavy-JS skip (escape hatch). Off by
+/// default — the default now attempts native for heavy *SSR* pages and only
+/// keeps the JS shim for the predicted wipe class below.
+fn native_dom_skip_heavy() -> bool {
+    matches!(
+        std::env::var("KYVELIX_NATIVE_DOM_SKIP_HEAVY").as_deref(),
+        Ok("1") | Ok("true") | Ok("on") | Ok("yes")
+    )
+}
+
+/// KYVELIX-WKA24: `KYVELIX_NATIVE_DOM_PREDICT` = `pages` (default) | `all` |
+/// `off` — which pre-load wipe prediction the native gate uses.
+fn native_dom_predict_mode() -> String {
+    std::env::var("KYVELIX_NATIVE_DOM_PREDICT")
+        .unwrap_or_default()
+        .trim()
+        .to_ascii_lowercase()
+}
+
+/// KYVELIX-WKA24: predicted **client-wipe** document.
+///
+/// WKA14 proved the universal native arm is correct on SSR-heavy pages
+/// (aliexpress −78 %, usa.gov −44 %, github −19 %) and WKA24 re-measured the
+/// hydrated class with the *bounded* probe: nextjs.org 1,768 ms / 4,294 chars
+/// and vercel.com 2,771 ms / 3,706 chars under native (both faster than the
+/// JS shim's 2,603 / 4,206 ms) — so those keep the arena by default.
+///
+/// The ONE measured page that still wipes-and-cannot-rebuild under native is
+/// react.dev: with no pre-DCL pump it ends at 0 chars (its hydration throws and
+/// its error boundary replaces the SSR tree), and only a ≥400 ms pre-DCL pump
+/// reaches the collapse. It is a classic **Pages-Router** Next.js document
+/// (`__NEXT_DATA__` payload); the App-Router streaming pages (`__next_f`,
+/// no `__NEXT_DATA__`) are measured correct under native. The predictor is
+/// therefore the Pages-Router bootstrap payload, not "any Next.js page".
+///
+/// This is a *prediction*, not a probe: it costs one O(n) byte scan and, when
+/// it fires, takes the path the engine used before the native work (the JS
+/// shim) — i.e. it can only forgo a speedup, never lose correctness.
+/// `KYVELIX_NATIVE_DOM_PREDICT=all` restores WKA21's broad `/_next/` rejection;
+/// `=off` disables prediction (measurement); `KYVELIX_NATIVE_DOM_UNIVERSAL=1` /
+/// `KYVELIX_NATIVE_DOM_HEAVY=1` force the native attempt regardless.
+fn wka24_predicted_wipe(html: &str) -> bool {
+    let mode = native_dom_predict_mode();
+    if matches!(mode.as_str(), "off" | "0" | "false" | "no" | "none") {
+        return false;
+    }
+    let b = html.as_bytes();
+    let has = |m: &[u8]| b.windows(m.len()).any(|w| w == m);
+    if mode == "all" {
+        // WKA21's broad Next.js class.
+        return has(b"/_next/")
+            || has(b"id=\"__next\"")
+            || has(b"id='__next'")
+            || has(b"__NEXT_DATA__")
+            || has(b"__next_f");
+    }
+    // Default: the measured wipe class — classic Pages-Router bootstrap payload.
+    has(b"__NEXT_DATA__")
+}
+
+/// KYVELIX-WKA24: test seam for [`wka24_predicted_wipe`] (crate-private logic,
+/// exercised directly by `tests/wka4_model_degrade.rs`).
+pub fn wka24_predicted_wipe_for_test(html: &str) -> bool {
+    wka24_predicted_wipe(html)
+}
+
 /// KYVELIX-WKA4: the native-DOM content gate (default ON; `=0` disables it).
 fn native_dom_content_gate() -> bool {
     !matches!(
@@ -2941,6 +3166,60 @@ const KY_WKA4_VISIBLE_TEXT_JS: &str = r#"(function(){
   return n;
 })()"#;
 
+/// KYVELIX-WKA24: the post-load wipe probe does **not pump page timers**.
+///
+/// WKA14 shipped a CONTINUOUS 1,200 ms pre-DCL pump. Measured on the WKA14-era
+/// tree (artifact `cf213452`, one run per setting) any pre-DCL pump long enough
+/// to reach a hydrated framework's own timer runs that hydration while
+/// `document.readyState` is still `"loading"` — the native `__kyvelix_dcl`
+/// dispatch is a `setTimeout(0)` the DCL lane fires *after* this probe — and
+/// the framework's error boundary then wipes the SSR tree:
+///
+/// | site       | pump 0        | pump 400          | pump 1,200        |
+/// |------------|---------------|-------------------|-------------------|
+/// | vercel.com | 2,771 / 3,706 | 2,961 / 3,706     | 68 s TO / 20      |
+/// | nextjs.org | 1,768 / 4,294 | 61 s TO / 68      | 4,637 / 4,294     |
+/// | react.dev  | 62 s TO / 0   | (collapse >250<350)| 8,150 / 6,946    |
+///
+/// So the probe is a single no-pump read: it still catches a document whose own
+/// load scripts wiped the SSR tree (the WKA4 class), costs one O(n) text walk,
+/// and never perturbs the page. The deferred-wipe class is handled by
+/// `wka24_predicted_wipe` (a pre-load classification) instead of by pumping.
+/// `KYVELIX_NATIVE_DOM_WIPE_MS=<ms>` re-arms the WKA14 pump for measurement
+/// (`0`/unset = this default).
+const WKA24_PROBE_PUMP_MS_DEFAULT: u64 = 0;
+
+/// KYVELIX-WKA24: one wipe-probe round — used only by the opt-in
+/// `KYVELIX_NATIVE_DOM_WIPE_MS` measurement pump. Returns the JS-visible text
+/// length (the same walk as [`KY_WKA4_VISIBLE_TEXT_JS`]), the timers fired by
+/// one pump round, and (debug only) the element count so the log carries a
+/// growth/shrink sample series.
+const KY_WKA24_WIPE_STEP_JS: &str = r#"(function(){
+  var I = globalThis[Symbol.for('kyvelix.internal')] || (globalThis[Symbol.for('kyvelix.internal')] = Object.create(null));
+  var n = 0, b = document.body;
+  if (b) {
+    var w = function (r) {
+      var k; try { k = r.childNodes || []; } catch (e) { return; }
+      for (var i = 0; i < k.length; i++) {
+        var x = k[i]; if (!x) continue;
+        if (x.nodeType === 3) { n += String(x.nodeValue || '').replace(/\s+/g, ' ').trim().length; continue; }
+        if (x.nodeType !== 1) continue;
+        var t = String(x.localName || x.nodeName || '').toLowerCase();
+        if (t === 'script' || t === 'style' || t === 'noscript' || t === 'template') continue;
+        try { if (x.hasAttribute && x.hasAttribute('hidden')) continue; } catch (e) {}
+        w(x);
+      }
+    };
+    w(b);
+  }
+  var fired = 0;
+  try { if (typeof I.__kyvelix_pump_timers === 'function') fired = I.__kyvelix_pump_timers() | 0; } catch (e) {}
+  I.__kyWka24Rounds = (I.__kyWka24Rounds | 0) + 1;
+  var nodes = 0;
+  if (I.__kyWka24Full) { try { nodes = document.getElementsByTagName('*').length | 0; } catch (e) { nodes = 0; } }
+  return [n, fired, nodes];
+})()"#;
+
 /// KYVELIX-W405A: opt-in visual-resource block for extraction replay mode B.
 /// When KYVELIX_BLOCK_VISUAL_RESOURCES=1, subresource requests whose
 /// destination is stylesheet/image/font/media (or whose URL carries a visual
@@ -2970,6 +3249,74 @@ fn ssr_json_enabled(params: &Value) -> bool {
         }
     }
     true
+}
+
+/// KYVELIX-WKA21 text-first: is the first-party-only script policy active?
+///
+/// Extraction mode only. Blocks subresource `<script src>` whose registrable
+/// domain differs from the document's (ads / tag managers / analytics / A-B
+/// tooling). Inline scripts always run — they are the document's own code.
+///
+/// **Default OFF (opt-in `KYVELIX_1P_SCRIPTS_ONLY=1`).** Measured (WKA21 static
+/// scan of the 11 target sites): only ~3 of 150 external `<script src>` are
+/// genuine ad/analytics tags (crazyegg ×1, googletagmanager ×1, tinypass ×1);
+/// the bulk of cross-registrable-domain scripts are the sites' OWN asset CDNs
+/// (`github.githubassets.com`, `*.bbci.co.uk`) that a naive 1P filter would
+/// misclassify and block, risking text loss — exactly the trade item 4 forbids.
+/// Enable per deployment with an allow-list, e.g.
+/// `KYVELIX_1P_SCRIPTS_ONLY=1 KYVELIX_ALLOW_3P_SCRIPTS=github.githubassets.com,bbci.co.uk`.
+fn wka21_1p_only_active() -> bool {
+    if !extraction_mode() {
+        return false;
+    }
+    matches!(
+        std::env::var("KYVELIX_1P_SCRIPTS_ONLY").as_deref(),
+        Ok("1") | Ok("true") | Ok("yes") | Ok("on")
+    )
+}
+
+fn wka21_allow_list() -> Vec<String> {
+    std::env::var("KYVELIX_ALLOW_3P_SCRIPTS")
+        .map(|v| {
+            v.split(',')
+                .map(|s| s.trim().to_ascii_lowercase())
+                .filter(|s| !s.is_empty())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// True ⇒ this external script must be BLOCKED: a network-scheme subresource
+/// script whose registrable domain differs from the document's and is not
+/// explicitly allow-listed. Non-network (`data:`/`blob:`) and non-absolute
+/// sources are always allowed (they are effectively inline). Fail-open when no
+/// document origin is known.
+fn wka21_blocked_script(
+    doc: Option<&kyvelix_net::Origin>,
+    script: &url::Url,
+    allow: &[String],
+) -> bool {
+    if !matches!(script.scheme(), "http" | "https") {
+        return false;
+    }
+    let host = script.host_str().unwrap_or("").to_ascii_lowercase();
+    if !host.is_empty()
+        && allow
+            .iter()
+            .any(|d| host == *d || host.ends_with(&format!(".{d}")))
+    {
+        return false;
+    }
+    let Some(doc) = doc else {
+        return false;
+    };
+    match kyvelix_net::Origin::from_url(script) {
+        Some(s) => match (doc.etld1(), s.etld1()) {
+            (Some(a), Some(b)) => a != b,
+            _ => doc.host() != s.host(),
+        },
+        None => false,
+    }
 }
 
 /// Insert the `json` member from a lazily-computed payload scan. `visible_chars`
@@ -3544,6 +3891,27 @@ pub struct Dispatcher {
     /// target beside `documents` (extraction mode, pages that can never run
     /// script). See `native_fastpath.rs`.
     native_extractions: RwLock<HashMap<String, crate::native_fastpath::SharedExtraction>>,
+    /// KYVELIX-WKA32: same-origin `<iframe>` texts of the current document
+    /// (`src`/`srcdoc`/`data:` frames only; cross-origin frames are never
+    /// fetched). Filled at commit time, merged into the cached extraction and
+    /// re-merged into every `Kyvelix.extract` answer, dropped with the
+    /// document.
+    iframe_texts:
+        RwLock<HashMap<String, Vec<crate::native_fastpath::IframeText>>>,
+    /// KYVELIX-WKA32: per-document record of the OPT-IN lazy reveal pass so a
+    /// second `Kyvelix.extract` does not pay the scroll pass twice.
+    lazy_reveal: RwLock<HashMap<String, crate::native_fastpath::LazyRevealStats>>,
+    /// KYVELIX-WKA27: the tier-0 text-first record of the current navigation
+    /// (pre-JS text length, `t_first_text_ms`, gate verdict, skip/escalate).
+    /// Published as the `Kyvelix.textFirst` event and read by
+    /// `Kyvelix.textFirstStats`; never consulted by the extraction itself, so
+    /// disabling tier-0 leaves every reply byte-identical.
+    textfirst: RwLock<HashMap<String, crate::native_fastpath::TextFirstStats>>,
+    /// KYVELIX-WKA35: payload-derived text for a tier-0 skip that relied on a
+    /// framework SSR/hydration payload (`__NEXT_DATA__`/`__next_f`/`__NUXT__`/
+    /// `__INITIAL_STATE__`/JSON-LD). Served as the reply's `json` member — the
+    /// visible `text` contract is never polluted. Dropped with the document.
+    tier0_payload: RwLock<HashMap<String, crate::ssr_json::SsrJson>>,
     /// KYVELIX-W431A: navigations whose eager JS DOM shim commit
     /// (`__kyvelix_load_document`) is deferred until a CDP request can observe
     /// JS/DOM state. A `std` lock so the materializer can stage/take it while
@@ -3816,6 +4184,10 @@ impl Dispatcher {
             targets: RwLock::new(HashMap::new()),
             documents: RwLock::new(HashMap::new()),
             native_extractions: RwLock::new(HashMap::new()),
+            iframe_texts: RwLock::new(HashMap::new()),
+            lazy_reveal: RwLock::new(HashMap::new()),
+            textfirst: RwLock::new(HashMap::new()),
+            tier0_payload: RwLock::new(HashMap::new()),
             native_pending: std::sync::RwLock::new(HashMap::new()),
             native_dom_targets: RwLock::new(std::collections::HashSet::new()),
             dom_mirror_src: RwLock::new(HashMap::new()),
@@ -3963,6 +4335,10 @@ impl Dispatcher {
         n += self.targets.read().await.len();
         n += self.documents.read().await.len();
         n += self.native_extractions.read().await.len();
+        n += self.iframe_texts.read().await.len();
+        n += self.lazy_reveal.read().await.len();
+        n += self.textfirst.read().await.len();
+        n += self.tier0_payload.read().await.len();
         n += self.native_pending.read().map(|g| g.len()).unwrap_or(0);
         n += self.native_dom_targets.read().await.len();
         n += self.dom_mirror_src.read().await.len();
@@ -4048,7 +4424,11 @@ impl Dispatcher {
         let id = self
             .browser
             .create_context(ContextOpts {
-                proxy: None,
+                // KYVELIX-WKA41: the scrape CLI's per-child `--proxy` (resolved
+                // once at boot by `proxy_wire`) rides on the context so the
+                // engine's own record of "which proxy this page load uses"
+                // matches the fetches. `None` when direct (byte-identical).
+                proxy: crate::proxy_wire::proxy_chain(),
                 persona: None,
                 storage_dir: None,
                 offline: false,
@@ -4545,7 +4925,9 @@ impl Dispatcher {
 
             "Target.createBrowserContext" => {
                 match self.browser.create_context(ContextOpts {
-                    proxy: None,
+                    // KYVELIX-WKA41: a CDP-created context inherits the
+                    // process proxy (the scrape CLI's rotation is per child).
+                    proxy: crate::proxy_wire::proxy_chain(),
                     persona: None,
                     storage_dir: None,
                     offline: false,
@@ -4666,7 +5048,16 @@ impl Dispatcher {
                 // KYVELIX-W431A: drop the cached native extraction and any
                 // deferred JS-DOM materialization payload with the document.
                 self.native_extractions.write().await.remove(&tid);
+                // KYVELIX-WKA32: iframe texts and the lazy-reveal record are
+                // per-document state too — a recycled target id must not
+                // inherit either.
+                self.iframe_texts.write().await.remove(&tid);
+                self.lazy_reveal.write().await.remove(&tid);
                 self.native_pending.write().unwrap_or_else(|e| e.into_inner()).remove(&tid);
+                // KYVELIX-WKA27: drop the tier-0 record with the document.
+                self.textfirst.write().await.remove(&tid);
+                // KYVELIX-WKA35: drop the payload-derived text with it.
+                self.tier0_payload.write().await.remove(&tid);
                 // KYVELIX-W349A: drop the mirror-source hash with it, so a
                 // re-created target starting from the same id cannot inherit
                 // a stale "already synced" marker.
@@ -6400,6 +6791,19 @@ impl Dispatcher {
                 Ok(v) => CdpResponse::ok(id, v, session_id),
                 Err(e) => CdpResponse::err(id, ERR_INVALID_PARAMS, e, session_id),
             },
+            // KYVELIX-WKA27: the tier-0 text-first record of the target's
+            // current navigation (same shape as the `Kyvelix.textFirst`
+            // event; `null` before any extraction-mode navigation).
+            "Kyvelix.textFirstStats" => {
+                let v = self
+                    .textfirst
+                    .read()
+                    .await
+                    .get(&target_id)
+                    .map(|s| s.to_json())
+                    .unwrap_or(Value::Null);
+                CdpResponse::ok(id, v, session_id)
+            }
             // KYVELIX-W468A: native readiness probe (no JS eval, no deferred
             // JS DOM materialization). See `native_ready`.
             "Kyvelix.ready" => match self.native_ready(&target_id, &req.params).await {
@@ -7339,6 +7743,10 @@ impl Dispatcher {
         // extraction and no deferred JS-DOM payload (a recycled target id
         // must not inherit the previous target's document state).
         self.native_extractions.write().await.remove(&target_id);
+        self.iframe_texts.write().await.remove(&target_id);
+        self.lazy_reveal.write().await.remove(&target_id);
+        self.textfirst.write().await.remove(&target_id);
+        self.tier0_payload.write().await.remove(&target_id);
         self.native_pending
             .write()
             .unwrap_or_else(|e| e.into_inner())
@@ -7469,6 +7877,619 @@ impl Dispatcher {
         }
     }
 
+    /// KYVELIX-WKA32: read the text of every **same-origin** `<iframe>` of a
+    /// freshly parsed document (plus `srcdoc` and `data:text/html` frames,
+    /// which need no network at all).
+    ///
+    /// Product rule: a cross-origin frame is never fetched here. The engine
+    /// must not issue a cross-origin subrequest just to read text, and the
+    /// tier-0 path may add work ONLY for frames whose bytes the parent origin
+    /// is already entitled to. Nested frames are not followed (one level,
+    /// bounded), and every fetch is inside `KYVELIX_IFRAME_BUDGET_MS` /
+    /// `KYVELIX_IFRAME_MAX` / a per-hop deadline.
+    ///
+    /// One record per `<iframe>` element, in document order, so the caller can
+    /// tell "all frames settled" (a tier-0 skip is then safe) from "some frame
+    /// is unknown" (fail-closed: keep today's path).
+    async fn collect_iframe_texts(
+        &self,
+        target_id: &str,
+        base_url: &str,
+        specs: &[(String, Option<String>)],
+    ) -> Vec<crate::native_fastpath::IframeText> {
+        use crate::native_fastpath as nf;
+        let nodes: Vec<(String, Option<String>)> = specs.to_vec();
+        if nodes.is_empty() {
+            return Vec::new();
+        }
+        let max = nf::iframe_max();
+        let max_bytes = nf::iframe_max_bytes();
+        let budget_ms = nf::iframe_budget_ms();
+        let identity = self.tls_identity_for_target(target_id);
+        let started = std::time::Instant::now();
+        let deadline_hop = frame_fetch_deadline();
+        let mut out: Vec<nf::IframeText> = Vec::with_capacity(nodes.len());
+        let mut fetched_count = 0usize;
+        for node in nodes.iter() {
+            let srcdoc_attr = node.1.clone();
+            let src = node.0.clone();
+            let mut rec = nf::IframeText {
+                src: src.clone(),
+                ..Default::default()
+            };
+            // (1) srcdoc: self-contained, inherits the parent origin, no fetch.
+            if let Some(sd) = srcdoc_attr {
+                rec.kind = "srcdoc";
+                rec.same_origin = true;
+                let t0 = std::time::Instant::now();
+                let (text, _scripts) = nf::extract_frame_text(&sd, base_url);
+                rec.fetched = true;
+                rec.status = 200;
+                rec.fetch_ms = t0.elapsed().as_secs_f64() * 1000.0;
+                rec.chars = text.chars().count();
+                if text.is_empty() {
+                    rec.skipped = Some("empty");
+                } else {
+                    rec.text = text;
+                }
+                out.push(rec);
+                continue;
+            }
+            // (2) resolve the URL against the document base.
+            let resolved = match url::Url::parse(base_url)
+                .ok()
+                .and_then(|b| b.join(src.trim()).ok())
+            {
+                Some(u) => u.as_str().to_string(),
+                None => {
+                    rec.skipped = Some(if src.trim().is_empty() {
+                        "about-blank"
+                    } else {
+                        "bad-url"
+                    });
+                    out.push(rec);
+                    continue;
+                }
+            };
+            if src.trim().is_empty() || resolved == "about:blank" {
+                rec.resolved = resolved;
+                rec.skipped = Some("about-blank");
+                out.push(rec);
+                continue;
+            }
+            rec.resolved = resolved.clone();
+            // (3) data:text/html — inline, no network, opaque origin.
+            if let Some(html) = nf::data_html(&resolved) {
+                rec.kind = "data";
+                rec.same_origin = false;
+                let t0 = std::time::Instant::now();
+                let (text, _scripts) = nf::extract_frame_text(&html, base_url);
+                rec.fetched = true;
+                rec.status = 200;
+                rec.fetch_ms = t0.elapsed().as_secs_f64() * 1000.0;
+                rec.chars = text.chars().count();
+                if text.is_empty() {
+                    rec.skipped = Some("empty");
+                } else {
+                    rec.text = text;
+                }
+                out.push(rec);
+                continue;
+            }
+            rec.kind = "http";
+            // (4) cross-origin: never fetched (documented product rule).
+            if !nf::same_origin(base_url, &resolved) {
+                rec.skipped = Some("cross-origin");
+                out.push(rec);
+                continue;
+            }
+            // (5) budgets: frame count, total wall clock, per-hop deadline.
+            rec.same_origin = true;
+            if max == 0 || fetched_count >= max {
+                rec.skipped = Some("max-frames");
+                out.push(rec);
+                continue;
+            }
+            let elapsed_ms = started.elapsed().as_secs_f64() * 1000.0;
+            let remaining = (budget_ms as f64) - elapsed_ms;
+            if remaining < 50.0 {
+                rec.skipped = Some("budget");
+                out.push(rec);
+                continue;
+            }
+            let hop = deadline_hop.min(std::time::Duration::from_millis(
+                (remaining as u64).max(1),
+            ));
+            fetched_count += 1;
+            let t0 = std::time::Instant::now();
+            let url_for_fetch = resolved.clone();
+            let base_for_fetch = base_url.to_string();
+            let identity_for_fetch = identity.clone();
+            let resp = tokio::task::spawn_blocking(move || {
+                http_get_follow_cfg(
+                    &url_for_fetch,
+                    MAX_SHIM_REDIRECTS,
+                    Some(hop),
+                    &identity_for_fetch,
+                    Some(&base_for_fetch),
+                    kyvelix_net::FetchDest::Iframe,
+                    kyvelix_net::FetchMode::Navigate,
+                    false,
+                )
+            })
+            .await
+            .ok()
+            .flatten();
+            rec.fetch_ms = t0.elapsed().as_secs_f64() * 1000.0;
+            let Some(r) = resp else {
+                rec.skipped = Some("fetch-failed");
+                out.push(rec);
+                continue;
+            };
+            rec.fetched = true;
+            rec.status = r.status;
+            // A redirect that lands cross-origin must not be read into the
+            // parent payload: the document those bytes describe belongs to
+            // another origin. Discard (fail-closed) rather than mix origins.
+            if !nf::same_origin(base_url, &r.final_url) {
+                rec.skipped = Some("redirect-cross-origin");
+                out.push(rec);
+                continue;
+            }
+            if !(200..300).contains(&r.status) {
+                rec.skipped = Some("http-status");
+                out.push(rec);
+                continue;
+            }
+            let ct = shim_doc_content_type(&r.headers).unwrap_or_default();
+            let ct_l = ct.to_ascii_lowercase();
+            if !(ct_l.is_empty()
+                || ct_l.contains("text/html")
+                || ct_l.contains("application/xhtml"))
+            {
+                rec.skipped = Some("not-html");
+                out.push(rec);
+                continue;
+            }
+            if r.body.len() > max_bytes {
+                rec.skipped = Some("too-large");
+                out.push(rec);
+                continue;
+            }
+            let html = String::from_utf8_lossy(&r.body).into_owned();
+            let (text, _scripts) = nf::extract_frame_text(&html, &r.final_url);
+            rec.resolved = r.final_url.clone();
+            rec.chars = text.chars().count();
+            if text.is_empty() {
+                rec.skipped = Some("empty");
+            } else {
+                rec.text = text;
+            }
+            out.push(rec);
+        }
+        out
+    }
+
+    /// KYVELIX-WKA32: `true` when every `<iframe>` of the document has a
+    /// settled contribution (included text, an empty document, or
+    /// `about:blank`) — the only condition under which the tier-0 skip may
+    /// treat a frame-bearing document as final. Anything unknown (cross-origin,
+    /// budget, fetch failure) keeps today's escalating path.
+    fn iframes_all_settled(
+        &self,
+        frames: &[crate::native_fastpath::IframeText],
+        iframe_elements: usize,
+    ) -> bool {
+        if frames.len() != iframe_elements {
+            return false;
+        }
+        frames
+            .iter()
+            .all(|f| f.included() || matches!(f.skipped, Some("empty") | Some("about-blank")))
+    }
+
+    /// KYVELIX-WKA36: fetch the tier-0 CSS visibility sheets.
+    ///
+    /// Product rule (all bounds hard):
+    ///
+    /// * **same-origin only** — the caller has already filtered the URLs with
+    ///   `native_fastpath::vis_sheet_refs`; a redirect that lands cross-origin
+    ///   is rejected too (a sheet from another origin is never read);
+    /// * at most `KYVELIX_VIS_CSS_MAX` sheets (default 2), total CSS bytes
+    ///   `KYVELIX_VIS_CSS_BYTES` (default 512 KiB), wall clock
+    ///   `KYVELIX_VIS_CSS_TIMEOUT_MS` (default 1500 ms);
+    ///   `KYVELIX_BLOCK_VISUAL_RESOURCES=1` refuses the fetch entirely (the
+    ///   W434 strict arms stay at zero requests);
+    /// * a non-`text/css` response is discarded.
+    ///
+    /// The whole set goes through **one** client on **one** blocking task, so
+    /// the phase pays one handshake, not one per sheet. The request shape is
+    /// the navigation client's (`NetClient::new` + `fetch_once`) with the
+    /// persona's browser headers: measured, wikimedia answers 403 to the same
+    /// `load.php` URL when the header set lacks a browser User-Agent, while
+    /// the identical bytes load with the persona headers the document request
+    /// already uses. No redirects are followed (a redirecting sheet is
+    /// dropped, and completeness then withholds the plan).
+    ///
+    /// Returns `(per-spec sheet text, fetched_count, bytes, elapsed_ms)`; the
+    /// vector is aligned with `specs` (`None` = not fetched / unusable), so the
+    /// caller can reassemble the sheets in document order.
+    async fn collect_vis_sheets(
+        &self,
+        target_id: &str,
+        base_url: &str,
+        specs: &[String],
+    ) -> (Vec<Option<String>>, usize, usize, f64) {
+        use crate::native_fastpath as nf;
+        let max = nf::vis_css_max();
+        let total_bytes = nf::vis_css_bytes();
+        let budget_ms = nf::vis_css_timeout_ms();
+        if specs.is_empty() || max == 0 || budget_ms == 0 {
+            return (vec![None; specs.len()], 0, 0, 0.0);
+        }
+        let identity = self.tls_identity_for_target(target_id);
+        // Persona-consistent request headers — the same source the navigation
+        // request uses (hard constraint 3: UA / client hints / TLS identity
+        // never drift), with the stylesheet destination tokens.
+        let headers: Vec<(String, String)> = {
+            let ua = self.effective_user_agent(target_id).await;
+            let profile = *self.active_profile.read().await;
+            let persona = persona_for(profile);
+            let hints = net_dispatch::PersonaHeaders::from_persona(&persona);
+            vec![
+                ("sec-ch-ua".to_string(), hints.sec_ch_ua.clone()),
+                ("sec-ch-ua-mobile".to_string(), hints.sec_ch_ua_mobile.clone()),
+                ("sec-ch-ua-platform".to_string(), hints.sec_ch_ua_platform.clone()),
+                ("Accept-Language".to_string(), chrome_accept_language(&persona.languages)),
+                ("User-Agent".to_string(), ua),
+                ("Accept".to_string(), "text/css,*/*;q=0.1".to_string()),
+                ("Sec-Fetch-Site".to_string(), "same-origin".to_string()),
+                ("Sec-Fetch-Mode".to_string(), "no-cors".to_string()),
+                ("Sec-Fetch-Dest".to_string(), "style".to_string()),
+                ("Referer".to_string(), base_url.to_string()),
+            ]
+        };
+        let started = std::time::Instant::now();
+        let specsv = specs.to_vec();
+        let call = tokio::task::spawn_blocking(move || {
+            Self::fetch_css_many(
+                &specsv,
+                &identity,
+                &headers,
+                std::time::Duration::from_millis(budget_ms.min(1200).max(1)),
+                max,
+                total_bytes,
+            )
+        });
+        let (texts, fetched, bytes) = match tokio::time::timeout(
+            std::time::Duration::from_millis(budget_ms.max(1)),
+            call,
+        )
+        .await
+        {
+            Ok(joined) => joined.unwrap_or((vec![None; specs.len()], 0, 0)),
+            Err(_) => {
+                if std::env::var_os("KYVELIX_VIS_DEBUG").is_some() {
+                    eprintln!("[WKA36] vis fetch-timeout specs={} budget_ms={budget_ms}", specs.len());
+                }
+                (vec![None; specs.len()], 0, 0)
+            }
+        };
+        let elapsed = started.elapsed().as_secs_f64() * 1000.0;
+        (texts, fetched, bytes, elapsed)
+    }
+
+    /// KYVELIX-WKA36: the blocking sheet-fetch batch (one client, bounded).
+    fn fetch_css_many(
+        specs: &[String],
+        identity: &str,
+        headers: &[(String, String)],
+        deadline: std::time::Duration,
+        max: usize,
+        total_bytes: usize,
+    ) -> (Vec<Option<String>>, usize, usize) {
+        let verbose = std::env::var_os("KYVELIX_VIS_DEBUG").is_some();
+        let mut out: Vec<Option<String>> = vec![None; specs.len()];
+        let mut fetched = 0usize;
+        let mut bytes = 0usize;
+        if specs.is_empty() || max == 0 {
+            return (out, 0, 0);
+        }
+        let mut cfg = NetClientConfig {
+            connect_timeout: deadline,
+            read_timeout: deadline,
+            ..Default::default()
+        };
+        cfg.tls.identity = identity.to_string();
+        // KYVELIX-WKA41: the (opt-in) visibility sheet fetch rides the same
+        // process proxy as every other dispatch client; inert when no proxy.
+        crate::proxy_wire::apply_to(&mut cfg);
+        let mut client = match NetClient::new(cfg) {
+            Ok(c) => c,
+            Err(e) => {
+                if verbose {
+                    eprintln!("[WKA36] vis client-error err={e}");
+                }
+                return (out, 0, 0);
+            }
+        };
+        let started = std::time::Instant::now();
+        for (idx, spec) in specs.iter().enumerate() {
+            if fetched >= max || started.elapsed() >= deadline {
+                break;
+            }
+            let parsed = match url::Url::parse(spec) {
+                Ok(u) => u,
+                Err(e) => {
+                    if verbose {
+                        eprintln!("[WKA36] vis bad-url url={spec} err={e}");
+                    }
+                    continue;
+                }
+            };
+            let mut req = kyvelix_net::h1::Request::get(parsed);
+            for (n, v) in headers {
+                req.headers.append(n.clone(), v.clone());
+            }
+            let r = match client.fetch_once(&req) {
+                Ok(r) => r,
+                Err(e) => {
+                    if verbose {
+                        eprintln!("[WKA36] vis net-error url={spec} err={e}");
+                    }
+                    continue;
+                }
+            };
+            if !(200..300).contains(&r.status) {
+                if verbose {
+                    eprintln!("[WKA36] vis http-status url={spec} status={}", r.status);
+                }
+                continue;
+            }
+            // A redirecting sheet would need following; net's fetch_once
+            // returns the 3xx itself, which the 2xx check above rejects.
+            let ct = r
+                .headers
+                .get("Content-Type")
+                .unwrap_or("")
+                .to_ascii_lowercase();
+            if !(ct.is_empty() || ct.contains("text/css") || ct.contains("text/plain")) {
+                if verbose {
+                    eprintln!("[WKA36] vis not-css url={spec} ct={ct}");
+                }
+                continue;
+            }
+            if bytes.saturating_add(r.body.len()) > total_bytes {
+                if verbose {
+                    eprintln!(
+                        "[WKA36] vis over-bytes url={spec} len={} used={bytes} cap={total_bytes}",
+                        r.body.len()
+                    );
+                }
+                continue;
+            }
+            bytes = bytes.saturating_add(r.body.len());
+            let css = String::from_utf8_lossy(&r.body).into_owned();
+            if css.trim().is_empty() {
+                if verbose {
+                    eprintln!("[WKA36] vis empty-body url={spec}");
+                }
+                continue;
+            }
+            if verbose {
+                eprintln!("[WKA36] vis fetched url={spec} status={} bytes={}", r.status, css.len());
+            }
+            out[idx] = Some(css);
+            fetched += 1;
+        }
+        (out, fetched, bytes)
+    }
+
+    /// KYVELIX-WKA32: merge the cached frame texts of `tid` into an extraction
+    /// reply (`Kyvelix.extract` on a materialized/escalated document re-walks
+    /// the arena, which never contains frame documents). No-op — and the reply
+    /// bytes stay identical — when the document carried no frame text.
+    async fn merge_iframe_texts_into_reply(&self, tid: &str, v: &mut Value) {
+        let frames = self
+            .iframe_texts
+            .read()
+            .await
+            .get(tid)
+            .cloned()
+            .unwrap_or_default();
+        if frames.iter().all(|f| !f.included()) {
+            return;
+        }
+        let Some(o) = v.as_object_mut() else { return };
+        if let Some(Value::String(text)) = o.get_mut("text") {
+            crate::native_fastpath::merge_iframe_text(text, &frames);
+        }
+        o.insert(
+            "iframes".to_string(),
+            crate::native_fastpath::iframe_summary(&frames),
+        );
+    }
+
+    /// KYVELIX-WKA32: OPT-IN bounded lazy reveal (`KYVELIX_LAZY_REVEAL=1`).
+    ///
+    /// Runs ONCE per document, on the first `Kyvelix.extract`: materialize the
+    /// shim when the document is still deferred (tier-0 skip / W431A defer —
+    /// this is what executes the page's own scripts), then scroll to the
+    /// bottom in `KYVELIX_LAZY_STEPS` viewport steps, pumping the page's timer
+    /// queue between steps so lazy observers can issue their loads, all inside
+    /// a hard `KYVELIX_LAZY_MAX_MS` wall clock. The caller then re-extracts
+    /// from the synced arena, so whatever the page rendered appears in the
+    /// text.
+    ///
+    /// This is the expensive lane by construction (it pays the whole JS path
+    /// tier-0 exists avoid), which is why it is default OFF.
+    async fn reveal_lazy_content(
+        &self,
+        target_id: &str,
+    ) -> crate::native_fastpath::LazyRevealStats {
+        use crate::native_fastpath as nf;
+        let mut st = nf::LazyRevealStats {
+            enabled: true,
+            ..Default::default()
+        };
+        let t0 = std::time::Instant::now();
+        let shared_opt = self.js_runtimes.read().await.get(target_id).cloned();
+        let Some(shared) = shared_opt else {
+            st.stop = "no-realm".to_string();
+            return st;
+        };
+        let steps = nf::lazy_steps();
+        let max_ms = nf::lazy_max_ms();
+        let step_wait = nf::lazy_step_wait_ms();
+        // Materialize the deferred shim under the JS lane + world lock (the
+        // same lock order as every other materializer).
+        {
+            let _lane = self.js_lane_guard(target_id).await;
+            let mut locked = shared.lock().await;
+            if self
+                .native_pending
+                .read()
+                .unwrap_or_else(|e| e.into_inner())
+                .contains_key(target_id)
+            {
+                st.materialized = true;
+                self.materialize_pending_js_document(target_id, &mut locked);
+            }
+        }
+        for step in 1..=steps {
+            let spent = t0.elapsed().as_millis() as u64;
+            if spent >= max_ms {
+                st.stop = "budget".to_string();
+                break;
+            }
+            let left = max_ms.saturating_sub(spent).max(1);
+            {
+                let _lane = self.js_lane_guard(target_id).await;
+                let mut locked = shared.lock().await;
+                let _ = ky_nav_bounded_eval(
+                    &mut *locked.context,
+                    &nf::lazy_scroll_eval(step),
+                    "ky-wka32-lazy-scroll",
+                    Some(left),
+                    true,
+                );
+            }
+            st.steps = step;
+            // Let the page's observers/loaders run: pump the job queue in
+            // short slices instead of sleeping with no pump (a plain sleep
+            // would reveal nothing — the prelude's timers only advance when
+            // pumped).
+            let until = std::time::Instant::now() + std::time::Duration::from_millis(step_wait);
+            while std::time::Instant::now() < until {
+                if !self
+                    .native_pending
+                    .read()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .is_empty()
+                {
+                    // A concurrent navigation staged a new document; stop.
+                    st.stop = "superseded".to_string();
+                    break;
+                }
+                {
+                    let _lane = self.js_lane_guard(target_id).await;
+                    let mut locked = shared.lock().await;
+                    // The shim's timer queue is what a lazy loader waits on,
+                    // and only the prelude's `__kyvelix_pump_timers` drains it
+                    // (a bare `run_jobs` never fires a `setTimeout`). The
+                    // navigation deadline deliberately does NOT gate this
+                    // pump: the reveal is an explicit opt-in pass with its own
+                    // hard budget (`KYVELIX_LAZY_MAX_MS`), and it usually runs
+                    // after the page's navigation budget has already elapsed.
+                    let left_ms = (max_ms.saturating_sub(
+                        t0.elapsed().as_millis() as u64,
+                    ))
+                    .max(50);
+                    let _ = ky_nav_bounded_eval(
+                        &mut *locked.context,
+                        KY_PUMP_ONCE_JS,
+                        "ky-wka32-lazy-pump",
+                        Some(left_ms),
+                        true,
+                    );
+                    let _ = locked.event_loop.pump();
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+                if t0.elapsed().as_millis() as u64 >= max_ms {
+                    break;
+                }
+            }
+            if !st.stop.is_empty() {
+                break;
+            }
+        }
+        st.extra_ms = t0.elapsed().as_secs_f64() * 1000.0;
+        st.ran = true;
+        st
+    }
+
+    /// KYVELIX-WKA32: extract-time top-up sweep for frames that only exist
+    /// AFTER page JS ran (a script-created `<iframe>` — w3schools' tryit result
+    /// pane, embedded apps). At commit time such a frame is not in the arena,
+    /// so it has no cached text; when the escalated lane re-extracts, the
+    /// synced arena DOES contain the element. Anything not already cached is
+    /// collected here under the same same-origin rule and the same budgets,
+    /// so a frame is fetched at most once per document.
+    async fn sync_iframe_texts(
+        &self,
+        tid: &str,
+        base_url: Option<&str>,
+        holder: &Arc<crate::native_dom::DocHolder>,
+    ) {
+        use crate::native_fastpath as nf;
+        if !nf::iframes_enabled() || !nf::textfirst_enabled() {
+            return;
+        }
+        let specs = holder.with_document(|doc| nf::iframe_specs(doc));
+        if specs.is_empty() {
+            return;
+        }
+        let cached = self
+            .iframe_texts
+            .read()
+            .await
+            .get(tid)
+            .cloned()
+            .unwrap_or_default();
+        let missing: Vec<(String, Option<String>)> = specs
+            .iter()
+            .filter(|(src, srcdoc)| {
+                let want_srcdoc = srcdoc.is_some();
+                !cached
+                    .iter()
+                    .any(|f| &f.src == src && (f.kind == "srcdoc") == want_srcdoc)
+            })
+            .cloned()
+            .collect();
+        if missing.is_empty() {
+            return;
+        }
+        let base = match base_url {
+            Some(b) if !b.is_empty() => b.to_string(),
+            _ => self
+                .targets
+                .read()
+                .await
+                .get(tid)
+                .map(|m| m.url.clone())
+                .unwrap_or_default(),
+        };
+        let fresh = self.collect_iframe_texts(tid, &base, &missing).await;
+        if fresh.iter().any(|f| f.included()) || !cached.is_empty() {
+            let mut all = cached;
+            all.extend(fresh);
+            self.iframe_texts
+                .write()
+                .await
+                .insert(tid.to_string(), all);
+        }
+    }
+
     /// KYVELIX-W431A: `Kyvelix.extract` — native extraction of the current
     /// document from the Rust arena (no JS DOM shim, no materialization).
     ///
@@ -7510,11 +8531,40 @@ impl Dispatcher {
             .get(&tid)
             .map(|m| m.url.clone())
             .filter(|u| !u.is_empty());
-        let pending = self
+        let mut pending = self
             .native_pending
             .read()
             .unwrap_or_else(|e| e.into_inner())
             .contains_key(&tid);
+        // KYVELIX-WKA32: OPT-IN bounded lazy reveal (default OFF). One pass per
+        // document, whatever state it is in: a still-deferred document is
+        // materialized first (that is what makes the reveal cost the whole JS
+        // path), an already-materialized one is just scrolled. Afterwards the
+        // arena lane below re-extracts the revealed DOM.
+        let mut __lazy_note: Option<crate::native_fastpath::LazyRevealStats> = None;
+        if crate::native_fastpath::lazy_reveal_enabled() {
+            let seen = self.lazy_reveal.read().await.contains_key(&tid);
+            if !seen {
+                let before = self
+                    .native_extractions
+                    .read()
+                    .await
+                    .get(&tid)
+                    .map(|e| e.text.chars().count())
+                    .unwrap_or(0);
+                let mut st = self.reveal_lazy_content(&tid).await;
+                st.chars_before = before;
+                self.lazy_reveal.write().await.insert(tid.clone(), st.clone());
+                __lazy_note = Some(st);
+                pending = self
+                    .native_pending
+                    .read()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .contains_key(&tid);
+            } else if let Some(st) = self.lazy_reveal.read().await.get(&tid) {
+                __lazy_note = Some(st.clone());
+            }
+        }
         let has_option_params = [
             "include_text", "includeText", "include_attrs", "includeAttrs",
             "include_links", "includeLinks", "only_visible", "onlyVisible",
@@ -7526,13 +8576,59 @@ impl Dispatcher {
         .any(|k| params.get(*k).is_some());
         if pending && !has_option_params {
             if let Some(ext) = self.native_extractions.read().await.get(&tid) {
-                let v = crate::native_fastpath::with_deferred_flag(
+                let mut v = crate::native_fastpath::with_deferred_flag(
                     crate::native_fastpath::extraction_json_with_base(
                         ext,
                         default_base.as_deref(),
                     ),
                     true,
                 );
+                // KYVELIX-WKA32: the cached extraction already carries the
+                // same-origin frame text (merged at commit); publish WHAT was
+                // added so a caller can see the frame contribution. Documents
+                // with no frame text keep the exact WKA27 reply.
+                let frames = self
+                    .iframe_texts
+                    .read()
+                    .await
+                    .get(&tid)
+                    .cloned()
+                    .unwrap_or_default();
+                let lazy_note = __lazy_note.clone();
+                if let Some(o) = v.as_object_mut() {
+                    if frames.iter().any(|f| f.included()) {
+                        o.insert(
+                            "iframes".to_string(),
+                            crate::native_fastpath::iframe_summary(&frames),
+                        );
+                    }
+                    if let Some(st) = lazy_note {
+                        if st.ran {
+                            o.insert("lazy_reveal".to_string(), st.to_json());
+                        }
+                    }
+                }
+                // KYVELIX-WKA35: a tier-0 skip that relied on an SSR/hydration
+                // payload publishes the payload-derived content as the W714A
+                // `json` member plus a `payload_text` marker. The visible
+                // `text` stays the SSR text — payload strings are never mixed
+                // into it, so text fidelity stays honest.
+                if want_json {
+                    if let Some(j) = self.tier0_payload.read().await.get(&tid).cloned() {
+                        if !j.is_empty() {
+                            let visible = v
+                                .get("text")
+                                .and_then(Value::as_str)
+                                .map(|s| s.chars().count())
+                                .unwrap_or(0);
+                            if let Some(o) = v.as_object_mut() {
+                                let pb = j.payload_bytes();
+                                o.insert("json".to_string(), j.to_json(visible, pb));
+                                o.insert("payload_text".to_string(), Value::Bool(true));
+                            }
+                        }
+                    }
+                }
                 // KYVELIX-W766A: deferred-path extraction timing.
                 let chars = v
                     .get("text")
@@ -7556,8 +8652,13 @@ impl Dispatcher {
             .get(&tid)
             .cloned()
             .ok_or_else(|| "No target document".to_string())?;
-        holder
-            .with_document(|doc| {
+        // KYVELIX-WKA32: frames created by page JS appear in the arena only
+        // now — top up their text (same-origin only, budgeted) before the
+        // walk so the reply can include it.
+        self.sync_iframe_texts(&tid, default_base.as_deref(), &holder)
+            .await;
+        let mut __v = holder
+            .with_document(|doc| -> Result<Value, String> {
                 let mut v = crate::native_fastpath::extract_doc_json(doc, params, default_base.clone())?;
                 // KYVELIX-W714A: same payload scan on the synced arena, so a
                 // script page (the SSR/SPA case this exists for) gets `json`.
@@ -7577,17 +8678,150 @@ impl Dispatcher {
                 }
                 Ok(v)
             })
-            .map(|v| crate::native_fastpath::with_deferred_flag(v, pending))
-            .map(|v| {
-                // KYVELIX-W766A: the extraction walk's cost (W746A H6).
-                let chars = v
-                    .get("text")
-                    .and_then(Value::as_str)
-                    .map(|s| s.chars().count() as u64)
-                    .unwrap_or(0);
-                ky_phase_note_extract(&tid, __t_extract.elapsed().as_micros() as u64, chars);
-                v
-            })
+            .map(|v| crate::native_fastpath::with_deferred_flag(v, pending))?;
+        // KYVELIX-WKA32: the arena never holds frame documents, so a
+        // re-walk (materialized/escalated target) re-joins the frame texts
+        // read at commit time. No frame text ⇒ the value is unchanged.
+        self.merge_iframe_texts_into_reply(&tid, &mut __v).await;
+        // KYVELIX-WKA34: TIER-0 TEXT FREEZE — a tier-0 document never shrinks.
+        //
+        // A tier-0 `skipped` document promised its pre-JS text as the product
+        // (`Kyvelix.ready` answers `ready:true, reason:"tier0"`, "final by
+        // construction"). But the deferred shim is materialized on the first
+        // JS/DOM touch — and every real client (Playwright, Puppeteer,
+        // Selenium) polls `document.readyState` — which runs the page's own
+        // hydration. On the Pages-Router wipe class the page DELETES its
+        // server-rendered text at that point: measured on the same pin, same
+        // URL, same fetched bytes, react.dev tier-0 **8,070 → 0 chars** and
+        // bbc.com/news **7,759 → 0 chars** once the JS DOM was touched, while
+        // the fetched document is byte-identical to Chrome's (react.dev
+        // 252,513 B / bbc 374,793 B = our tier-0 `html_len` exactly) and the
+        // offline parse of *Chrome's* bytes reproduces the tier-0 text
+        // byte-for-byte (sha 597238e2… / fe595021…). So the loss is ours and
+        // it is client-behaviour-dependent — the worst kind for a scraper.
+        //
+        // Rule (KYVELIX-WKA59): a tier-0-SKIPPED document serves its frozen
+        // tier-0 extraction ALWAYS — the skip promised that the pre-JS text is
+        // the product, and that extraction is the visibility-filtered one. An
+        // ESCALATED target serves whichever text is longer (WKA53), so an
+        // escalation can never shrink the text either. The reply shape is the
+        // same W431A/WKA27 deferred reply (`deferred_js_dom:false`), and a
+        // live `json` payload block, when one was built, is preserved.
+        //
+        // KYVELIX-WKA53: the freeze is NOT gated on `skipped` any more. An
+        // ESCALATED target must never serve less text than its own pre-JS
+        // arena either: asos.com escalated and answered 1,566 ch where the
+        // tier-0 parse of the same bytes had 1,590 (the W723A deadline cut
+        // hydration mid-flight), and a page whose JS wipes the SSR tree
+        // answered 0 where tier-0 had 326 (sephora). `st.tier0_chars > 0`
+        // makes `max(live, tier-0)` the rule for both lanes; the tier-0
+        // extraction is kept for escalated targets for exactly this reason
+        // (see the `!st.skipped` arm of the gate below).
+        //
+        // "Canonical" = `{}`, an explicit `only_visible: true` (the default
+        // visible-text extraction) or `ssr_json` (a reply-shape option that
+        // only adds the `json` member — see WKA53 below). Any other option —
+        // `only_visible:false`, `max_text_len`, `exclude_selectors`, … —
+        // changes the text on purpose, so the freeze never overrides it.
+        let __wka34_canonical = match params.as_object() {
+            None => true,
+            Some(o) => o.iter().all(|(k, v)| match k.as_str() {
+                "only_visible" | "onlyVisible" => v.as_bool() != Some(false),
+                // KYVELIX-WKA53: `ssr_json` is a REPLY-SHAPE option — it only
+                // adds the W714A `json` payload member, it never shapes
+                // `text` — so the freeze must still apply. `kyvelix scrape`
+                // (the shipped text scraper CLI) sends `{ssr_json:true}`, and
+                // without this the product path silently bypassed
+                // `max(live, tier-0)`: sephora.com escalated and answered
+                // 0 ch where its tier-0 arena had 326.
+                "ssr_json" | "ssrJson" => true,
+                _ => false,
+            }),
+        };
+        if __wka34_canonical {
+            let frozen = self.textfirst.read().await.get(&tid).cloned();
+            if let Some(st) = frozen {
+                if st.tier0_chars > 0 {
+                    let live_chars = __v
+                        .get("text")
+                        .and_then(Value::as_str)
+                        .map(|s| s.chars().count())
+                        .unwrap_or(0);
+                    // KYVELIX-WKA59: a tier-0-SKIPPED document's text is
+                    // AUTHORITATIVE, not merely a floor. The skip is a promise
+                    // that no page JS will shape the product, and the cached
+                    // tier-0 extraction is the one built while the WKA36
+                    // visibility plan was applied (wiki: 9,931 ch, precision
+                    // 0.9747). Once a client materialises the deferred JS DOM
+                    // (any `document.readyState` poll — `kyvelix scrape` does
+                    // exactly that) the live walk returns the PRISTINE parse
+                    // (14,502 ch, precision 0.6785), and a length-only
+                    // comparison handed the operator the unfiltered text.
+                    // So: skipped ⇒ always serve the frozen tier-0 extraction;
+                    // escalated ⇒ `max(live, tier-0)` (WKA53's rule, so an
+                    // escalation never shrinks the text).
+                    if st.skipped || live_chars < st.tier0_chars {
+                        let cached = self.native_extractions.read().await.get(&tid).cloned();
+                        if let Some(ext) = cached {
+                            let mut fz = crate::native_fastpath::with_deferred_flag(
+                                crate::native_fastpath::extraction_json_with_base(
+                                    &ext,
+                                    default_base.as_deref(),
+                                ),
+                                false,
+                            );
+                            if let (Some(src), Some(dst)) =
+                                (__v.get("json").cloned(), fz.as_object_mut())
+                            {
+                                dst.insert("json".to_string(), src);
+                            }
+                            if std::env::var_os("KYVELIX_TEXTFIRST_DEBUG").is_some() {
+                                eprintln!(
+                                    "[WKA34] text-freeze target={} url={} live={} tier0={} served=frozen",
+                                    tid, st.url, live_chars, st.tier0_chars
+                                );
+                            }
+                            __v = fz;
+                        }
+                    }
+                }
+            }
+        }
+        {
+            // KYVELIX-W766A: the extraction walk's cost (W746A H6).
+            let chars = __v
+                .get("text")
+                .and_then(Value::as_str)
+                .map(|s| s.chars().count() as u64)
+                .unwrap_or(0);
+            // KYVELIX-WKA32: publish the reveal pass (cost + gain) when one ran.
+            if let Some(mut st) = __lazy_note.clone() {
+                if st.ran {
+                    st.chars_after = chars as usize;
+                    if let Some(o) = __v.as_object_mut() {
+                        o.insert(
+                            "lazy_reveal".to_string(),
+                            st.to_json(),
+                        );
+                    }
+                }
+            }
+            ky_phase_note_extract(&tid, __t_extract.elapsed().as_micros() as u64, chars);
+        }
+        Ok(__v)
+    }
+
+    /// KYVELIX-WKA34: the frozen tier-0 extraction of a `skipped` target — the
+    /// text the tier-0 gate promised as the product (see the text-freeze block
+    /// in `native_extract`). `None` when the document was not tier-0 skipped or
+    /// its cached extraction is gone.
+    async fn wka34_frozen_tier0(&self, tid: &str) -> Option<(String, String, usize)> {
+        let st = self.textfirst.read().await.get(tid).cloned()?;
+        if !st.skipped || st.tier0_chars == 0 {
+            return None;
+        }
+        let ext = self.native_extractions.read().await.get(tid).cloned()?;
+        Some((ext.title().to_string(), ext.text.to_string(), st.tier0_chars))
     }
 
     /// KYVELIX-W468A: native readiness probe — answers from the Rust arena /
@@ -7685,6 +8919,23 @@ impl Dispatcher {
                     )
                 })?
         };
+        // KYVELIX-WKA34: a tier-0-skipped document answers readiness with the
+        // text it was promised — never the wiped post-hydration DOM (a client
+        // that polls `document.readyState` materializes the shim, and the
+        // Pages-Router wipe class deletes its own server-rendered text).
+        let (title, text) = if pending {
+            (title, text)
+        } else {
+            match self.wka34_frozen_tier0(&tid).await {
+                // KYVELIX-WKA59: a tier-0-SKIPPED document's text is
+                // authoritative (the visibility-filtered pre-JS extraction),
+                // not just a longer-is-better candidate — `ready` is what
+                // `kyvelix scrape` polls, so this is the path an operator's
+                // text actually comes from.
+                Some((ft, fx, _n)) => (ft, fx),
+                _ => (title, text),
+            }
+        };
         let found = marker.is_empty() || title.contains(marker) || text.contains(marker);
         // KYVELIX-W751A: the readiness barrier used to answer `ready:false`
         // for EVERY document that carried a <script> element — including a
@@ -7760,6 +9011,26 @@ impl Dispatcher {
         } else {
             ""
         };
+        // KYVELIX-WKA27: a tier-0 text-first SKIP is settled by construction —
+        // no page JS will ever run for that document, so its text is final the
+        // moment the commit returned. Reporting it `ready:true` (instead of the
+        // deferred blank realm's `readyState`) is what lets a caller take the
+        // no-JS path; `textfirst` marks that the answer came from the tier-0
+        // gate rather than a realm readyState probe. Absent (kill switch, small
+        // page, escalation) the reply below is byte-identical to W751A.
+        let tier0_skip = self
+            .textfirst
+            .read()
+            .await
+            .get(&tid)
+            .map(|s| s.skipped)
+            .unwrap_or(false);
+        let (ready, reason_owned) = if tier0_skip {
+            (true, "tier0".to_string())
+        } else {
+            (ready, reason.to_string())
+        };
+        let reason: &str = reason_owned.as_str();
         // KYVELIX-W766A: one poll per `Kyvelix.ready` call; the first
         // `ready:true` closes the hydration window (`ready − dcl`).
         ky_phase_note_ready(&tid, ready);
@@ -7781,6 +9052,8 @@ impl Dispatcher {
             "frames_pending": frames_pending,
             "ready_state": ready_state,
             "deadline": deadline,
+            // KYVELIX-WKA27: the tier-0 gate answered this poll (no JS ran).
+            "textfirst": tier0_skip,
         }))
     }
 
@@ -8211,6 +9484,11 @@ impl Dispatcher {
                 let __ky_phase_tid = target_id.to_string();
                 let join = tokio::task::spawn_blocking(move || -> Result<(kyvelix_net::h1::Response, String, Vec<(String, kyvelix_net::h1::Response)>, Vec<kyvelix_net::cookies::Cookie>), NetError> {
                 let mut cfg = NetClientConfig::default();
+                // KYVELIX-WKA41: the document fetch carries the process proxy
+                // (CONNECT for https, absolute-form for http) so a rotated
+                // proxy is used consistently for this page load. Inert
+                // (proxy: None) when no `--proxy`/`KYVELIX_PROXY` is set.
+                crate::proxy_wire::apply_to(&mut cfg);
                 cfg.tls.identity = identity_attempt;
                 cfg.tls.persona_profile = tls_persona;
                 // KYVELIX-W691A: ONE client for every attempt, so the TLS
@@ -9127,6 +10405,134 @@ impl Dispatcher {
                     .unwrap_or_else(|| "about:blank".to_string())
             }))
             .collect();
+        // KYVELIX-WKA36: TIER-0 CSS VISIBILITY.
+        //
+        // WKA30's fidelity audit found the one systematic text defect:
+        // extraction resolved only *inline* styles, so class-hidden dropdowns
+        // / mega-menus / language lists stayed in the payload (wiki precision
+        // 0.635, github 0.491). Tier-0 runs no page JS, so reading a bounded
+        // set of **same-origin** stylesheets is nearly free. `css::visplan`
+        // (WKA16) evaluates the hiding rules, and the plan is written as
+        // synthetic inline declarations that the existing `dom` extraction
+        // walk already honours. It is reverted immediately after the tier-0
+        // decision, so page JS / native DOM / CDP attribute reads never see
+        // it. Fast path: no hiding rule ⇒ nothing parsed, nothing mutated.
+        let mut __wka36_applied: Option<crate::native_fastpath::VisApplied> = None;
+        {
+            use crate::native_fastpath as nf;
+            let __wka36_html = mime.eq_ignore_ascii_case("text/html")
+                || mime.eq_ignore_ascii_case("application/xhtml+xml");
+            if __extract
+                && __wka36_html
+                && nf::textfirst_enabled()
+                && nf::vis_enabled()
+            {
+                let __wka36_t0 = std::time::Instant::now();
+                let (refs, screen_links) = nf::vis_sheet_refs(&doc, final_url);
+                let mut stats = nf::VisStats::default();
+                let mut external: Vec<String> = Vec::new();
+                for r in &refs {
+                    match r {
+                        nf::VisSheetRef::Inline(_) => stats.inline_sheets += 1,
+                        nf::VisSheetRef::External(u) => external.push(u.clone()),
+                    }
+                }
+                stats.external_sheets = external.len();
+                // Stylesheet links whose rules this engine cannot see
+                // (cross-origin, or a same-origin sheet over the fetch cap).
+                let unknown = screen_links.saturating_sub(external.len());
+                let max = nf::vis_css_max();
+                let partial_ok = nf::vis_partial_enabled();
+                let want_fetch = nf::vis_fetch_enabled()
+                    && !block_visual_resources()
+                    && !external.is_empty()
+                    && max > 0
+                    && nf::vis_css_timeout_ms() > 0
+                    && html.len() >= nf::min_bytes();
+                let within_cap = external.len() <= max;
+                // No fetch when the cascade can never be complete (a
+                // cross-origin sheet is unfetchable) and partial application
+                // is off: the bytes would be read only to be discarded.
+                let do_fetch =
+                    want_fetch && (within_cap || partial_ok) && (unknown == 0 || partial_ok);
+                stats.skip = if !nf::vis_fetch_enabled() {
+                    Some("disabled")
+                } else if block_visual_resources() {
+                    Some("block-visual")
+                } else if max == 0 || nf::vis_css_timeout_ms() == 0 {
+                    Some("no-max")
+                } else if html.len() < nf::min_bytes() {
+                    Some("small-doc")
+                } else if !within_cap && !partial_ok {
+                    Some("over-cap")
+                } else if external.is_empty() && unknown > 0 {
+                    Some("cross-origin-only")
+                } else {
+                    None
+                };
+                let mut fetched_texts: Vec<Option<String>> = vec![None; external.len()];
+                if do_fetch {
+                    let (texts, n, bytes, ms) = self
+                        .collect_vis_sheets(target_id, final_url, &external)
+                        .await;
+                    fetched_texts = texts;
+                    stats.fetched = n;
+                    stats.fetched_bytes = bytes;
+                    stats.fetch_ms = ms;
+                }
+                // **Cascade completeness is the gate.** A plan is only applied
+                // when every screen stylesheet of the document is represented
+                // (all same-origin sheets fetched, no cross-origin sheet). A
+                // missing sheet may re-show text an inline/fetched rule hides:
+                // measured on mdn (20 sheets, cap 2) the inline-only plan cost
+                // 0.27 bigram recall because the unfetched sheets override it.
+                // `KYVELIX_VIS_CSS_PARTIAL=1` opts into the measured partial
+                // variant (diagnostics/experiments only).
+                let cascade_complete = stats.fetched == external.len() && unknown == 0;
+                let apply_any = cascade_complete || partial_ok;
+                if !apply_any && stats.skip.is_none() {
+                    stats.skip = Some(if unknown > 0 { "unknown-sheets" } else { "incomplete-set" });
+                }
+                // Sheets in document order: an inline block between two links
+                // must keep its cascade position.
+                let mut sheets: Vec<String> = if apply_any {
+                    Vec::with_capacity(stats.inline_sheets + stats.fetched)
+                } else {
+                    Vec::new()
+                };
+                if apply_any {
+                    let mut ext_i = 0usize;
+                    for r in refs {
+                        match r {
+                            nf::VisSheetRef::Inline(t) => sheets.push(t),
+                            nf::VisSheetRef::External(_) => {
+                                if let Some(Some(t)) = fetched_texts.get(ext_i) {
+                                    sheets.push(t.clone());
+                                }
+                                ext_i += 1;
+                            }
+                        }
+                    }
+                }
+                stats.partial = !external.is_empty() && stats.fetched < external.len();
+                let opts = nf::vis_scan_options(Some(final_url));
+                let applied = nf::apply_vis_plan(&mut doc, &sheets, &opts);
+                stats.apply_ms =
+                    (__wka36_t0.elapsed().as_secs_f64() * 1000.0) - stats.fetch_ms;
+                stats.plan_nodes = applied.plan.nodes.len();
+                stats.pruned = applied.pruned();
+                stats.visibility_hidden = applied.plan.visibility_hidden_count();
+                stats.fast_path = applied.plan.fast_path;
+                stats.capped = applied.plan.capped;
+                stats.nested_unresolved = applied.plan.nested_unresolved;
+                if std::env::var_os("KYVELIX_VIS_DEBUG").is_some() {
+                    eprintln!("{}", stats.debug_line(final_url));
+                }
+                if applied.applied {
+                    __wka36_applied = Some(applied);
+                }
+            }
+        }
         // KYVELIX-W431A: native extraction fast path (extraction mode only).
         //
         // Decide ONCE, on the Rust arena, whether this navigation can be
@@ -9185,6 +10591,233 @@ impl Dispatcher {
                 }
             }
         }
+        // KYVELIX-WKA27: TIER-0 TEXT-FIRST EXTRACTION + SUFFICIENCY GATE.
+        //
+        // The document is parsed into the Rust arena by now, so the extraction
+        // is run immediately — no JS world, no page script, no subresource —
+        // and `t_first_text_ms` is recorded. When the pre-JS text is
+        // sufficient on its own (the gate below) the ENTIRE commit/JS path is
+        // skipped: the navigation is committed exactly like the W431A deferred
+        // fast path, so no first-party bundle is fetched and no page script
+        // runs; a later JS/DOM observer still materializes the shim on demand.
+        // This is where aliexpress' 18.6 s of hydration goes away: its text is
+        // already in the server-rendered HTML.
+        //
+        // `KYVELIX_TEXTFIRST=0` restores the pre-WKA27 behaviour byte-for-byte
+        // (no extraction walk here, no gate, no skip).
+        // KYVELIX-WKA32: frame text and the lazy-reveal record belong to the
+        // document that produced them. Drop the PREVIOUS navigation's entries
+        // here (before this document collects its own), so a new document can
+        // never be served text from the old page's iframes.
+        self.iframe_texts.write().await.remove(target_id);
+        self.lazy_reveal
+            .write()
+            .await
+            .remove(target_id);
+        let mut __wka27_skip = false;
+        let mut __wka27_stats: Option<crate::native_fastpath::TextFirstStats> = None;
+        // KYVELIX-WKA35: payload-derived text, set only when a thin-visible
+        // framework page is judged sufficient from its embedded payload.
+        let mut __wka35_payload: Option<crate::ssr_json::SsrJson> = None;
+        // Escalation-stop counters (written by the script loops far below,
+        // published with the event at the end of the commit).
+        let mut __wka27_peak_text: usize = 0;
+        let mut __wka27_plateau_stopped = false;
+        let mut __wka27_probes: u32 = 0;
+        if __extract && __w431_html && crate::native_fastpath::textfirst_enabled() {
+            let __wka27_ext: Option<Arc<dom::NativeExtractionCompact>> =
+                match __w431_extraction.clone() {
+                    Some(e) => Some(e),
+                    None => {
+                        let __wka27_opts = dom::NativeExtractOptions {
+                            base_url: Some(final_url.to_string()),
+                            ..Default::default()
+                        };
+                        dom::extract_document_compact(&doc, &__wka27_opts)
+                            .ok()
+                            .map(Arc::new)
+                    }
+                };
+            if let Some(ext) = __wka27_ext {
+                // KYVELIX-WKA32: same-origin `<iframe>` text joins the parent
+                // payload here, before the gate decides — so a page whose
+                // content lives in frames (docs demos, embedded apps) is
+                // judged on its REAL text and can take the no-JS path.
+                // Cross-origin frames are never fetched; any unresolved frame
+                // keeps the document on today's escalating path.
+                let mut __wka32_frames: Vec<crate::native_fastpath::IframeText> = Vec::new();
+                let ext = if iframe_srcs.is_empty()
+                    || !crate::native_fastpath::iframes_enabled()
+                {
+                    ext
+                } else {
+                    let __wka32_specs = crate::native_fastpath::iframe_specs(&doc);
+                    __wka32_frames = self
+                        .collect_iframe_texts(target_id, final_url, &__wka32_specs)
+                        .await;
+                    if __wka32_frames.iter().any(|f| f.included()) {
+                        let mut owned = (*ext).clone();
+                        crate::native_fastpath::merge_iframe_text(
+                            &mut owned.text,
+                            &__wka32_frames,
+                        );
+                        Arc::new(owned)
+                    } else {
+                        ext
+                    }
+                };
+                {
+                    let mut map = self.iframe_texts.write().await;
+                    if __wka32_frames.is_empty() {
+                        map.remove(target_id);
+                    } else {
+                        map.insert(target_id.to_string(), __wka32_frames.clone());
+                    }
+                }
+                let __wka27_sig = crate::native_fastpath::signals_from_extraction(&ext, html);
+                // KYVELIX-WKA35: a thin-visible document that carries a
+                // recognised framework SSR/hydration payload may still be
+                // sufficient — its content lives in `__NEXT_DATA__`/`__next_f`
+                // (RSC)/`__NUXT__`/`__INITIAL_STATE__`, not in the visible
+                // text. Only then is the payload scanned (ordinary pages never
+                // pay for it), and only the payload's own content characters
+                // count toward sufficiency. KYVELIX-WKA53: JSON-LD is not a
+                // framework hint any more (SEO metadata is not page content —
+                // sephora.com was skipped on 2,208 ch of schema.org).
+                let mut __wka35_payload_chars = 0usize;
+                let __wka35_base = crate::native_fastpath::tier0_gate_with(
+                    &__wka27_sig,
+                    &ext.text,
+                    crate::native_fastpath::tier0_min_chars(),
+                    crate::native_fastpath::tier0_min_ratio(),
+                );
+                if crate::native_fastpath::payload_text_enabled()
+                    && __wka27_sig.payload_hint
+                    && crate::native_fastpath::framework_payload_hint(html)
+                    && __wka27_sig.text_len >= crate::native_fastpath::PAYLOAD_ACCEPT_MIN_VISIBLE
+                    && matches!(
+                        __wka35_base,
+                        crate::native_fastpath::GateVerdict::ThinChars
+                            | crate::native_fastpath::GateVerdict::ThinRatio
+                            | crate::native_fastpath::GateVerdict::PayloadShell
+                    )
+                {
+                    let j = crate::ssr_json::from_document(&doc);
+                    __wka35_payload_chars = j.framework_content_chars();
+                    if __wka35_payload_chars
+                        >= crate::native_fastpath::payload_text_min_chars()
+                    {
+                        __wka35_payload = Some(j);
+                    }
+                }
+                let __wka27_verdict = crate::native_fastpath::tier0_gate_for_text_payload(
+                    &__wka27_sig,
+                    &ext.text,
+                    __wka35_payload_chars,
+                );
+                // A document with child realms cannot be committed without
+                // their documents, so those stay on today's path — unless
+                // WKA32 resolved every one of them (same-origin text merged).
+                let __wka27_frames_ok = doc
+                    .query_selector_all("frame")
+                    .map(|v| v.is_empty())
+                    .unwrap_or(false)
+                    && (iframe_srcs.is_empty()
+                        || self.iframes_all_settled(&__wka32_frames, iframe_srcs.len()));
+                let mut st = crate::native_fastpath::TextFirstStats::from_signals(
+                    final_url,
+                    &__wka27_sig,
+                    __wka27_verdict,
+                );
+                st.t_first_text_ms = started.elapsed().as_secs_f64() * 1000.0;
+                // A real page is large; below the W431A deferral crossover
+                // (16 KiB, `KYVELIX_NATIVE_FASTPATH_MIN`) the JS path is
+                // already cheap, so small documents/fixtures keep today's
+                // path — the skip (and its deferred-JS-DOM trade) is only
+                // worth it where the bundles are.
+                st.skipped = st.sufficient
+                    && __wka27_frames_ok
+                    && crate::native_fastpath::enabled()
+                    && html.len() >= crate::native_fastpath::min_bytes();
+                // KYVELIX-WKA35: publish what the payload contributed and
+                // whether it drove the skip (for diagnostics/reports).
+                st.payload_text_chars = __wka35_payload_chars;
+                st.payload_driven = matches!(
+                    __wka27_verdict,
+                    crate::native_fastpath::GateVerdict::SufficientPayload
+                ) && st.skipped;
+                if st.skipped {
+                    __wka27_skip = true;
+                    // Reuse the W431A deferred-document machinery: the arena
+                    // stays authoritative and the exact `__kyvelix_load_document`
+                    // payload is staged for on-demand materialization.
+                    __w431_defer = true;
+                    __w431_extraction = Some(ext);
+                } else {
+                    // KYVELIX-WKA53: an ESCALATED target keeps its tier-0
+                    // extraction beside the document as well — it is the
+                    // `max(live, tier-0)` freeze source in `native_extract`
+                    // (WKA34's rule, now lane-independent). The cache is
+                    // invalidated on every navigation/close exactly like the
+                    // skipped lane's, so it can never be served for a
+                    // different document, and nothing else reads it for an
+                    // escalated target (`native_pending` stays empty here, so
+                    // the W431A deferred reply path is not taken).
+                    __w431_extraction = Some(ext);
+                }
+                if std::env::var_os("KYVELIX_TEXTFIRST_DEBUG").is_some() {
+                    eprintln!(
+                        "[WKA27] tier0 target={} url={} chars={} html={} ratio={:.4} scripts={} payload={} verdict={} skipped={} t_first_text_ms={:.2}",
+                        target_id,
+                        final_url,
+                        st.tier0_chars,
+                        st.html_len,
+                        st.ratio,
+                        st.scripts,
+                        st.payload_hint,
+                        st.reason,
+                        st.skipped,
+                        st.t_first_text_ms
+                    );
+                }
+                __wka27_stats = Some(st);
+            }
+        }
+        // KYVELIX-WKA36: revert the synthetic inline visibility declarations.
+        // The tier-0 extraction (text + payload scan) is already materialized;
+        // the arena must go back to the pristine parse so page JS, the native
+        // DOM and CDP attribute reads never observe WKA36's bookkeeping.
+        if let Some(applied) = __wka36_applied.take() {
+            applied.restore(&mut doc);
+        }
+        {
+            let mut map = self.textfirst.write().await;
+            match __wka27_stats.clone() {
+                Some(st) => {
+                    map.insert(target_id.to_string(), st);
+                }
+                None => {
+                    map.remove(target_id);
+                }
+            }
+        }
+        // KYVELIX-WKA35: keep the payload-derived text only for a skip that
+        // relied on it; every other navigation clears the entry.
+        {
+            let mut map = self.tier0_payload.write().await;
+            match &__wka27_stats {
+                Some(st) if st.skipped && st.payload_driven => {
+                    if let Some(j) = __wka35_payload.take() {
+                        map.insert(target_id.to_string(), j);
+                    } else {
+                        map.remove(target_id);
+                    }
+                }
+                _ => {
+                    map.remove(target_id);
+                }
+            }
+        }
         // KYVELIX-W498A: native lazy-DOM mode for script pages in extraction
         // mode (no iframes/frames; HTML MIME). The JS DOM mirror is skipped
         // and the page runs against the Rust arena via the DomHostAdapter.
@@ -9205,21 +10838,32 @@ impl Dispatcher {
         // KYVELIX-WKA4: inline-visible text of the parsed document, measured
         // by the content gate (used by the wipe check after the native load).
         let mut __wka4_before_text: usize = 0;
+        // KYVELIX-WKA21/WKA24: the predicted client-wipe class keeps the JS
+        // shim; every other page (heavy SSR or light) is served from the arena
+        // by default. The prediction is evaluated inside the gate below, so a
+        // non-extraction navigation pays nothing.
         let __native_dom = __extract
             && !__w431_defer
             && __w431_html
             && crate::native_dom::native_dom_enabled(__extract)
-            // KYVELIX-W769A/WKA4: heavy-JS pages keep the JS shim by
-            // DEFAULT. Measured (WKA4 builds 68240dfe/1c97c54e): the native
-            // path is a large win on SSR pages (usa.gov −56 %, aliexpress
-            // −55 %, vercel −38 %, nextjs −21 %) but a client-rendered page
-            // that WIPES its server-rendered DOM on a timer cannot be
-            // observed before DCL without pumping the page's timers early,
-            // which broke nextjs.org (68-char shell). react.dev therefore
-            // ended at 0 extracted chars. The universal attempt is kept
-            // behind `KYVELIX_NATIVE_DOM_UNIVERSAL=1` (with the wipe probe)
-            // until the probe can run after the DCL lane.
-            && !(w769a_heavy_js_doc(html) && !native_dom_heavy_forced() && !native_dom_universal())
+            // KYVELIX-WKA21/WKA24 (supersedes W769A/WKA4): native DOM is the
+            // DEFAULT for extraction-mode pages, heavy or not. Measured
+            // (WKA14 + WKA24, bounded probe): the native arena is a large,
+            // correct win on SSR pages (aliexpress −78 %, usa.gov −44 %,
+            // github −19 %) AND on hydrated Next.js App-Router pages once the
+            // probe stops pumping timers before DCL (nextjs.org 1,768 ms,
+            // vercel.com 2,771 ms — both faster than the shim). The one class
+            // that still must stay on the shim is the Pages-Router wipe class
+            // (`__NEXT_DATA__`, measured on react.dev: 0 chars under native).
+            // `KYVELIX_NATIVE_DOM_UNIVERSAL=1` / `KYVELIX_NATIVE_DOM_HEAVY=1`
+            // still force the native attempt (measurement),
+            // `KYVELIX_NATIVE_DOM_PREDICT=all|off` widens/disables the
+            // prediction, and `KYVELIX_NATIVE_DOM_SKIP_HEAVY=1` restores the
+            // old broad heavy skip.
+            && !(wka24_predicted_wipe(html) && !native_dom_heavy_forced() && !native_dom_universal())
+            && !(native_dom_skip_heavy()
+                && w769a_heavy_js_doc(html)
+                && !native_dom_heavy_forced())
             && iframe_srcs.is_empty()
             // Content gate: native only when the HTML already carries visible
             // text, OR the page is not script-heavy (< 8 scripts: a tiny fixture/anchor
@@ -9577,7 +11221,15 @@ impl Dispatcher {
             // these job ids (same target/url/mode).
             {
                 let __pf_identity = self.tls_identity_for_target(target_id);
-                let __pf_ids = ky_prefetch_document_scripts(html, final_url, &__pf_identity, target_id);
+                // KYVELIX-WKA27: a tier-0 SKIP (or the pre-existing W431A
+                // no-script defer) never needs the document's external script
+                // bodies: no page script will run, so warming them is pure
+                // network cost on the navigation's critical path.
+                let __pf_ids = if __w431_defer {
+                    Vec::new()
+                } else {
+                    ky_prefetch_document_scripts(html, final_url, &__pf_identity, target_id)
+                };
                 let __pf_sheets = if !extraction_mode() {
                     ky_prefetch_document_resources(html, final_url, &__pf_identity, target_id)
                 } else {
@@ -9971,51 +11623,101 @@ impl Dispatcher {
                 let mut __wka4_after_text = usize::MAX;
                 if __native_dom && __native_dom_ok && __wka4_before_text >= 200 {
                     // POST-LOAD TEXT PROBE on the JS-visible document (the one
-                    // the page's own scripts see), not the arena. A
-                    // client-rendered app wipes the server-rendered DOM on a
-                    // TIMER, so the probe pumps the page's own timer/microtask
-                    // queue in short slices (early exit the moment the text
-                    // collapses). Script-heavy pages only: light pages pay
-                    // nothing. Measured (WKA4, build 68240dfe): the wipe is
-                    // already visible at commit for react.dev (before 7565 ->
-                    // after 0), so the default budget is **0 ms** — pumping
-                    // the page's timers HERE broke nextjs.org (its hydration
-                    // ran before the DCL lane and left a 68-char shell).
-                    // `KYVELIX_NATIVE_DOM_WIPE_MS=N` opts into an N-ms pump.
-                    let __wka4_heavy = js_hints_from_html(html).script_count >= 8;
-                    let __wka4_ms = std::env::var("KYVELIX_NATIVE_DOM_WIPE_MS")
+                    // the page's own scripts see), not the arena.
+                    //
+                    // KYVELIX-WKA24: the default is a SINGLE NO-PUMP READ. WKA14
+                    // ran a continuous pre-DCL pump to observe a deferred wipe,
+                    // but that pump is what broke hydrated frameworks (see
+                    // `WKA24_PROBE_PUMP_MS_DEFAULT` for the measured table:
+                    // vercel 2,771 ms/3,706 chars at 0 ms vs 68 s timeout at
+                    // 1,200 ms; nextjs 1,768 ms at 0 ms vs 61 s timeout at
+                    // 400 ms). The deferred-wipe class is classified BEFORE the
+                    // load by `wka24_predicted_wipe` instead. The read alone
+                    // still catches a document whose own load scripts wiped the
+                    // SSR tree (react.dev-style synchronous wipe, the WKA4
+                    // fixture).
+                    //
+                    // `KYVELIX_NATIVE_DOM_WIPE_MS=<ms>` re-arms the WKA14 pump
+                    // for measurement; the pump's per-round samples (text,
+                    // element count, timers fired, elapsed) are printed under
+                    // `KYVELIX_NATIVE_DOM_DEBUG`.
+                    let __wka24_scripts = js_hints_from_html(html).script_count;
+                    let __wka24_dbg = std::env::var_os("KYVELIX_NATIVE_DOM_DEBUG").is_some();
+                    let __wka24_ms = std::env::var("KYVELIX_NATIVE_DOM_WIPE_MS")
                         .ok()
                         .and_then(|v| v.parse::<u64>().ok())
-                        .unwrap_or(0);
-                    let __wka4_deadline = if __wka4_heavy {
-                        Some(std::time::Instant::now() + std::time::Duration::from_millis(__wka4_ms))
-                    } else {
-                        None
-                    };
-                    loop {
-                        __wka4_after_text = locked
-                            .context
-                            .eval(KY_WKA4_VISIBLE_TEXT_JS, "ky-wka4-visible-text")
-                            .ok()
-                            .and_then(|h| h.to_json().as_u64())
-                            .map(|n| n as usize)
-                            .unwrap_or(usize::MAX);
-                        if __wka4_after_text != usize::MAX
-                            && __wka4_after_text * 2 < __wka4_before_text
-                        {
-                            __wka4_wiped = true;
-                            break;
-                        }
-                        match __wka4_deadline {
-                            Some(dl) if std::time::Instant::now() < dl => {
-                                let _ = locked.context.eval(
-                                    "if ((globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null))).__kyvelix_pump_timers) (globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null))).__kyvelix_pump_timers();",
-                                    "wka4-pump",
-                                );
-                                let _ = locked.context.run_jobs();
-                                std::thread::sleep(std::time::Duration::from_millis(8));
+                        .unwrap_or(WKA24_PROBE_PUMP_MS_DEFAULT);
+                    if __wka24_dbg && __wka24_ms > 0 {
+                        // Ask the step snippet for the element count (O(n); only
+                        // when a human is reading the log).
+                        let _ = locked.context.eval(
+                            "(function(){var I=globalThis[Symbol.for('kyvelix.internal')];if(I)I.__kyWka24Full=1;})()",
+                            "ky-wka24-full",
+                        );
+                    }
+                    let __wka24_start = std::time::Instant::now();
+                    // First read: no page timer runs (a document already wiped
+                    // at commit is caught without executing any page code).
+                    __wka4_after_text = locked
+                        .context
+                        .eval(KY_WKA4_VISIBLE_TEXT_JS, "ky-wka4-visible-text")
+                        .ok()
+                        .and_then(|h| h.to_json().as_u64())
+                        .map(|n| n as usize)
+                        .unwrap_or(usize::MAX);
+                    if __wka24_dbg {
+                        eprintln!(
+                            "[WKA24] native probe target={} url={} scripts={} pump_ms={} before={} t0={}",
+                            target_id, final_url, __wka24_scripts, __wka24_ms, __wka4_before_text, __wka4_after_text
+                        );
+                    }
+                    if __wka4_after_text != usize::MAX
+                        && __wka4_after_text * 2 < __wka4_before_text
+                    {
+                        __wka4_wiped = true;
+                    }
+                    if !__wka4_wiped && __wka24_ms > 0 {
+                        let dl = __wka24_start + std::time::Duration::from_millis(__wka24_ms);
+                        let mut __wka24_round: u32 = 0;
+                        while std::time::Instant::now() < dl {
+                            __wka24_round += 1;
+                            // One pump round; `fired`/`nodes` are diagnostic
+                            // only — the wipe test is the sole early exit.
+                            let (text, fired, nodes) = locked
+                                .context
+                                .eval(KY_WKA24_WIPE_STEP_JS, "ky-wka24-pump")
+                                .ok()
+                                .and_then(|h| {
+                                    let v = h.to_json();
+                                    let a = v.as_array()?;
+                                    Some((
+                                        a.first().and_then(|x| x.as_u64()).map(|n| n as usize),
+                                        a.get(1).and_then(|x| x.as_u64()).unwrap_or(0),
+                                        a.get(2).and_then(|x| x.as_u64()).unwrap_or(0),
+                                    ))
+                                })
+                                .unwrap_or((None, 0, 0));
+                            if let Some(t) = text {
+                                __wka4_after_text = t;
                             }
-                            _ => break,
+                            if __wka24_dbg {
+                                eprintln!(
+                                    "[WKA24] probe round={} t={} nodes={} fired={} dt_ms={:.1}",
+                                    __wka24_round,
+                                    __wka4_after_text,
+                                    nodes,
+                                    fired,
+                                    __wka24_start.elapsed().as_secs_f64() * 1000.0
+                                );
+                            }
+                            if __wka4_after_text != usize::MAX
+                                && __wka4_after_text * 2 < __wka4_before_text
+                            {
+                                __wka4_wiped = true;
+                                break;
+                            }
+                            let _ = locked.context.run_jobs();
+                            std::thread::sleep(std::time::Duration::from_millis(8));
                         }
                     }
                     if __wka4_wiped
@@ -10443,19 +12145,127 @@ impl Dispatcher {
             // (the loop still runs them in document order).
             let mut prefetched: HashMap<String, (String, net_dispatch::SubresourceResp)> =
                 HashMap::new();
+            // KYVELIX-WKA27: TEXT-PLATEAU ESCALATION STOP. This lane is the
+            // ESCALATION (tier-0 said the pre-JS text is not sufficient), and
+            // the product never waits for `load`, hydration or quiescence:
+            // after each page script the live visible-text length is sampled,
+            // and the moment it has not grown for `KYVELIX_TEXT_PLATEAU_MS`
+            // (default 300; 0 disables) the remaining scripts are abandoned
+            // exactly like a W723A deadline give-up — DCL/load still fire and
+            // `Kyvelix.extract` reads the arena that exists. A tier-0 skip
+            // never reaches this lane.
+            let __wka27_plateau = crate::native_fastpath::plateau_ms();
+            // Text floor: the plateau stop may not fire before the page has
+            // produced this much live text (WKA27: aliexpress' text is 0 until
+            // its hydration ends — a floorless plateau stop returned 0 chars
+            // where today's path returns 17,408).
+            let __wka27_floor = crate::native_fastpath::plateau_min_chars();
+            // Only real (large) pages: below the W431A crossover the JS path
+            // is cheap and small fixtures must keep byte-identical behaviour.
+            let __wka27_track = __wka27_plateau > 0
+                && __extract
+                && !__wka27_skip
+                // `KYVELIX_TEXTFIRST=0` must leave the escalation byte-identical
+                // to the pre-WKA27 path: no plateau stop either.
+                && crate::native_fastpath::textfirst_enabled()
+                && html.len() >= crate::native_fastpath::min_bytes();
+            let mut __wka27_last_text = 0usize;
+            let mut __wka27_grow_at = std::time::Instant::now();
+            let mut __wka27_probe_at = std::time::Instant::now();
+            let mut __wka27_stopped = false;
+            // Adaptive cost guard: a probe on a huge / native-DOM document can
+            // itself take hundreds of ms (the W664A/W666A whole-document
+            // serialization shape). One such probe disables further probing
+            // for this navigation, so the plateau can only ever *save* time.
+            let mut __wka27_probe_off = false;
+            // The probe itself is inlined at both script loops (no macro: the
+            // probe reads several loop-local mutables).
+            // KYVELIX-WKA53: the WKA55 sliced-eval control for THIS escalation
+            // lane. Built once per navigation, `None` when the plateau tracking
+            // is off (tier-0 skip / small page / `KYVELIX_TEXTFIRST=0`), which
+            // keeps those lanes on `ky_nav_bounded_eval` byte-for-byte.
+            //
+            // The probe reads the NATIVE arena (see [`Wka53SliceProbe`]) and
+            // only in the native-DOM lane; the `DocHolder` Arc is taken here,
+            // BEFORE the world lock is held by any script eval, so the probe
+            // never takes a lock in the opposite order to the extraction path.
+            let __wka53_probe_state: Option<Arc<Wka53SliceProbe>> = if __wka27_track {
+                let doc = if __native_dom {
+                    self.documents.read().await.get(target_id).cloned()
+                } else {
+                    None
+                };
+                Some(Arc::new(Wka53SliceProbe::new(
+                    __nav_budget.clone(),
+                    doc,
+                    __wka27_plateau,
+                    __wka27_floor,
+                )))
+            } else {
+                None
+            };
+            let __wka53_ctl: Option<jsrt::slice::SliceControl> =
+                __wka53_probe_state.as_ref().map(|s| {
+                    let slice = s.slice();
+                    let probe: jsrt::slice::SliceProbe = {
+                        let s = Arc::clone(s);
+                        Arc::new(move || s.verdict())
+                    };
+                    jsrt::slice::SliceControl::with_slice(probe, slice)
+                });
+            // KYVELIX-WKA21: first-party-only script policy (defensive filter at
+            // the execution-facing fetch loop; the warm prefetch already skips
+            // these URLs). A blocked external script is never prefetched, so the
+            // execution loop below sees no body for it and skips it — inline
+            // scripts (code, not url) always run.
+            let __wka21_p1p = wka21_1p_only_active();
+            let __wka21_allow = if __wka21_p1p { wka21_allow_list() } else { Vec::new() };
+            let __wka21_doc_origin = if __wka21_p1p {
+                url::Url::parse(final_url)
+                    .ok()
+                    .and_then(|u| kyvelix_net::Origin::from_url(&u))
+            } else {
+                None
+            };
+            let mut __wka21_blocked = 0usize;
             {
                 let mut urls: Vec<String> = Vec::new();
                 for e in entries.iter() {
                     if let Some(src) = &e.url {
-                        let abs = url::Url::parse(final_url)
+                        let parsed = url::Url::parse(final_url)
                             .ok()
-                            .and_then(|base| base.join(src).ok())
+                            .and_then(|base| base.join(src).ok());
+                        let abs = parsed
+                            .as_ref()
                             .map(|u| u.to_string())
                             .unwrap_or_else(|| src.to_string());
+                        if __wka21_p1p
+                            && parsed
+                                .as_ref()
+                                .map(|u| {
+                                    wka21_blocked_script(
+                                        __wka21_doc_origin.as_ref(),
+                                        u,
+                                        &__wka21_allow,
+                                    )
+                                })
+                                .unwrap_or(false)
+                        {
+                            __wka21_blocked += 1;
+                            continue;
+                        }
                         if !urls.iter().any(|u| u == &abs) {
                             urls.push(abs);
                         }
                     }
+                }
+                if __wka21_blocked > 0
+                    && std::env::var_os("KYVELIX_TEXTFIRST_DEBUG").is_some()
+                {
+                    eprintln!(
+                        "[WKA21] 1p-only: blocked_scripts={} target={} url={}",
+                        __wka21_blocked, target_id, final_url
+                    );
                 }
                 if !urls.is_empty() && !__nav_expired() {
                     __pmark!("prefetch");
@@ -10507,6 +12317,12 @@ impl Dispatcher {
             }
             let mut deferred: Vec<(usize, String, bool)> = Vec::new();
             for (i, entry) in entries.iter().enumerate() {
+                // KYVELIX-WKA27: plateau reached ⇒ abandon the remaining
+                // parser-inserted scripts (counted like a deadline abort).
+                if __wka27_stopped {
+                    __nav_budget.note_script_aborted();
+                    continue;
+                }
                 // KYVELIX-W723A: ABORT the remaining parser-inserted scripts the
                 // moment the navigation's absolute JS deadline passes. This is
                 // the cumulative bound no per-call budget can give (bbc: 104
@@ -10598,14 +12414,26 @@ impl Dispatcher {
                     .context
                     .eval_and_run_jobs(&format!("(globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null))).__ky_set_cs({i});"), "set-cs");
                 // KYVELIX-W733A: bounded by the navigation's absolute deadline
-                // (see `ky_nav_bounded_eval`).
-                let _ = ky_nav_bounded_eval(
+                // (see `ky_nav_bounded_eval`). KYVELIX-WKA53: through WKA55's
+                // sliced eval so the plateau/deadline probe is reachable
+                // INSIDE one long bundle (asos: one eval held the VM ~18 s ⇒
+                // `plateau_probes = 0` and the deadline cut the lane).
+                match wka53_sliced_eval(
                     &mut *locked.context,
                     &code,
                     &format!("script-{}", i + 1),
                     __nav_budget.remaining_ms(),
-                    true,
-                );
+                    __wka53_ctl.as_ref(),
+                ) {
+                    Wka53Eval::Plateau => {
+                        __wka27_stopped = true;
+                        __wka27_plateau_stopped = true;
+                    }
+                    // Deadline/Exception: exactly today's timeout — the eval
+                    // is abandoned, the loop's own expiry check abandons the
+                    // remaining scripts.
+                    _ => {}
+                }
                 let _ = locked
                     .context
                     .eval_and_run_jobs("(globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null))).__ky_clear_cs();", "clear-cs");
@@ -10618,6 +12446,41 @@ impl Dispatcher {
                     .clone()
                     .unwrap_or_else(|| format!("inline#{}", i + 1));
                 __eval_top.push((__ems, code.len(), __lbl));
+                // KYVELIX-WKA27: sample the live visible text (<= every
+                // 100 ms) and stop the lane once it has plateaued.
+                if __wka27_track && !__wka27_stopped && !__wka27_probe_off {
+                    let __now = std::time::Instant::now();
+                    if __now.duration_since(__wka27_probe_at).as_millis() >= 100 {
+                        __wka27_probe_at = __now;
+                        __wka27_probes = __wka27_probes.saturating_add(1);
+                        let __p0 = std::time::Instant::now();
+                        let __n = locked
+                            .context
+                            .eval(
+                                "(function(){try{var d=globalThis.document;if(!d)return 0;var b=d.body||d.documentElement;if(!b)return 0;var t=b.innerText;if(typeof t!=='string')t=b.textContent||'';return t.length;}catch(e){return 0;}})()",
+                                "ky-wka27-textlen",
+                            )
+                            .ok()
+                            .and_then(|v| v.to_json().as_u64())
+                            .unwrap_or(0) as usize;
+                        if __p0.elapsed().as_millis() > 40 {
+                            __wka27_probe_off = true;
+                        }
+                        if __n > __wka27_last_text {
+                            __wka27_last_text = __n;
+                            __wka27_grow_at = __now;
+                            if __n > __wka27_peak_text {
+                                __wka27_peak_text = __n;
+                            }
+                        } else if __wka27_last_text >= __wka27_floor
+                            && __now.duration_since(__wka27_grow_at).as_millis() as u64
+                                >= __wka27_plateau
+                        {
+                            __wka27_stopped = true;
+                            __wka27_plateau_stopped = true;
+                        }
+                    }
+                }
             }
             // KYVELIX-W74B: now that the main document's parser-inserted
             // scripts have run, load the parser-inserted frames' documents
@@ -10673,13 +12536,22 @@ impl Dispatcher {
                     .context
                     .eval_and_run_jobs(&format!("(globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null))).__ky_set_cs({i});"), "set-cs");
                 // KYVELIX-W733A: bounded by the navigation's deadline.
-                let _ = ky_nav_bounded_eval(
+                // KYVELIX-WKA53: same sliced eval as the parser-inserted lane —
+                // a deferred bundle is page JS too, and it is where asos'
+                // 18 s hydration eval actually lives.
+                match wka53_sliced_eval(
                     &mut *locked.context,
                     code,
                     &format!("defer-script-{}", i + 1),
                     __nav_budget.remaining_ms(),
-                    true,
-                );
+                    __wka53_ctl.as_ref(),
+                ) {
+                    Wka53Eval::Plateau => {
+                        __wka27_stopped = true;
+                        __wka27_plateau_stopped = true;
+                    }
+                    _ => {}
+                }
                 let __ems2 = __te2.elapsed().as_secs_f64() * 1000.0;
                 __eval_ms += __ems2;
                 __eval_count += 1;
@@ -10688,6 +12560,49 @@ impl Dispatcher {
                 let _ = locked
                     .context
                     .eval_and_run_jobs("(globalThis[Symbol.for('kyvelix.internal')]||(globalThis[Symbol.for('kyvelix.internal')]=Object.create(null))).__ky_clear_cs();", "clear-cs");
+                // KYVELIX-WKA27: same plateau probe as the parser-inserted
+                // lane (a deferred bundle is page JS too).
+                if __wka27_track && !__wka27_stopped && !__wka27_probe_off {
+                    let __now2 = std::time::Instant::now();
+                    if __now2.duration_since(__wka27_probe_at).as_millis() >= 100 {
+                        __wka27_probe_at = __now2;
+                        __wka27_probes = __wka27_probes.saturating_add(1);
+                        let __p02 = std::time::Instant::now();
+                        let __n2 = locked
+                            .context
+                            .eval(
+                                "(function(){try{var d=globalThis.document;if(!d)return 0;var b=d.body||d.documentElement;if(!b)return 0;var t=b.innerText;if(typeof t!=='string')t=b.textContent||'';return t.length;}catch(e){return 0;}})()",
+                                "ky-wka27-textlen",
+                            )
+                            .ok()
+                            .and_then(|v| v.to_json().as_u64())
+                            .unwrap_or(0) as usize;
+                        if __p02.elapsed().as_millis() > 40 {
+                            __wka27_probe_off = true;
+                        }
+                        if __n2 > __wka27_last_text {
+                            __wka27_last_text = __n2;
+                            __wka27_grow_at = __now2;
+                            if __n2 > __wka27_peak_text {
+                                __wka27_peak_text = __n2;
+                            }
+                        } else if __wka27_last_text >= __wka27_floor
+                            && __now2.duration_since(__wka27_grow_at).as_millis() as u64
+                                >= __wka27_plateau
+                        {
+                            __wka27_stopped = true;
+                            __wka27_plateau_stopped = true;
+                        }
+                    }
+                }
+            }
+            // KYVELIX-WKA53: fold the IN-EVAL probe counters (WKA55 sliced
+            // eval) into the WKA27 record — one navigation, one set of
+            // counters. `plateau_probes` therefore counts both the
+            // between-script probes and the mid-bundle ones.
+            if let Some(p) = __wka53_probe_state.as_ref() {
+                __wka27_probes = __wka27_probes.saturating_add(p.probes.load(Ordering::Relaxed));
+                __wka27_peak_text = __wka27_peak_text.max(p.peak.load(Ordering::Relaxed));
             }
             __pmark!("scripts");
             // KYVELIX-W766A: the two page-JS execution phases with their real
@@ -11231,6 +13146,31 @@ impl Dispatcher {
         self.push_event_to_target("Page.loadEventFired", json!({ "frameId": frame_id, "timestamp": kyvelix_net::cdp_types::now_timestamp() }), target_id).await;
         self.push_event_to_target("Page.lifecycleEvent", json!({ "frameId": frame_id, "loaderId": loader_id, "name": "networkIdle", "timestamp": kyvelix_net::cdp_types::now_timestamp() }), target_id).await;
         self.push_event_to_target("Page.frameStoppedLoading", json!({ "frameId": frame_id }), target_id).await;
+
+        // KYVELIX-WKA27: publish the tier-0 text-first record for this
+        // navigation — pre-JS text length, `t_first_text_ms` (navigation start
+        // → tier-0 extraction complete, zero JS), the gate verdict and
+        // whether the commit/JS path was skipped or escalated, plus the
+        // plateau-stop counters. A NEW event: no existing client, reply or
+        // serialization changes.
+        if let Some(st) = &__wka27_stats {
+            let mut j = st.to_json();
+            if let Some(o) = j.as_object_mut() {
+                o.insert(
+                    "plateau_stopped".to_string(),
+                    Value::Bool(__wka27_plateau_stopped),
+                );
+                o.insert("plateau_peak_chars".to_string(), json!(__wka27_peak_text));
+                o.insert("plateau_probes".to_string(), json!(__wka27_probes));
+                o.insert(
+                    "commit_ms".to_string(),
+                    json!(started.elapsed().as_secs_f64() * 1000.0),
+                );
+                o.insert("loaderId".to_string(), json!(loader_id));
+            }
+            self.push_event_to_target("Kyvelix.textFirst", j, target_id)
+                .await;
+        }
 
         // KYVELIX-W766A: close the navigation's phase ring (`load` +
         // `commit_done` + the deadline counters) — the commit lane's end.
@@ -19772,6 +21712,9 @@ fn https_fetch_once_fresh(
     // identity is stamped straight onto the client's TLS config — the
     // session it harvests lands in this identity's partition only.
     cfg.tls.identity = identity.to_string();
+    // KYVELIX-WKA41: a frame document is a fetch on this target, so it rides
+    // the same proxy as the top document (inert when no proxy is configured).
+    crate::proxy_wire::apply_to(&mut cfg);
     let mut client = kyvelix_net::Client::new(cfg).ok()?;
     let r = client.fetch_once(&req).ok()?;
     let protocol = if r.http_minor == 2 { "h2" } else { "http/1.1" };
@@ -19934,8 +21877,16 @@ fn with_subres_client<R>(
         let mut guard = pool.lock().ok()?;
         // The identity is normalized by its producer (stor's persona store /
         // the fp profile name), so it is used verbatim as the partition key.
+        // KYVELIX-WKA41: when a proxy is configured, the pool key gains the
+        // proxy tag so two page loads under different proxies (a rotated
+        // scrape) never share a warm connection — cross-proxy reuse would be
+        // a correlation leak. Direct keeps the exact historical key.
+        let pool_key = match crate::proxy_wire::pool_tag() {
+            Some(tag) => format!("{identity}\u{1}{tag}"),
+            None => identity.to_string(),
+        };
         guard
-            .entry(identity.to_string())
+            .entry(pool_key)
             .or_insert_with(|| {
                 // KYVELIX-W64A: pooled subresource clients get bounded timeouts —
                 // these clients serve the JS-shim's SYNCHRONOUS fetches (page timers
@@ -19952,6 +21903,10 @@ fn with_subres_client<R>(
                 // harvests and resumes sessions under the SAME identity, so
                 // two personas never share a TLS session (readme §16.1.6).
                 cfg.tls.identity = identity.to_string();
+                // KYVELIX-WKA41: subresource fetches ride the same proxy as
+                // the document. Applied BEFORE the slots are built so every
+                // pooled client tunnels; inert when no proxy is configured.
+                crate::proxy_wire::apply_to(&mut cfg);
                 (0..slots)
                     .filter_map(|_| {
                         kyvelix_net::Client::new(cfg.clone())
@@ -22681,6 +24636,17 @@ fn ky_resolve_http_url(base_url: &str, raw: &str) -> Option<String> {
 /// never holds the JSC group lock across a network wait.
 fn ky_prefetch_document_scripts(html: &str, base_url: &str, identity: &str, doc_key: &str) -> Vec<u64> {
     let mut ids: Vec<u64> = Vec::new();
+    // KYVELIX-WKA21: first-party-only script policy (extraction mode) — never
+    // even fetch a cross-domain ad/analytics/tag-manager script.
+    let p1p = wka21_1p_only_active();
+    let allow = if p1p { wka21_allow_list() } else { Vec::new() };
+    let doc_origin = if p1p {
+        url::Url::parse(base_url)
+            .ok()
+            .and_then(|u| kyvelix_net::Origin::from_url(&u))
+    } else {
+        None
+    };
     for (tag, attrs) in ky_scan_tags(html, &["script"]) {
         if tag != "script" {
             continue;
@@ -22691,6 +24657,13 @@ fn ky_prefetch_document_scripts(html: &str, base_url: &str, identity: &str, doc_
         let Some(abs) = ky_resolve_http_url(base_url, raw) else {
             continue;
         };
+        if p1p {
+            if let Ok(u) = url::Url::parse(&abs) {
+                if wka21_blocked_script(doc_origin.as_ref(), &u, &allow) {
+                    continue;
+                }
+            }
+        }
         let id = ky_script_fetch_start(abs, identity.to_string(), Some(base_url.to_string()), false, doc_key);
         if id != 0 && !ids.contains(&id) {
             ids.push(id);
