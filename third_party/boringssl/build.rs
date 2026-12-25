@@ -32,10 +32,31 @@ fn main() {
     }
 
     let mut cfg = cmake::Config::new(&src);
+    // WKA40 (reproducible builds): BoringSSL's `OPENSSL_PUT_ERROR` /
+    // `assert` paths bake the absolute source file into `.rodata`
+    // (`__FILE__`), and CMake compiles from an absolute path inside
+    // `$OUT_DIR`. Rewrite both to fixed virtual prefixes so a rebuild in a
+    // different directory yields identical objects. GCC >= 8 / Clang support
+    // the whole `-f*-prefix-map` family.
+    let tree_root = src
+        .parent()
+        .and_then(|p| p.parent())
+        .map(|p| p.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let out_dir = env::var("OUT_DIR").unwrap_or_default();
+    let mut remap = String::new();
+    for (from, to) in [(&tree_root, "/kyvelix"), (&out_dir, "/kyvelix-build")] {
+        if from.is_empty() {
+            continue;
+        }
+        for flag in ["-ffile-prefix-map", "-fmacro-prefix-map", "-fdebug-prefix-map"] {
+            remap.push_str(&format!(" {flag}={from}={to}"));
+        }
+    }
     cfg.profile("Release")
         // Static libs are linked into a (PIE) Rust binary.
-        .define("CMAKE_C_FLAGS", "-fPIC")
-        .define("CMAKE_CXX_FLAGS", "-fPIC")
+        .define("CMAKE_C_FLAGS", format!("-fPIC{remap}"))
+        .define("CMAKE_CXX_FLAGS", format!("-fPIC{remap}"))
         // Upstream appends `-Werror` (and `-ggdb`) to CMAKE_C_FLAGS itself, so
         // the per-config flags are the only place that reliably wins: GCC 13
         // flags warnings in this 2024 snapshot that upstream's CI did not.

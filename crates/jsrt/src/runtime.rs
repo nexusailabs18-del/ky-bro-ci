@@ -337,15 +337,13 @@ impl Drop for AffinityGuard {
 /// `JS_STRING_LEN_MAX` is 2^30-1 and the JSON parser has no element cap).
 /// The cap only guards shell-like runtimes (`Runtime::new()`: tests, the
 /// Test262 runner, qjsc-lite); the **engine path** (`JsEngine::new_runtime`)
-/// is different: it maps `None` to *unlimited* (see
-/// [`engine_default_memory_limit`]) because a hard cap buys no RSS reduction
-/// for well-behaved pages — measured per-tab JS heap is ~7 MiB, two orders of
-/// magnitude under any sane cap — while a cap that is too low turns a heavy
-/// page into `InternalError: out of memory`. Operators who want the safety
-/// cap on the engine path set `KYVELIX_JS_MEMORY_LIMIT` (bytes; `0` =
-/// unlimited). Override per runtime via `RuntimeOptions::memory_limit` or
-/// process-wide via `KYVELIX_GC_MEM_LIMIT` (bytes; `0` = unlimited; wins over
-/// `KYVELIX_JS_MEMORY_LIMIT` because it is applied after runtime creation).
+/// applies its own budget instead ([`engine_default_memory_limit`], 1 GiB by
+/// default since KYVELIX-WKA13 — a hostile page must not be able to OOM the
+/// host; operators raise or disable it with `KYVELIX_JS_MEMORY_LIMIT_MB` /
+/// `KYVELIX_JS_MEMORY_LIMIT`). Override per runtime via
+/// `RuntimeOptions::memory_limit` or process-wide via `KYVELIX_GC_MEM_LIMIT`
+/// (bytes; `0` = unlimited; wins over both because it is applied after
+/// runtime creation).
 pub const DEFAULT_MEMORY_LIMIT: usize = 512 * 1024 * 1024;
 /// Default max native stack size for the engine: 1 MiB.
 ///
@@ -1102,15 +1100,18 @@ impl Runtime {
 /// Memory limit the engine path (`JsEngine::new_runtime`) applies when the
 /// engine-agnostic `RuntimeOptions::memory_limit` is `None`.
 ///
-/// **Unlimited** (`0`) by default — see [`DEFAULT_MEMORY_LIMIT`] for why a
-/// cap buys no RSS reduction here. `KYVELIX_JS_MEMORY_LIMIT` (bytes;
-/// `0` = unlimited) lets an operator opt into the safety cap process-wide;
-/// `KYVELIX_GC_MEM_LIMIT` wins over it when both are set.
+/// **1 GiB by default** (KYVELIX-WKA13). The cap used to be *unlimited*
+/// (W83A) on the reasoning that a cap "buys no RSS reduction for
+/// well-behaved pages" — true, but it also bought no protection: one hostile
+/// page could allocate until the cgroup or the host died (WKA10: the WPT
+/// `html5lib_url.html` fixture at 3.14 GB / 132 % CPU; 2026-12-24 host
+/// OOM-kill at 11.6 GB RSS). `KYVELIX_JS_MEMORY_LIMIT_MB` (MiB; `0` =
+/// unlimited) or the legacy `KYVELIX_JS_MEMORY_LIMIT` (bytes) override it;
+/// `KYVELIX_GC_MEM_LIMIT` wins over both when set because [`crate::gc`]
+/// applies it after runtime creation. See [`crate::mem_guard`] for the full
+/// contract and the per-backend enforcement.
 pub fn engine_default_memory_limit() -> usize {
-    match std::env::var("KYVELIX_JS_MEMORY_LIMIT") {
-        Ok(v) => crate::gc::parse_bytes(&v).unwrap_or(0),
-        Err(_) => 0,
-    }
+    crate::mem_guard::engine_memory_budget()
 }
 
 /// Stack guard the engine path applies when the engine-agnostic
