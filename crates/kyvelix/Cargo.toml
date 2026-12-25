@@ -47,6 +47,15 @@ time = { workspace = true }
 # atexit handlers, no allocator/tracing lock to hang on). Already in the
 # workspace graph (net/cdp), so this adds no new crate.
 libc = { workspace = true }
+# KYVELIX-WKA39: `kyvelix scrape` drives the engine over the same CDP
+# WebSocket the testkit runners use. These are the same dependency lines cdp
+# already uses (so they are in this binary's graph through `cdp`): the crate
+# ceiling and the static QuickJS-only link are unchanged.
+tokio-tungstenite = { version = "0.21", default-features = false, features = ["rustls-tls-webpki-roots", "connect"] }
+futures = { workspace = true }
+# KYVELIX-WKA39: host extraction for the per-host scheduler (`--per-host`,
+# `--delay-ms`) and session files. Already in the workspace graph (net/cdp).
+url = { workspace = true }
 [features]
 # KYVELIX-W295A (user directive 2026-12-11): JavaScriptCore is the DEFAULT
 # JS engine. `backend-jsc` is forwarded to jsrt (the real JSC backend;
