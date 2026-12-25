@@ -393,9 +393,28 @@ fn cid_limit_clamp_is_load_bearing_on_a_quinn_server() {
         }
     }
 
-    // (b) The captured 8 breaks the same connection — proof the clamp is what
-    //     fixes nghttp2.org, not an unrelated change.
+    // (b) KYVELIX-WKA29: the parameter is no longer ADVERTISED at all.
+    //
+    // Chrome 131 omits `active_connection_id_limit` (it equals the RFC 9000
+    // §18.2 default), so the captured-8 failure mode this test used to pin
+    // cannot occur on the wire any more: a client configured with 8 serializes
+    // the same Chrome parameter set as the clamped one and the handshake
+    // completes. The wire assertion is made on the serialized block (no 0x0e),
+    // and the loopback server is the proof it still interoperates.
     {
+        let mut params = net::h3::quic_hello::ChromeQuicTransportParams::chrome_131();
+        params.active_connection_id_limit = 8;
+        params.grease_seed = Some(1);
+        let wire = params.serialize(&[]);
+        let ids: Vec<u64> = net::h3::quic_hello::decode_transport_params(&wire)
+            .into_iter()
+            .map(|(id, _)| id)
+            .collect();
+        assert!(
+            !ids.contains(&0x0e),
+            "active_connection_id_limit must not be transmitted (Chrome omits it); got {ids:?}"
+        );
+
         let (addr_tx, addr_rx) = mpsc::channel();
         let server = spawn_server(addr_tx);
         let addr = addr_rx
@@ -407,23 +426,20 @@ fn cid_limit_clamp_is_load_bearing_on_a_quinn_server() {
         let outcome = result_rx.recv_timeout(DEADLINE);
         let _ = server.join();
         match outcome {
+            Ok(Ok((echo, alpn))) => {
+                assert_eq!(echo, PAYLOAD, "limit-8 config still round-trips");
+                assert_eq!(alpn.as_deref(), Some(b"h3".as_slice()), "ALPN h3");
+                let _ = client.join();
+                eprintln!(
+                    "wka29: a limit-8 config no longer advertises 0x0e, so it no longer \
+                     overflows quinn's CID queue"
+                );
+            }
             Ok(Err(e)) => {
                 let _ = client.join();
-                assert!(
-                    e.contains("active_connection_id_limit"),
-                    "advertising 8 must fail with CONNECTION_ID_LIMIT_ERROR, got: {e}"
-                );
-                eprintln!("w198a: advertised active_connection_id_limit = 8 fails as expected: {e}");
+                panic!("limit-8 config must survive now that 0x0e is not sent: {e}");
             }
-            Ok(Ok(_)) => {
-                let _ = client.join();
-                panic!(
-                    "advertising 8 unexpectedly succeeded — quinn's CID queue no longer \
-                     overflows, so the clamp is no longer load-bearing (re-check \
-                     CidQueue::LEN and drop the clamp)"
-                );
-            }
-            Err(_) => panic!("unclamped limit: handshake did not complete within {DEADLINE:?}"),
+            Err(_) => panic!("limit-8: handshake did not complete within {DEADLINE:?}"),
         }
     }
 }
