@@ -1,4 +1,22 @@
 name: KY-BRO CI
+# WKA63 — CI wall-time split.
+#
+# A wave push (`ci/agent-*` snapshot) only needs a TEST verdict; the release
+# artifact (build + repro + package) is only needed when a wave asks for a pin.
+# Before WKA63 every push paid for the whole release chain, so `build` (LTO=fat,
+# codegen-units=1, 6 bins) 11-15 min + `repro` +9 min serialised behind the test
+# matrix and three to five runs queued against each other (19-23 min per push).
+#
+# Event split (see `push-release-requested` below):
+#   * push to `ci/**`  -> tests + check only            (no artifact)
+#   * push to `main`   -> tests + check + build/repro/package (release line)
+#   * tag push `v*`    -> tests + check + build/repro/package
+#   * push whose head commit message contains `[build]` -> also builds
+#   * workflow_dispatch -> `build_only=true`  = release only (artifact path)
+#                          `build_only=false` = full verification (tests + release)
+# No test job consumes the release artifact (verified: nothing under `tests/`,
+# `crates/*/tests/` or `scripts/` reads `target/**/release`), so tests never wait
+# on the LTO build.
 on:
   workflow_dispatch:
     inputs:
@@ -6,13 +24,31 @@ on:
         description: 'Skip test matrix and check; run only the release build'
         type: boolean
         default: false
+      cross:
+        description: 'Also attempt the non-shipped platform matrix (aarch64-gnu / x86_64-musl)'
+        type: boolean
+        default: true
   push:
     branches: [main, "ci/**", "!ci/build-*"]
+    tags: ["v*"]
 permissions:
   contents: read
+# WKA63 — one group per (workflow, ref, event-class):
+#   * a new push SUPERSEDES the older push run on the same branch
+#     (cancel-in-progress), so a superseded snapshot stops burning runners;
+#   * `workflow_dispatch` (release/build-only) runs sit in their own group keyed
+#     by ref, so they never queue in front of a wave's push tests;
+#   * tag pushes are never cancelled (a release build must finish).
+concurrency:
+  group: ky-bro-${{ github.event_name }}-${{ github.ref_name }}-${{ github.event_name == 'workflow_dispatch' && (inputs.build_only && 'release' || 'full') || 'tests' }}
+  cancel-in-progress: ${{ github.event_name == 'push' && github.ref_type == 'branch' }}
 jobs:
+  # WKA63 — matrix is now `include` rows carrying the FEATURE SET, so the jsrt
+  # long pole (WKA12: default + backend-jsc + node/bun/v8/aot, ~15 min in one
+  # job) runs as three PARALLEL jobs. Feature coverage is unchanged; only the
+  # wall time changes (max of the three instead of the sum).
   test:
-    name: test / ${{ matrix.package }}
+    name: test / ${{ matrix.pkg }}${{ matrix.arm && format(' ({0})', matrix.arm) || '' }}
     if: ${{ !inputs.build_only }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
@@ -20,7 +56,28 @@ jobs:
       fail-fast: false
       max-parallel: 20
       matrix:
-        package: [kyvelix, cdp, css, dom, core, js-types, jsrt, quickjs-ng, fp, layout, net, boringssl, media, stor, fanout, ipc, scout, testkit]
+        include:
+          - { pkg: kyvelix }
+          - { pkg: cdp }
+          - { pkg: css }
+          - { pkg: dom }
+          - { pkg: core }
+          - { pkg: js-types }
+          # WKA12 coverage, split WKA63 (see job comment above).
+          - { pkg: jsrt, arm: default, features: '' }
+          - { pkg: jsrt, arm: jsc, features: 'backend-jsc' }
+          - { pkg: jsrt, arm: optional, features: 'backend-node,backend-bun,backend-v8,backend-aot' }
+          - { pkg: quickjs-ng }
+          - { pkg: fp }
+          - { pkg: layout }
+          - { pkg: net }
+          - { pkg: boringssl }
+          - { pkg: media }
+          - { pkg: stor }
+          - { pkg: fanout }
+          - { pkg: ipc }
+          - { pkg: scout }
+          - { pkg: testkit }
     env:
       CARGO_BUILD_JOBS: 2
       CARGO_PROFILE_TEST_DEBUG: 0
@@ -31,42 +88,61 @@ jobs:
         run: sudo apt-get update -qq && sudo apt-get install -y lld pkg-config libjavascriptcoregtk-4.1-dev cmake
       - name: Restore conformance corpora
         run: tar -xzf third_party/conformance-corpora.tar.gz -C third_party
+      # WKA63 — caching. Two entries:
+      #  * registry index+cache+git db: content-addressed, keyed by Cargo.lock, so
+      #    a hit can never be stale (a different lockfile changes the key);
+      #  * compiled dependency artifacts: keyed by lockfile + pinned toolchain +
+      #    the rustflags script, with a per-package key and a shared `deps-debug-`
+      #    fallback prefix so a fresh package can still warm up from another one.
+      #    actions/cache restores the tar mtimes, so a workspace/vendored source
+      #    that `checkout` just touched is NEWER than the restored fingerprint and
+      #    cargo rebuilds it — the cache cannot mask a source change.
+      - name: Cache cargo registry
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+          key: cargo-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: |
+            cargo-${{ runner.os }}-
+      - name: Cache compiled dependencies
+        uses: actions/cache@v4
+        with:
+          path: |
+            target/x86_64-unknown-linux-gnu/debug/deps
+            target/x86_64-unknown-linux-gnu/debug/build
+            target/x86_64-unknown-linux-gnu/debug/.fingerprint
+          key: deps-debug-${{ matrix.pkg }}-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml', 'scripts/ci-rustflags.sh') }}
+          restore-keys: |
+            deps-debug-${{ matrix.pkg }}-${{ runner.os }}-
+            deps-debug-
+      # WKA12: `--tests` already includes the lib unit-test target (verified on
+      # cargo 1.100.1), so no `--lib` needed. `--no-fail-fast` so one red binary
+      # cannot hide the remaining targets. The feature set comes from the matrix
+      # row (empty = default features, exactly what the old single job ran).
       - name: Test package
-        run: timeout --kill-after=15s 3600s cargo test --locked -p "${{ matrix.package }}" --tests --no-fail-fast -- --test-threads=1
-      # WKA12: the matrix line above runs DEFAULT features only, so every
-      # `#[cfg(feature = ...)]` test in the crate was compiled out. For jsrt
-      # that hid the whole JSC backend (the shipped compute-heavy engine:
-      # `backends/jsc/**`, tests/jsc_backend.rs, the JSC arms of
-      # w281a/w334a/w345a/w356a/w377a/w394a/w404a/w408a/w420a/w424a/w461a/
-      # w488a/w500a/w541a/w755a/w761a/w767a). `--tests` already includes the
-      # lib unit-test target (verified on cargo 1.100.1), so no `--lib` needed.
-      # `--no-fail-fast` so one red binary cannot hide the remaining targets.
-      - name: Test jsrt with backend-jsc (the shipped default engine)
-        if: always() && matrix.package == 'jsrt'
-        run: timeout --kill-after=15s 3600s cargo test --locked -p jsrt --tests
-          --features backend-jsc --no-fail-fast -- --test-threads=1
-      # WKA12: Node / Bun / V8-skeleton / AOT suites are gated on features that
-      # no CI job compiled. Run them WITHOUT `backend-jsc`: their selector
-      # tests assert the pre-W295A "default backend is QuickJS" expectation,
-      # which is false once `backend-jsc` is compiled in (see WKA12 finding 1).
-      # `always()` so a JSC-only failure in the step above cannot hide these
-      # results (the job still fails; both verdicts stay visible in one log).
-      - name: Test jsrt optional backends (Node/Bun/V8-skeleton/AOT)
-        if: always() && matrix.package == 'jsrt'
-        run: timeout --kill-after=15s 3600s cargo test --locked -p jsrt --tests
-          --features backend-node,backend-bun,backend-v8,backend-aot
-          --no-fail-fast -- --test-threads=1
+        env:
+          KYV_FEATURES: ${{ matrix.features }}
+        run: |
+          set -euo pipefail
+          args=()
+          if [ -n "${KYV_FEATURES}" ]; then args+=(--features "${KYV_FEATURES}"); fi
+          echo "cargo test -p ${{ matrix.pkg }} ${args[*]-} (features='${KYV_FEATURES}')"
+          timeout --kill-after=15s 3600s cargo test --locked -p "${{ matrix.pkg }}" --tests \
+            --no-fail-fast ${args[@]+"${args[@]}"} -- --test-threads=1
       # WKA12: fp's real-engine fingerprint probe harness (W413A DIFF-0
       # identity: personas x eager/lazy x QuickJS + JSC) is behind
-      # `probe-engine`/`backend-jsc` and was never built in CI.
+      # `probe-engine`/`backend-jsc`. Kept in the fp job so it reuses the compile.
       - name: Test fp probe harness (probe-engine + JSC arm)
-        if: always() && matrix.package == 'fp'
+        if: always() && matrix.pkg == 'fp'
         run: timeout --kill-after=15s 3600s cargo test --locked -p fp --tests
           --features probe-engine,backend-jsc --no-fail-fast -- --test-threads=1
       # WKA12: ipc's `shmem` ring-buffer path (hard constraint #2) is off in
-      # every default build and was never compiled.
+      # every default build. Kept in the ipc job so it reuses the compile.
       - name: Test ipc shmem ring
-        if: always() && matrix.package == 'ipc'
+        if: always() && matrix.pkg == 'ipc'
         run: timeout --kill-after=15s 3600s cargo test --locked -p ipc --tests
           --features shmem --no-fail-fast -- --test-threads=1
   # WKA12: `wasm-wasmtime` is the only JS feature that no CI job ever
@@ -88,6 +164,29 @@ jobs:
         run: sudo apt-get update -qq && sudo apt-get install -y lld pkg-config libjavascriptcoregtk-4.1-dev cmake
       - name: Restore conformance corpora
         run: tar -xzf third_party/conformance-corpora.tar.gz -C third_party
+      - name: Cache cargo registry
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+          key: cargo-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: |
+            cargo-${{ runner.os }}-
+      # Own key: the wasmtime artifacts are large and must not evict the
+      # per-package test caches; still falls back to the shared prefix.
+      - name: Cache compiled dependencies (wasmtime)
+        uses: actions/cache@v4
+        with:
+          path: |
+            target/x86_64-unknown-linux-gnu/debug/deps
+            target/x86_64-unknown-linux-gnu/debug/build
+            target/x86_64-unknown-linux-gnu/debug/.fingerprint
+          key: deps-debug-wasm-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml', 'scripts/ci-rustflags.sh') }}
+          restore-keys: |
+            deps-debug-wasm-${{ runner.os }}-
+            deps-debug-
       - name: Test jsrt wasm-wasmtime
         run: timeout --kill-after=15s 3600s cargo test --locked -p jsrt --tests
           --features wasm-wasmtime --no-fail-fast -- --test-threads=1
@@ -108,6 +207,27 @@ jobs:
       - uses: actions/checkout@v6
       - run: sudo apt-get update -qq && sudo apt-get install -y lld pkg-config libjavascriptcoregtk-4.1-dev cmake
       - run: tar -xzf third_party/conformance-corpora.tar.gz -C third_party
+      - name: Cache cargo registry
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+          key: cargo-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: |
+            cargo-${{ runner.os }}-
+      - name: Cache compiled dependencies
+        uses: actions/cache@v4
+        with:
+          path: |
+            target/x86_64-unknown-linux-gnu/debug/deps
+            target/x86_64-unknown-linux-gnu/debug/build
+            target/x86_64-unknown-linux-gnu/debug/.fingerprint
+          key: deps-debug-check-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml', 'scripts/ci-rustflags.sh') }}
+          restore-keys: |
+            deps-debug-check-${{ runner.os }}-
+            deps-debug-
       - run: cargo check --locked --workspace --all-targets
       # WKA12: the workspace check above also runs DEFAULT features only, so
       # every `required-features` example/bench (`crates/jsrt`: the 7 JSC
@@ -124,6 +244,14 @@ jobs:
       - name: Check ipc shmem
         run: cargo check --locked -p ipc --all-targets --features shmem
   build:
+    # WKA63 — the release chain is NOT on the wave-push path: it runs only for
+    # workflow_dispatch (the artifact path, `build_only`), for main/tag pushes
+    # (the release line) and for a push whose head commit says `[build]`.
+    if: >-
+      github.event_name == 'workflow_dispatch'
+      || github.ref_type == 'tag'
+      || github.ref == 'refs/heads/main'
+      || (github.event.head_commit != null && contains(github.event.head_commit.message, '[build]'))
     # W632A: build on the oldest supported LTS (glibc 2.35) so the artifact
     # runs on Ubuntu 22.04/24.04 hosts. Tests stay on ubuntu-latest.
     runs-on: ubuntu-22.04
@@ -151,6 +279,19 @@ jobs:
           sudo apt-get install -y libjavascriptcoregtk-4.1-dev \
             || sudo apt-get install -y libjavascriptcoregtk-4.0-dev
       - run: tar -xzf third_party/conformance-corpora.tar.gz -C third_party
+      # WKA63: registry only. The RELEASE target dir is deliberately NOT cached:
+      # `repro` proves the artifact from a cold build, so the shipped bytes must
+      # never depend on a warm target dir.
+      - name: Cache cargo registry
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+          key: cargo-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: |
+            cargo-${{ runner.os }}-
       - name: Assert pinned toolchain (WKA40)
         run: |
           set -euo pipefail
@@ -212,6 +353,11 @@ jobs:
   # sections and first differing bytes.
   repro:
     needs: build
+    if: >-
+      github.event_name == 'workflow_dispatch'
+      || github.ref_type == 'tag'
+      || github.ref == 'refs/heads/main'
+      || (github.event.head_commit != null && contains(github.event.head_commit.message, '[build]'))
     runs-on: ubuntu-22.04
     timeout-minutes: 90
     env:
@@ -302,8 +448,11 @@ jobs:
   # darwin / windows-msvc are NOT attempted: they cannot be built on a Linux
   # runner (see docs/compat-matrix.md); ci-cross-attempt.sh prints that verdict
   # if pointed at them.
+  # WKA63: dispatch only — it never contributes to a wave's test verdict and it
+  # was 2 of the 24 jobs that pushed a push run past the 20-job concurrency cap.
   cross:
     name: cross / ${{ matrix.triple }}
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.cross != false }}
     continue-on-error: true
     runs-on: ubuntu-22.04
     timeout-minutes: 75
@@ -330,6 +479,11 @@ jobs:
   # runs from its installed path.
   package:
     needs: build
+    if: >-
+      github.event_name == 'workflow_dispatch'
+      || github.ref_type == 'tag'
+      || github.ref == 'refs/heads/main'
+      || (github.event.head_commit != null && contains(github.event.head_commit.message, '[build]'))
     runs-on: ubuntu-22.04
     timeout-minutes: 40
     steps:
