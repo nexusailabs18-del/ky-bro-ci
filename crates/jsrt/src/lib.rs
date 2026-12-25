@@ -55,6 +55,10 @@ pub mod jobs;
 /// deterministic panic. Compiled out entirely in release builds.
 #[cfg(debug_assertions)]
 mod liveness;
+/// KYVELIX-WKA13 — the engine memory guard: one hostile page must not be
+/// able to allocate the engine (or the host) to death. Budget knob is
+/// `KYVELIX_JS_MEMORY_LIMIT_MB` (default 1024 MiB on the engine path).
+pub mod mem_guard;
 pub mod modules;
 pub mod prelude_disk;
 pub mod profile;

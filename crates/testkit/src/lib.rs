@@ -32,6 +32,11 @@ pub mod breakdown;
 /// no paint poll, no fixed settle window) with the legacy waits behind
 /// `--legacy-waits`, plus the QuickJS-vs-JSC live corpus comparison.
 pub mod scrape;
+/// KYVELIX-WKA43: per-vendor WAF/anti-bot signature table (Cloudflare,
+/// DataDome, PerimeterX, Akamai, AWS WAF, Imperva) with evidence-class
+/// classification, so a `200`-with-challenge-shell block is named instead of
+/// silently producing 0 text.
+pub mod waf;
 /// KYVELIX-W384A: sprint acceptance — structured extraction parity
 /// (title / link count / text hash) across JSC, QuickJS and native Chrome,
 /// plus tree RSS/PSS/CPU and concurrent-tab throughput.
@@ -53,6 +58,21 @@ pub mod w425;
 /// discriminator), derived fixtures (ecom-no-img / ecom64 / large-no-img),
 /// `[perf] parseFragment spans` attribution and per-request-type rollups.
 pub mod w434;
+/// KYVELIX-WKA15: artifact-runnable W434 extraction-resource-policy gate —
+/// `kyvelix-gate-runner w434` (alias `policy`). Embeds its own clean /
+/// external-resource fixture corpus, drives the shipped engine over CDP in
+/// extraction, extraction+visual-block and full-render (negative control)
+/// modes, and reuses the [`w434`] policy predicates so "0 violations" can be
+/// re-derived from a release artifact instead of a source build.
+pub mod policy_gate;
+/// KYVELIX-WKA18: artifact-runnable **hydration gate** + **API-surface gate**
+/// (`kyvelix-gate-runner hydration`, alias `wka18`). Embeds the WKA11
+/// React-19-shaped and Next-App-Router-shaped hydration fixtures plus a
+/// curated Chrome-131 API name table, drives the shipped engine over CDP on
+/// **both** DOM models (native arena / prelude JS DOM) and fails when a page's
+/// hydration breaks - the "silently 0-70 chars" class neither the fingerprint
+/// nor the frame gate can see.
+pub mod hydration_gate;
 /// KYVELIX-W453A: async content readiness contract (visible-text predicate +
 /// timer/task/DOM quiescence, bounded grace) and deterministic async fixtures.
 pub mod async_ready;
