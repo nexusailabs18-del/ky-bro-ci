@@ -9629,12 +9629,38 @@ impl WptServer {
     /// whatever port a probe found free) so a test run never collides with a
     /// concurrent runner's fixed fixture port.
     pub async fn start_on_port(root: PathBuf, port: u16) -> anyhow::Result<Self> {
-        let listener = match TcpListener::bind(("127.0.0.1", port)).await {
-            Ok(l) => l,
-            Err(e) => anyhow::bail!(
-                "cannot bind the WPT fixture port {}: {} — a stale fixture server or runner is still holding it (find the PID with `ss -ltnp | grep :{}` and kill it)",
-                port, e, port
-            ),
+        // KYVELIX-WKA62: bounded retry with backoff instead of an immediate
+        // abort. tokio's bind already sets SO_REUSEADDR, so a `TIME_WAIT`
+        // residue is not the problem here — a previous *run's* fixture server
+        // that is still shutting down is. Waiting it out (budget
+        // `WPT_PORT_RELEASE_MS`, default 5 s) keeps back-to-back runs alive;
+        // a genuinely foreign listener still fails, with its PID/cmdline.
+        let budget = crate::port_guard::release_budget();
+        let started = std::time::Instant::now();
+        let mut backoff = std::time::Duration::from_millis(5);
+        let listener = loop {
+            match TcpListener::bind(("127.0.0.1", port)).await {
+                Ok(l) => break l,
+                Err(e) => {
+                    if started.elapsed() >= budget {
+                        let who = crate::port_guard::find_listener(port)
+                            .map(|h| h.describe())
+                            .unwrap_or_else(|| {
+                                "an unidentified process (no LISTEN entry)".to_string()
+                            });
+                        anyhow::bail!(
+                            "cannot bind the WPT fixture port {} after {} ms: {} — held by {} \
+                             (free it, or set KYVELIX_WPT_PORT to a free port)",
+                            port,
+                            started.elapsed().as_millis(),
+                            e,
+                            who
+                        );
+                    }
+                    tokio::time::sleep(backoff).await;
+                    backoff = (backoff * 2).min(std::time::Duration::from_millis(640));
+                }
+            }
         };
         let port = listener.local_addr()?.port();
         let (tx, rx) = tokio::sync::oneshot::channel::<()>();
