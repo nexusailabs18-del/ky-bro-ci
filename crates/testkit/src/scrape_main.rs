@@ -33,11 +33,12 @@ use testkit::harness::{
     spawn_engine, CdpClient, RssSample, ENGINE_PROBE_EXPR,
 };
 use testkit::scrape::{
-    aggregate_scrape, classify_page, content_evidence, extraction_expr_for, failed_run,
-    legacy_wait_for_paint, predicate_mode, probe_page_facts_detailed, render_scrape_table,
-    scrape_json, scrape_verdict, site_for_url, wait_for_extraction, wait_for_extraction_gated,
-    ExtractionOutcome, GatedExtraction, PredicateMode, ScrapeRun, ScrapeSite, ScrapeVerdict,
-    DEFAULT_EXTRACT_POLL, DEFAULT_EXTRACT_TIMEOUT, LEGACY_SETTLE, PROBE_EVAL_BUDGET_MS,
+    aggregate_scrape, classify_final, content_evidence, extraction_expr_for,
+    failed_run, legacy_wait_for_paint, predicate_mode, probe_page_facts_detailed,
+    render_scrape_table, scrape_json, scrape_verdict, site_for_url, wait_for_extraction,
+    wait_for_extraction_gated, ExtractionOutcome, GatedExtraction, PredicateMode, ScrapeRun,
+    ScrapeSite, ScrapeVerdict, DEFAULT_EXTRACT_POLL, DEFAULT_EXTRACT_TIMEOUT, LEGACY_SETTLE,
+    PROBE_EVAL_BUDGET_MS,
     POST_TIMEOUT_GRACE_MAX_MS, POST_TIMEOUT_GRACE_MIN_MS, SCRAPE_CORPUS, STACK_PROBE_BUDGET_MS,
 };
 use testkit::async_ready::{wait_for_ready_cached, wait_for_ready_js, ReadinessContract};
@@ -426,7 +427,10 @@ async fn drive_run(
 
         // ---- KYVELIX-W711A/W715A: post-timing block/interstitial + content
         // classification. Sampled AFTER the clean time is recorded, so it can
-        // never inflate a measurement.
+        // never inflate a measurement. KYVELIX-WKA60: this is also the point
+        // where the evidence-free silent block is applied (`classify_final`) —
+        // a `200` shell with 0 text and a challenge/script-dominated DOM is
+        // reported as `silent-block:200-empty`, never as an empty success.
         let mut facts: Option<testkit::scrape::PageFacts> = None;
         let mut probe_exception: Option<String> = None;
         if extraction.timed_out {
@@ -455,7 +459,13 @@ async fn drive_run(
                 probe_exception = Some(err);
             }
         }
-        let verdict = facts.as_ref().map(classify_page).unwrap_or_default();
+        // KYVELIX-WKA60: the FINAL verdict — after the deadline the
+        // evidence-free silent block is applied too, so a 0-text 200 shell is
+        // a named failure instead of a successful empty scrape.
+        let verdict = facts
+            .as_ref()
+            .map(classify_final)
+            .unwrap_or_default();
         // KYVELIX-W715A: content-based verdict. The timed predicate is the
         // selector/marker match; a page that timed out but whose sampled DOM
         // has real content is still extracted (and flagged `timed_out`).
