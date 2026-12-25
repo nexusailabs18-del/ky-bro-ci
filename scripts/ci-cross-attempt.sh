@@ -1,0 +1,181 @@
+#!/usr/bin/env bash
+# ci-cross-attempt.sh — WKA49 platform-matrix probe for a non-host Rust target.
+#
+#   scripts/ci-cross-attempt.sh <rust-target-triple>
+#
+# Attempts a REAL release build of the engine for the target and prints a
+# machine-readable verdict:
+#
+#   CROSS VERDICT <triple>: SUPPORTED  <size> B sha256=<...>
+#   CROSS VERDICT <triple>: UNSUPPORTED — <first compiler error>
+#
+# Exit status: 0 on SUPPORTED, 1 on UNSUPPORTED (the CI job sets
+# `continue-on-error: true`, so an unsupported target is a *documented result*,
+# not a broken pipeline — the step stays red and the blocker is in the log).
+#
+# What it sets up (all of it is cross-build plumbing the vendored C deps need):
+#   * `rustup target add <triple>`
+#   * CC_/CXX_/AR_ for the `cc` crate (quickjs-ng shim, kyvelix C shims)
+#   * a generated CMake toolchain file for the vendored BoringSSL build
+#   * CARGO_ENCODED_RUSTFLAGS that REPLACE the workspace `[build] rustflags`
+#     (those pin x86_64 SIMD: `+avx2` is not a valid aarch64 target feature)
+#   * `--no-default-features`: the `backend-jsc` default feature links the
+#     *system* JavaScriptCoreGTK, which only exists for the host architecture,
+#     so a cross target is by definition a QuickJS-only build.
+set -euo pipefail
+
+TRIPLE="${1:?usage: ci-cross-attempt.sh <rust-target-triple>}"
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$REPO_ROOT"
+
+LOG="$(mktemp -t kyvelix-cross-XXXXXX.log)"
+trap 'rm -f "$LOG"' EXIT
+
+verdict() { # <verdict> <detail>
+  echo "CROSS VERDICT $TRIPLE: $1 — $2"
+  if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+    printf '| `%s` | **%s** | %s |\n' "$TRIPLE" "$1" "$2" >> "$GITHUB_STEP_SUMMARY"
+  fi
+}
+
+# ---------------------------------------------------------------------------
+# 0. Never claim support for a host we cannot even describe.
+# ---------------------------------------------------------------------------
+echo "== target: $TRIPLE   host: $(rustc -vV | sed -n 's/^host: *//p')"
+
+case "$TRIPLE" in
+  *apple-darwin)
+    verdict UNSUPPORTED "cannot be built on Linux: needs the macOS SDK + osxcross (ld64, Apple's clang, libSystem/CoreFoundation stubs). No open toolchain exists for it, and the vendored C deps (BoringSSL via CMake, QuickJS via cc) would need the SDK headers too. Darwin is UNSUPPORTED."
+    exit 1 ;;
+  *windows-msvc)
+    verdict UNSUPPORTED "MSVC link.exe + the Windows SDK are Windows-only; build on a windows-latest runner instead."
+    exit 1 ;;
+esac
+
+# ---------------------------------------------------------------------------
+# 1. Rust std for the target.
+# ---------------------------------------------------------------------------
+if ! rustup target list --installed 2>/dev/null | grep -qx "$TRIPLE"; then
+  echo "== rustup target add $TRIPLE"
+  rustup target add "$TRIPLE" 2>&1 | sed 's/^/   /'
+fi
+rustup target list --installed 2>/dev/null | grep -qx "$TRIPLE" \
+  || { verdict UNSUPPORTED "rustup target add $TRIPLE failed"; exit 1; }
+
+# ---------------------------------------------------------------------------
+# 2. C cross toolchain (vendored quickjs-ng + BoringSSL are C/C++).
+# ---------------------------------------------------------------------------
+CROSS_CC=""; CROSS_CXX=""; CROSS_AR=""; CROSS_RANLIB=""; SYSROOT=""; EXTRA_RUSTFLAGS=""
+case "$TRIPLE" in
+  aarch64-unknown-linux-gnu)
+    CROSS_CC=aarch64-linux-gnu-gcc; CROSS_CXX=aarch64-linux-gnu-g++
+    CROSS_AR=aarch64-linux-gnu-ar;   CROSS_RANLIB=aarch64-linux-gnu-ranlib
+    SYSROOT=/usr/aarch64-linux-gnu
+    # aarch64 has no x86 SIMD feature set to restore; NEON is baseline.
+    ;;
+  x86_64-unknown-linux-musl)
+    if command -v musl-gcc >/dev/null 2>&1; then CROSS_CC=musl-gcc
+    elif command -v zig >/dev/null 2>&1; then CROSS_CC="zig cc"
+    else
+      verdict UNSUPPORTED "no musl C compiler (musl-gcc from musl-tools, or zig) — the vendored C deps (quickjs-ng via cc, BoringSSL via CMake) cannot be compiled for musl"
+      exit 1
+    fi
+    CROSS_CXX="$CROSS_CC"; CROSS_AR=ar; CROSS_RANLIB=ranlib
+    # Static musl (no dynamic loader, no system libs) + the same x86_64 SIMD
+    # baseline as the host build: the workspace graph pulls `simd-json`, whose
+    # lib.rs hard-errors without SSE4.2/AVX (`compile_error!("Please compile
+    # with a simd compatible cpu setting")`) — dropping the SIMD features to
+    # dodge the aarch64 problem breaks x86_64-musl instead.
+    EXTRA_RUSTFLAGS="-Ctarget-feature=+sse2,+sse3,+ssse3,+sse4.1,+sse4.2,+avx,+avx2 -Ctarget-feature=+crt-static"
+    ;;
+  *)
+    verdict UNSUPPORTED "no cross-toolchain rule for this triple in ci-cross-attempt.sh"
+    exit 1 ;;
+esac
+
+if ! command -v "${CROSS_CC%% *}" >/dev/null 2>&1; then
+  verdict UNSUPPORTED "C cross compiler '${CROSS_CC}' not found on PATH"
+  exit 1
+fi
+echo "== C cross compiler: $CROSS_CC   sysroot: ${SYSROOT:-<default>}"
+
+# ---------------------------------------------------------------------------
+# 3. CMake toolchain file for vendored BoringSSL.
+#    The `cmake` crate honours the generic CMAKE_TOOLCHAIN_FILE env var, so
+#    this needs no change in third_party/boringssl/build.rs.
+# ---------------------------------------------------------------------------
+TCF="$(mktemp -t kyvelix-cmake-toolchain-XXXXXX.cmake)"
+trap 'rm -f "$LOG" "$TCF"' EXIT
+{
+  echo "set(CMAKE_SYSTEM_NAME Linux)"
+  echo "set(CMAKE_SYSTEM_PROCESSOR $([ "$TRIPLE" = aarch64-unknown-linux-gnu ] && echo aarch64 || echo x86_64))"
+  echo "set(CMAKE_C_COMPILER $CROSS_CC)"
+  echo "set(CMAKE_CXX_COMPILER $CROSS_CXX)"
+  echo "set(CMAKE_AR $CROSS_AR)"
+  echo "set(CMAKE_RANLIB $CROSS_RANLIB)"
+  [ -n "$SYSROOT" ] && echo "set(CMAKE_FIND_ROOT_PATH $SYSROOT)"
+  echo "set(CMAKE_FIND_ROOT_PATH_MODE_PROGRAM NEVER)"
+  echo "set(CMAKE_FIND_ROOT_PATH_MODE_LIBRARY ONLY)"
+  echo "set(CMAKE_FIND_ROOT_PATH_MODE_INCLUDE ONLY)"
+} > "$TCF"
+
+export CMAKE_TOOLCHAIN_FILE="$TCF"
+export CC_aarch64_unknown_linux_gnu="$CROSS_CC"   CXX_aarch64_unknown_linux_gnu="$CROSS_CXX"
+export AR_aarch64_unknown_linux_gnu="$CROSS_AR"   CC_x86_64_unknown_linux_musl="$CROSS_CC"
+export CXX_x86_64_unknown_linux_musl="$CROSS_CXX" AR_x86_64_unknown_linux_musl="$CROSS_AR"
+export CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER="${CROSS_CC%% *}"
+export CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER=clang
+
+# The workspace `[build] rustflags` pin x86_64 SIMD features and `-fuse-ld=lld`;
+# cargo ignores `[build] rustflags` when CARGO_ENCODED_RUSTFLAGS is set, so the
+# list is rebuilt per target. aarch64 deliberately does NOT get `-fuse-ld=lld`:
+# Ubuntu's aarch64 cross gcc looks for `aarch64-linux-gnu-ld.lld`, which the
+# `lld` package does not install, and the link then dies with
+# `collect2: fatal error: cannot find 'ld'` (WKA49 finding — everything before
+# the final link compiles). Its own binutils `aarch64-linux-gnu-ld` is used.
+SEP=$'\x1f'
+enc=("-Clink-arg=-Wl,--build-id=sha1")
+case "$TRIPLE" in
+  x86_64-*) enc+=("-Clink-arg=-fuse-ld=lld") ;;
+esac
+[ -n "$EXTRA_RUSTFLAGS" ] && for f in $EXTRA_RUSTFLAGS; do enc+=("$f"); done
+export CARGO_ENCODED_RUSTFLAGS="$(IFS="$SEP"; echo "${enc[*]}")"
+
+# ---------------------------------------------------------------------------
+# 4. Build the engine (QuickJS-only: the JSC default links a host-arch .so).
+# ---------------------------------------------------------------------------
+echo "== cargo build --release --target $TRIPLE --no-default-features -p kyvelix"
+set +e
+CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-2}" \
+  cargo build --locked --release --target "$TRIPLE" --no-default-features \
+              -p kyvelix --bin kyvelix 2>&1 | tee "$LOG"
+rc=${PIPESTATUS[0]}
+set -e
+
+BIN="target/$TRIPLE/release/kyvelix"
+if [ "$rc" -ne 0 ] || [ ! -f "$BIN" ]; then
+  FIRST_ERR="$(grep -m1 -E '^(error|CMake Error|  CMake Error)' "$LOG" | cut -c1-300)"
+  [ -n "$FIRST_ERR" ] || FIRST_ERR="build failed (see log above)"
+  verdict UNSUPPORTED "$FIRST_ERR"
+  echo "   last 15 log lines:"
+  tail -15 "$LOG" | sed 's/^/   | /'
+  exit 1
+fi
+
+SIZE="$(stat -c%s "$BIN")"
+SHA="$(sha256sum "$BIN" | cut -d' ' -f1)"
+echo "== file: $(file -b "$BIN")"
+echo "== ldd:  $(ldd "$BIN" 2>&1 | head -3 | tr '\n' ' ')"
+verdict SUPPORTED "$SIZE B sha256=$SHA"
+
+# Best-effort execution proof for a foreign architecture (qemu-user-static).
+case "$TRIPLE" in
+  aarch64-unknown-linux-gnu)
+    if command -v qemu-aarch64-static >/dev/null 2>&1; then
+      echo "== qemu-aarch64-static -L $SYSROOT $BIN --version"
+      qemu-aarch64-static -L "$SYSROOT" "$BIN" --version || echo "   (execution under qemu failed — binary still built)"
+    else
+      echo "== qemu-aarch64-static not installed: build-only evidence for aarch64"
+    fi ;;
+esac
+exit 0
