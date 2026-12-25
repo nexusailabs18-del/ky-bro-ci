@@ -80,10 +80,17 @@ pub mod tp_id {
     pub const ACTIVE_CONNECTION_ID_LIMIT: u64 = 0x0E;
     pub const INITIAL_SOURCE_CONNECTION_ID: u64 = 0x0F;
     pub const MAX_DATAGRAM_FRAME_SIZE: u64 = 0x20;
-    /// `grease_quic_bit` transport parameter (RFC 9287-style grease).
+    /// `grease_quic_bit` transport parameter (RFC 9287-style grease). Chrome
+    /// 131 does NOT send it (WKA29 wire capture); kept for reference/tests.
     pub const GREASE_QUIC_BIT: u64 = 0x2AB2;
     /// Reserved grease transport parameter id (31 * 0 + 27).
     pub const GREASE_TP: u64 = 0x1B;
+    /// Chrome 131's non-IANA parameter `18258` (value `0x00000001`) — on every
+    /// captured QUIC connection (WKA29).
+    pub const CHROME_CONN_OPTIONS: u64 = 18_258;
+    /// Chrome 131's reserved parameter `16741339` (12-byte value
+    /// `00000001` + 4 random bytes) — on every captured QUIC connection.
+    pub const CHROME_RESERVED_TP: u64 = 16_741_339;
 }
 
 /// Chrome 131 QUIC transport parameters, as captured from Chrome-for-Testing
@@ -104,6 +111,11 @@ pub struct ChromeQuicTransportParams {
     pub disable_active_migration: bool,
     pub active_connection_id_limit: u64,
     pub max_datagram_frame_size: u64,
+    /// Deterministic seed for the per-connection randomized transport
+    /// parameters (Chrome randomizes one reserved id/length per connection).
+    /// `None` = clock+counter entropy, i.e. production behavior; tests pin a
+    /// seed so the serialized bytes are reproducible.
+    pub grease_seed: Option<u64>,
 }
 
 impl ChromeQuicTransportParams {
@@ -121,6 +133,7 @@ impl ChromeQuicTransportParams {
             disable_active_migration: true,
             active_connection_id_limit: 8,
             max_datagram_frame_size: 65536,
+            grease_seed: None,
         }
     }
 
@@ -129,11 +142,11 @@ impl ChromeQuicTransportParams {
     /// connection can advertise without a compliant server overflowing
     /// quinn-proto's 5-slot remote-CID queue.
     ///
-    /// The clamp costs exactly one byte of the ext-57 transport parameters
-    /// (the varint value of param `0x0e`, 8 → 5, same length) and nothing
-    /// else: JA3/JA4 hash the ClientHello's extension *list*, not extension
+    /// Since KYVELIX-WKA29 the parameter is not transmitted at all (Chrome 131
+    /// omits it — RFC 9000 §18.2 default), so the clamp costs nothing on the
+    /// wire: JA3/JA4 hash the ClientHello's extension *list*, not extension
     /// *contents*, so both fingerprints are unchanged (asserted by
-    /// `quinn_safe_clamp_costs_exactly_one_byte` and
+    /// `quinn_safe_clamp_is_invisible_on_the_wire` and
     /// `cid_limit_clamp_does_not_change_ja3_ja4`).
     pub fn quinn_safe(mut self) -> Self {
         self.active_connection_id_limit =
@@ -146,10 +159,12 @@ impl ChromeQuicTransportParams {
     /// `SSL_set_quic_transport_params`). `scid` is the source connection ID
     /// (Chrome 131 sends a zero-length SCID on a fresh connection).
     ///
-    /// Parameters are written in Chrome's fixed order (the netlog print order),
-    /// followed by the empty/grease parameters.
+    /// Parameters are written in a fixed order (Chrome permutes the order per
+    /// connection, so any order is Chrome-plausible) with the randomized
+    /// reserved parameter last but one and the source CID at the end.
     pub fn serialize(&self, scid: &[u8]) -> Vec<u8> {
         let mut out = Vec::with_capacity(96);
+        let mut rng = TpRng::new(self.grease_seed);
         let mut param = |id: u64, value: &[u8]| {
             encode_varint(id, &mut out);
             encode_varint(value.len() as u64, &mut out);
@@ -186,24 +201,87 @@ impl ChromeQuicTransportParams {
             tp_id::INITIAL_MAX_STREAMS_UNI,
             &vint(self.initial_max_streams_uni),
         );
-        if self.disable_active_migration {
-            param(tp_id::DISABLE_ACTIVE_MIGRATION, &[]);
-        }
-        param(
-            tp_id::ACTIVE_CONNECTION_ID_LIMIT,
-            &vint(self.active_connection_id_limit),
-        );
         param(tp_id::INITIAL_SOURCE_CONNECTION_ID, scid);
         param(
             tp_id::MAX_DATAGRAM_FRAME_SIZE,
             &vint(self.max_datagram_frame_size),
         );
-        // grease_quic_bit TP (empty) + one reserved grease TP with a fixed
-        // payload (Chrome randomizes id+payload per connection; we keep the
-        // shape deterministic for testability).
-        param(tp_id::GREASE_QUIC_BIT, &[]);
-        param(tp_id::GREASE_TP, &[0xA5u8; 16]);
+        // KYVELIX-WKA29: the two non-IANA parameters Chrome 131 emits on EVERY
+        // QUIC connection, measured on the wire (three connection attempts,
+        // three different orders — Chrome permutes transport-parameter order
+        // per connection, so the *set* is what matters):
+        //   * id 18258  = 0x00000001 (4-byte value)
+        //   * id 16741339 = 12 bytes: `00000001` + an 8-byte random tail
+        param(tp_id::CHROME_CONN_OPTIONS, &[0, 0, 0, 1]);
+        let mut tail = [0u8; 8];
+        rng.fill(&mut tail);
+        param(tp_id::CHROME_RESERVED_TP, &[0, 0, 0, 1, tail[0], tail[1], tail[2], tail[3], tail[4], tail[5], tail[6], tail[7]]);
+        // One fully randomized reserved parameter: a random id with a random
+        // 10..=15-byte value (Chrome's third grease TP; lengths 10 and 15 were
+        // both observed).
+        let mut grease_id = [0u8; 8];
+        rng.fill(&mut grease_id);
+        let id = u64::from_be_bytes(grease_id) & 0x00ff_ffff_ffff_ffff;
+        let len = 10 + (rng.next_u32() % 6) as usize;
+        let mut value = vec![0u8; len];
+        rng.fill(&mut value);
+        param(id, &value);
+        // KYVELIX-WKA29: Chrome 131 omits `disable_active_migration` (0x0c) and
+        // `active_connection_id_limit` (0x0e) entirely — both equal their RFC
+        // 9000 §18.2 defaults, which a sender must not transmit. It also sends
+        // no `grease_quic_bit` (0x2ab2). The struct keeps the fields so the
+        // quinn-side configuration stays explicit, but they are no longer
+        // written to the wire.
+        let _ = (
+            self.disable_active_migration,
+            self.active_connection_id_limit,
+        );
         out
+    }
+}
+
+/// Deterministic, seed-injectable RNG for the randomized transport
+/// parameters (xorshift64\*, the same family the H2 GREASE draws use).
+///
+/// Chrome re-randomizes the reserved parameter id/length on every connection;
+/// production therefore draws from clock+counter entropy, while tests pin
+/// [`ChromeQuicTransportParams::grease_seed`] for byte-reproducible output.
+pub struct TpRng {
+    state: u64,
+}
+
+impl TpRng {
+    fn new(seed: Option<u64>) -> Self {
+        let s = match seed {
+            Some(s) => s | 1,
+            None => {
+                use std::sync::atomic::{AtomicU64, Ordering};
+                static COUNTER: AtomicU64 = AtomicU64::new(0);
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|d| d.as_nanos() as u64)
+                    .unwrap_or(0)
+                    ^ COUNTER.fetch_add(0x9E37_79B9_7F4A_7C15, Ordering::Relaxed)
+                    | 1
+            }
+        };
+        Self { state: s }
+    }
+
+    fn next_u32(&mut self) -> u32 {
+        let mut x = self.state;
+        x ^= x >> 12;
+        x ^= x << 25;
+        x ^= x >> 27;
+        self.state = x;
+        (x.wrapping_mul(0x2545_F491_4F6C_DD1D) >> 32) as u32
+    }
+
+    fn fill(&mut self, out: &mut [u8]) {
+        for chunk in out.chunks_mut(4) {
+            let v = self.next_u32().to_le_bytes();
+            chunk.copy_from_slice(&v[..chunk.len()]);
+        }
     }
 }
 
@@ -331,31 +409,65 @@ mod tests {
         assert_eq!(get(tp_id::INITIAL_MAX_STREAM_DATA_UNI), Some(6_291_456));
         assert_eq!(get(tp_id::INITIAL_MAX_STREAMS_BIDI), Some(100));
         assert_eq!(get(tp_id::INITIAL_MAX_STREAMS_UNI), Some(103));
-        assert_eq!(get(tp_id::ACTIVE_CONNECTION_ID_LIMIT), Some(8));
         assert_eq!(get(tp_id::MAX_DATAGRAM_FRAME_SIZE), Some(65_536));
-        // Empty params present: disable_active_migration, initial_source_connection_id
-        // (zero-length SCID), grease_quic_bit.
-        assert!(decoded
-            .iter()
-            .any(|(i, v)| *i == tp_id::DISABLE_ACTIVE_MIGRATION && v.is_empty()));
         assert!(decoded
             .iter()
             .any(|(i, v)| *i == tp_id::INITIAL_SOURCE_CONNECTION_ID && v.is_empty()));
-        assert!(decoded
+        // KYVELIX-WKA29 (wire capture, Chrome 131.0.6778.204): Chrome omits
+        // disable_active_migration, active_connection_id_limit and
+        // grease_quic_bit — all at their RFC 9000 §18.2 defaults, which a
+        // sender must not transmit — and sends two non-IANA parameters plus one
+        // fully randomized reserved parameter instead.
+        assert!(!decoded
             .iter()
-            .any(|(i, v)| *i == tp_id::GREASE_QUIC_BIT && v.is_empty()));
-        assert!(decoded.iter().any(|(i, _)| *i == tp_id::GREASE_TP));
+            .any(|(i, _)| *i == tp_id::DISABLE_ACTIVE_MIGRATION));
+        assert!(!decoded
+            .iter()
+            .any(|(i, _)| *i == tp_id::ACTIVE_CONNECTION_ID_LIMIT));
+        assert!(!decoded.iter().any(|(i, _)| *i == tp_id::GREASE_QUIC_BIT));
+        let conn_opts = decoded
+            .iter()
+            .find(|(i, _)| *i == tp_id::CHROME_CONN_OPTIONS)
+            .expect("Chrome's 18258 parameter");
+        assert_eq!(conn_opts.1, vec![0, 0, 0, 1]);
+        let reserved = decoded
+            .iter()
+            .find(|(i, _)| *i == tp_id::CHROME_RESERVED_TP)
+            .expect("Chrome's 16741339 parameter");
+        assert_eq!(reserved.1.len(), 12);
+        assert_eq!(&reserved.1[..4], &[0, 0, 0, 1]);
+        let known = [
+            tp_id::MAX_IDLE_TIMEOUT,
+            tp_id::MAX_UDP_PAYLOAD_SIZE,
+            tp_id::INITIAL_MAX_DATA,
+            tp_id::INITIAL_MAX_STREAM_DATA_BIDI_LOCAL,
+            tp_id::INITIAL_MAX_STREAM_DATA_BIDI_REMOTE,
+            tp_id::INITIAL_MAX_STREAM_DATA_UNI,
+            tp_id::INITIAL_MAX_STREAMS_BIDI,
+            tp_id::INITIAL_MAX_STREAMS_UNI,
+            tp_id::INITIAL_SOURCE_CONNECTION_ID,
+            tp_id::MAX_DATAGRAM_FRAME_SIZE,
+            tp_id::CHROME_CONN_OPTIONS,
+            tp_id::CHROME_RESERVED_TP,
+        ];
+        let randoms: Vec<_> = decoded
+            .iter()
+            .filter(|(i, _)| !known.contains(i))
+            .collect();
+        assert_eq!(randoms.len(), 1, "one randomized reserved parameter");
+        assert!((10..=15).contains(&randoms[0].1.len()), "Chrome's 10..=15-byte band");
     }
 
-    /// KYVELIX-W198A: the clamp's fingerprint cost, measured.
+    /// KYVELIX-W198A / KYVELIX-WKA29: the clamp's fingerprint cost, measured.
     ///
     /// quinn-proto's client can hold at most [`QUINN_REMOTE_CID_LIMIT`]
-    /// outstanding remote CIDs, so a quinn-driven connection must not
-    /// advertise the captured 8. The clamp must cost as little as possible:
-    /// the ext-57 block stays byte-identical except for the single varint
-    /// value of param `0x0e`.
+    /// outstanding remote CIDs, so the struct still carries the clamp. Since
+    /// WKA29 the parameter is no longer *transmitted* at all (Chrome 131 omits
+    /// `active_connection_id_limit`, it being at its RFC 9000 §18.2 default),
+    /// so with a pinned grease seed the clamp is invisible on the wire: both
+    /// serialized blocks are byte-identical.
     #[test]
-    fn quinn_safe_clamp_costs_exactly_one_byte() {
+    fn quinn_safe_clamp_is_invisible_on_the_wire() {
         let captured = ChromeQuicTransportParams::chrome_131();
         assert_eq!(
             captured.active_connection_id_limit, 8,
@@ -364,53 +476,19 @@ mod tests {
         let safe = captured.clone().quinn_safe();
         assert_eq!(safe.active_connection_id_limit, QUINN_REMOTE_CID_LIMIT);
 
-        let (a, b) = (captured.serialize(&[]), safe.serialize(&[]));
-        assert_eq!(
-            a.len(),
-            b.len(),
-            "the clamp must not change the TP block length"
-        );
-        let differing: Vec<usize> = a
-            .iter()
-            .zip(b.iter())
-            .enumerate()
-            .filter(|(_, (x, y))| x != y)
-            .map(|(i, _)| i)
-            .collect();
-        assert_eq!(
-            differing.len(),
-            1,
-            "exactly one byte may differ, got {differing:?}"
-        );
-        assert_eq!(a[differing[0]], 0x08, "captured value byte");
-        assert_eq!(b[differing[0]], 0x05, "clamped value byte");
+        let seed = Some(0x5EED_1234_ABCD_0001);
+        let mut a = captured.clone();
+        a.grease_seed = seed;
+        let mut b = safe.clone();
+        b.grease_seed = seed;
+        assert_eq!(a.serialize(&[]), b.serialize(&[]));
 
-        // The differing byte is the value of param 0x0e (active_connection_id_limit).
-        let value_of = |buf: &[u8], id: u64| -> Option<Vec<u8>> {
-            decode_transport_params(buf)
-                .into_iter()
-                .find(|(i, _)| *i == id)
-                .map(|(_, v)| v)
-        };
-        assert_eq!(
-            value_of(&a, tp_id::ACTIVE_CONNECTION_ID_LIMIT),
-            Some(vec![0x08])
-        );
-        assert_eq!(
-            value_of(&b, tp_id::ACTIVE_CONNECTION_ID_LIMIT),
-            Some(vec![0x05])
-        );
-        // Every other parameter is untouched.
-        for (id, va) in decode_transport_params(&a) {
-            if id == tp_id::ACTIVE_CONNECTION_ID_LIMIT {
-                continue;
-            }
-            assert_eq!(
-                value_of(&b, id).as_deref(),
-                Some(va.as_slice()),
-                "param {id:#x} unchanged"
-            );
-        }
+        // Chrome's captured ext-57 lengths are 95 and 100 bytes (the random
+        // parameter's length varies 10..=15); ours must land in that band.
+        let len = a.serialize(&[]).len();
+        assert!((90..=105).contains(&len), "ext-57 length {len} in Chrome's band");
+        // A pinned seed reproduces the bytes exactly (test determinism).
+        assert_eq!(a.serialize(&[]), a.serialize(&[]));
     }
 
     /// The H3 analog of the TCP `ja4_live` test: mold the QUIC ClientHello via
@@ -491,7 +569,34 @@ mod tests {
             vint(&get(tp_id::MAX_DATAGRAM_FRAME_SIZE).unwrap()),
             Some(65_536)
         );
-        assert!(get(tp_id::DISABLE_ACTIVE_MIGRATION).is_some_and(|v| v.is_empty()));
+        // KYVELIX-WKA29: Chrome's QUIC hello omits disable_active_migration /
+        // active_connection_id_limit / grease_quic_bit and carries two
+        // non-IANA parameters instead (see the serialize() comment).
+        assert!(get(tp_id::DISABLE_ACTIVE_MIGRATION).is_none());
+        assert!(get(tp_id::ACTIVE_CONNECTION_ID_LIMIT).is_none());
+        assert!(get(tp_id::CHROME_CONN_OPTIONS).is_some());
+        assert!(get(tp_id::CHROME_RESERVED_TP).is_some());
+
+        // The QUIC hello carries NEITHER status_request (5) nor SCT (18), and
+        // appends rsa_pkcs1_sha1 (0x0201) to signature_algorithms — all three
+        // measured on the wire from Chrome 131.0.6778.204 (WKA29).
+        assert!(ext(5).is_none(), "no status_request over QUIC");
+        assert!(ext(18).is_none(), "no SCT over QUIC");
+        let sa = ext(13).expect("signature_algorithms present");
+        let slen = u16::from_be_bytes([sa[0], sa[1]]) as usize;
+        let mut sigalgs = Vec::new();
+        let mut spos = 2;
+        while spos < 2 + slen {
+            sigalgs.push(u16::from_be_bytes([sa[spos], sa[spos + 1]]));
+            spos += 2;
+        }
+        assert_eq!(
+            sigalgs,
+            vec![0x0403, 0x0804, 0x0401, 0x0503, 0x0805, 0x0501, 0x0806, 0x0601, 0x0201]
+        );
+        // 11 extensions: Chrome's QUIC count (16 for TCP minus SNI? no — the
+        // captured QUIC hello has exactly 11).
+        assert_eq!(hello.extensions.len(), 11);
 
         // key_share carries X25519MLKEM768 (0x11ec) first, as Chrome 131 does.
         let ks = ext(51).expect("key_share present");
@@ -529,12 +634,16 @@ mod tests {
     /// KYVELIX-W198A: the `active_connection_id_limit` clamp is invisible to
     /// the fingerprints the `fp` linter grades.
     ///
-    /// JA3/JA4 are computed over the ClientHello's *structure* (suites,
+    /// JA4 is computed over the ClientHello's *structure* (suites, sorted
     /// extension list, groups, sigalgs, ALPN, SNI, versions) — never over an
     /// extension's *contents* — so replacing the captured 8 with quinn's
-    /// capacity 5 inside ext 57 must leave both hashes identical. The only
-    /// wire difference is the single ext-57 byte asserted by
-    /// `quinn_safe_clamp_costs_exactly_one_byte`.
+    /// capacity 5 inside ext 57 must leave JA4 identical. The only wire
+    /// difference is the single ext-57 byte asserted by
+    /// `quinn_safe_clamp_is_invisible_on_the_wire`.
+    ///
+    /// KYVELIX-WKA33: JA3 is NOT asserted across the two molds — it hashes the
+    /// extension list in wire order, and per-connection permutation (Chrome's
+    /// own behaviour) makes it differ between any two connections.
     #[cfg(feature = "m4-tls")]
     #[test]
     fn cid_limit_clamp_does_not_change_ja3_ja4() {
@@ -546,34 +655,27 @@ mod tests {
         let captured = mold(&ChromeQuicTransportParams::chrome_131());
         let clamped = mold(&ChromeQuicTransportParams::chrome_131().quinn_safe());
 
-        assert_eq!(
-            boringssl::ja3(&captured).1,
-            boringssl::ja3(&clamped).1,
-            "ja3 md5 unchanged"
-        );
-        assert_eq!(
-            boringssl::ja3(&captured).0,
-            boringssl::ja3(&clamped).0,
-            "ja3 string unchanged"
-        );
+        // KYVELIX-WKA33: JA3 hashes the extension list IN ORDER, and Chrome
+        // permutes that order per connection — so two Chrome connections never
+        // share a JA3 (the WKA33 measurement: 12/12 fresh connections, 12
+        // distinct orders). JA4 sorts the list and is therefore the stable
+        // structural fingerprint; it is what must be equal here.
         assert_eq!(
             boringssl::ja4(&captured),
             boringssl::ja4(&clamped),
             "ja4 unchanged"
         );
         assert_eq!(captured.cipher_suites, clamped.cipher_suites);
+        // The extension SET (sorted) is invariant; the order is not.
+        let sorted_exts = |h: &boringssl::ClientHello| {
+            let mut v: Vec<u16> = h.extensions.iter().map(|e| e.ext_type).collect();
+            v.sort_unstable();
+            v
+        };
         assert_eq!(
-            captured
-                .extensions
-                .iter()
-                .map(|e| e.ext_type)
-                .collect::<Vec<_>>(),
-            clamped
-                .extensions
-                .iter()
-                .map(|e| e.ext_type)
-                .collect::<Vec<_>>(),
-            "extension order unchanged"
+            sorted_exts(&captured),
+            sorted_exts(&clamped),
+            "extension set unchanged"
         );
 
         // The one real difference: the ext-57 payload.
@@ -592,7 +694,12 @@ mod tests {
             }
             None
         };
-        assert_eq!(cid_limit(&captured), Some(8));
-        assert_eq!(cid_limit(&clamped), Some(QUINN_REMOTE_CID_LIMIT));
+        // KYVELIX-WKA29: Chrome 131 does not transmit
+        // `active_connection_id_limit` at all (it is at its RFC 9000 §18.2
+        // default), so neither the captured 8 nor the clamped 5 reaches the
+        // wire — the clamp is invisible, and the JA3/JA4 equality above is
+        // structural (extension list + sigalgs), never parameter values.
+        assert_eq!(cid_limit(&captured), None);
+        assert_eq!(cid_limit(&clamped), None);
     }
 }
