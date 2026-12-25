@@ -1966,9 +1966,21 @@ dbcba3f6ea46c5b7684df3548e7ddeb9c3bf9c73cc3f3bded74b562bfb19fb84\
             molded.cert_compression_algorithms()
         );
 
-        assert_eq!(actual.extensions.len(), molded.extensions.len());
-        for (a, m) in actual.extensions.iter().zip(molded.extensions.iter()) {
-            assert_eq!(a.ext_type, m.ext_type);
+        // KYVELIX-WKA33: per-connection extension permutation means a live
+        // session flight and a separate mold never share an extension ORDER
+        // (Chrome behaves the same way). Compare the SET, then each body by
+        // type.
+        let mut actual_types: Vec<u16> = actual.extensions.iter().map(|e| e.ext_type).collect();
+        let mut molded_types: Vec<u16> = molded.extensions.iter().map(|e| e.ext_type).collect();
+        actual_types.sort_unstable();
+        molded_types.sort_unstable();
+        assert_eq!(actual_types, molded_types, "extension set differs");
+        for a in actual.extensions.iter() {
+            let m = molded
+                .extensions
+                .iter()
+                .find(|m| m.ext_type == a.ext_type)
+                .unwrap_or_else(|| panic!("molded hello missing extension {}", a.ext_type));
             match a.ext_type {
                 // key_share carries a fresh X25519MLKEM768 public key per SSL.
                 51 => continue,
