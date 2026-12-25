@@ -97,6 +97,11 @@ futures = { workspace = true }
 url = { workspace = true }
 anyhow = { workspace = true }
 ureq = { workspace = true }
+# KYVELIX-WKA62: SO_REUSEADDR bind probe + setpgid/kill for the deterministic
+# engine reap. Both are already in the workspace dep graph (core/net/cdp), so
+# the crate ceiling is unaffected.
+socket2 = { workspace = true }
+libc = { workspace = true }
 # KYVELIX-W405A: deterministic 3-mode local replay (A extraction /
 # B extraction+visual-block / C full_compat) over saved loopback fixtures.
 [[bin]]

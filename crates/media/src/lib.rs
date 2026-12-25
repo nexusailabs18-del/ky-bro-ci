@@ -26,11 +26,24 @@
 //! ([`ByteRange`] / [`ByteRangeSpec`] / [`ContentRange`],
 //! [`Fmp4Segment::segment_ranges`]). No engine wiring yet — same staged
 //! shape as the HLS parser.
+//!
+//! ## Font Loading API (KYVELIX-WKA17)
+//!
+//! [`fonts`] is the engine-side half of `document.fonts` / `FontFace`
+//! (css-fonts-4 §3, readme §17.1 P0): [`fonts::FontFaceSet`] is the set state
+//! machine (add/delete/has/clear/`check`/`load`/`ready`/events), [`fonts::FontFace`]
+//! carries the full descriptor surface and its own load lifecycle, and
+//! [`fonts::FontPolicy`] carries the no-render rule — extraction mode never
+//! fetches a font unless the page explicitly asks (`FontFace.load()`,
+//! `document.fonts.load()`, or an awaited `document.fonts.ready`), and then
+//! only from the page's own `@font-face` sources, bounded in count and bytes.
+//! Same split as [`element`]: plain values the CDP layer drives and serializes.
 
 pub mod audio;
 pub mod canplay;
 pub mod canvas2d;
 pub mod element;
+pub mod fonts;
 pub mod gl;
 pub mod glsl;
 pub mod image;
@@ -48,6 +61,15 @@ pub use canvas2d::{Canvas2d, CanvasManager, CanvasOp, OpResult};
 pub use element::{
     MediaElementState, MediaError, MediaErrorCode, MediaEvent, MediaStateRegistry, NetworkState,
     ReadyState, MAX_MEDIA_STATES,
+};
+pub use fonts::{
+    font_format_supported, format_unicode_range, is_generic_family, parse_font_shorthand,
+    parse_src_list, parse_unicode_range, CheckError, FontDisplay, FontEvent, FontFace,
+    FontFaceDescriptor, FontFaceSet, FontFaceStatus, FontFetch, FontLoadError, FontLoadPlan,
+    FontMode, FontPolicy, FontSetRegistry, FontSrc, LoadedState, SettleOutcome, UnicodeRange,
+    FULL_UNICODE_RANGE, MAX_FONT_BATCH_BYTES, MAX_FONT_FACES, MAX_FONT_FACES_PER_BATCH,
+    MAX_FONT_FAMILY_LEN, MAX_FONT_SETS, MAX_FONT_SOURCE_BYTES, MAX_FONT_UNICODE_RANGES,
+    MAX_FONT_URL_LEN,
 };
 pub use image::{
     decode, dims_from_bytes, DecodeError, DecodedImage, ImageDimError, ImageDims, ImageFormat,
