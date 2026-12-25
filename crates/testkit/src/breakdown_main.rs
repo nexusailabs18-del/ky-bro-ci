@@ -199,15 +199,18 @@ struct RunEvidence {
 /// lifecycle, kill the engine. Same shape as `kyvelix-phases --overhead`, so
 /// the traffic rows are directly comparable with the W338A output.
 async fn drive_page(binary: &str, cfg: &Config, url: &str) -> Result<RunEvidence> {
-    // Fail fast when a stale engine still holds the CDP port.
-    match std::net::TcpListener::bind(("127.0.0.1", cfg.cdp_port)) {
+    // KYVELIX-WKA62: reuse-aware, bounded wait instead of a plain std bind —
+    // the previous page's engine can leave a TIME_WAIT residue on the port.
+    match crate::port_guard::wait_listenable(cfg.cdp_port, crate::port_guard::release_budget()).await
+    {
         Ok(_) => {}
-        Err(_) => anyhow::bail!(
-            "port {} is already bound — a stale engine is likely still running \
-             (find the PID with `ss -ltnp | grep :{}` and kill it)",
-            cfg.cdp_port,
-            cfg.cdp_port
-        ),
+        Err(crate::port_guard::PortBusy::InUse) => {
+            let who = crate::port_guard::find_listener(cfg.cdp_port)
+                .map(|h| h.describe())
+                .unwrap_or_else(|| "an unidentified process".to_string());
+            anyhow::bail!("port {} is held by {}", cfg.cdp_port, who);
+        }
+        Err(e) => anyhow::bail!("port {} unusable: {}", cfg.cdp_port, e),
     }
 
     let extra_args: Vec<&str> = match cfg.js_backend.as_deref() {
