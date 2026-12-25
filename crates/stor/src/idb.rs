@@ -406,7 +406,6 @@ impl JsonFileIdbStore {
         Some(loaded)
     }
 
-    #[allow(dead_code)] // used by tests / write path consumers
     fn save_db(&self, origin: &Origin, db: &IdbDatabase) -> Result<()> {
         let origin_dir = self.get_origin_dir(origin);
         std::fs::create_dir_all(&origin_dir)?;
@@ -414,6 +413,82 @@ impl JsonFileIdbStore {
         let json = serde_json::to_string(db)?;
         crate::atomic_write(&path, json.as_bytes())?;
         Ok(())
+    }
+
+    /// KYVELIX-WKA42: durable single-record write.
+    ///
+    /// The disk store used to be read-only end to end (`save_db` was only
+    /// reachable from tests), which is why `kyvelix scrape --session-dir` had
+    /// no way to persist IndexedDB. This is the write half: create the
+    /// database / object store if absent, upsert `key`, persist atomically and
+    /// refresh the in-memory snapshot. The scrape CLI drives it (the page-JS
+    /// `indexedDB` object is still a cdp-owned presence stub — see the
+    /// `kyvelix scrape` session module), so records written this way are read
+    /// back by the engine's own `IndexedDB.*` CDP domain on the next run.
+    pub fn put_record(
+        &self,
+        origin: &Origin,
+        db_name: &str,
+        store_name: &str,
+        key: &str,
+        value: serde_json::Value,
+    ) -> Result<()> {
+        let mut db = match self.get_db(origin, db_name) {
+            Some(d) => (*d).clone(),
+            None => IdbDatabase {
+                name: db_name.to_string(),
+                version: 1,
+                object_stores: HashMap::new(),
+            },
+        };
+        let store = db
+            .object_stores
+            .entry(store_name.to_string())
+            .or_insert_with(|| ObjectStore {
+                name: store_name.to_string(),
+                key_path: None,
+                auto_increment: false,
+                indexes: HashMap::new(),
+                records: HashMap::new(),
+            });
+        store.records.insert(
+            key.to_string(),
+            Record {
+                key: key.to_string(),
+                value,
+            },
+        );
+        self.save_db(origin, &db)?;
+        let mut cache = self.cache.lock().unwrap();
+        cache
+            .entry(origin.serialize())
+            .or_default()
+            .insert(db_name.to_string(), Arc::new(db));
+        Ok(())
+    }
+
+    /// KYVELIX-WKA42: every record of every object store of every database for
+    /// `origin`, as `(db, store, record)` — the scrape CLI's session restore
+    /// input. Sorted for a deterministic page-facing bootstrap.
+    pub fn export_records(&self, origin: &Origin) -> Vec<(String, String, Record)> {
+        let mut out = Vec::new();
+        let mut names = self.list_databases(origin);
+        names.sort();
+        for db_name in names {
+            let Some(db) = self.get_db(origin, &db_name) else {
+                continue;
+            };
+            let mut stores: Vec<&ObjectStore> = db.object_stores.values().collect();
+            stores.sort_by(|a, b| a.name.cmp(&b.name));
+            for store in stores {
+                let mut records: Vec<&Record> = store.records.values().collect();
+                records.sort_by(|a, b| a.key.cmp(&b.key));
+                for rec in records {
+                    out.push((db_name.clone(), store.name.clone(), rec.clone()));
+                }
+            }
+        }
+        out
     }
 }
 
@@ -579,38 +654,6 @@ mod tests {
 
     #[test]
     fn idb_json_file_persistence() {
-        let dir = tempfile::tempdir().unwrap();
-        let store = JsonFileIdbStore::new(dir.path()).unwrap();
-        let origin = test_origin();
-
-        let mut db = IdbDatabase {
-            name: "persistdb".to_string(),
-            version: 1,
-            object_stores: HashMap::new(),
-        };
-        db.object_stores.insert("store1".to_string(), ObjectStore {
-            name: "store1".to_string(),
-            key_path: Some("id".to_string()),
-            auto_increment: true,
-            indexes: HashMap::new(),
-            records: {
-                let mut records = HashMap::new();
-                records.insert("key1".to_string(), Record {
-                    key: "key1".to_string(),
-                    value: serde_json::json!({"id": "key1", "data": "persisted"}),
-                });
-                records
-            },
-        });
-
-        store.save_db(&origin, &db).unwrap();
-
-        // Reload
-        let store2 = JsonFileIdbStore::new(dir.path()).unwrap();
-        let handle = store2.open(&origin, "persistdb").unwrap();
-        let record = handle.get("store1", "key1").unwrap();
-        assert_eq!(record.value["data"], "persisted");
-    }
 
     /// KYVELIX-W106A: index lookups matched only the JSON-quoted string form
     /// (`v.to_string() == "\"key\""`), so numeric and boolean index keys

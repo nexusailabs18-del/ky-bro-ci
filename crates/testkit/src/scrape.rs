@@ -210,6 +210,12 @@ pub const EMPTY_MARKER_TEXT_ONLY_MIN_LEN: usize = 1000;
 /// Characters of visible text kept for keyword scanning (lower-cased).
 pub const BLOCK_SAMPLE_CHARS: usize = 2000;
 
+/// KYVELIX-WKA43: raw `body.textContent` length above which the per-vendor WAF
+/// evidence (cookies, `script[src]` list, challenge-widget id/class tokens) is
+/// **not** sampled. A challenge shell is always small, so a real page never
+/// pays for the two extra selector passes in the poll loop.
+pub const WAF_PROBE_MAX_RAW: usize = 60_000;
+
 /// HTTP statuses that are, by definition, a refusal rather than content.
 pub const BLOCK_HTTP_STATUSES: &[u16] = &[403, 429, 451, 503];
 
@@ -332,7 +338,7 @@ fn interstitial_shape(f: &PageFacts) -> bool {
 
 /// Lower-case + whitespace-collapse, so keyword matching is stable across
 /// engines and line endings.
-fn folded(s: &str) -> String {
+pub(crate) fn folded(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     let mut in_ws = false;
     for ch in s.chars() {
@@ -373,6 +379,9 @@ pub struct PageFacts {
     pub sample: String,
     /// Set when the probe expression itself threw (never treated as blocked).
     pub error: Option<String>,
+    /// KYVELIX-WKA43: per-vendor WAF evidence (cookie names, challenge script
+    /// URLs, challenge-widget id/class tokens, response-header markers).
+    pub waf: crate::waf::WafSignals,
 }
 
 /// Block classification of one page.
@@ -389,6 +398,16 @@ pub struct PageVerdict {
 pub fn detect_block(f: &PageFacts) -> Option<String> {
     if f.error.is_some() {
         return None;
+    }
+    // KYVELIX-WKA43: name the vendor first. An Akamai block is `403` +
+    // "Reference #18." and a Cloudflare refusal is `403` + `cf_chl_*`: the
+    // vendor is the actionable fact, and `http-status-403` alone loses it.
+    // A `200` managed-challenge shell (DataDome / PX / AWS WAF) is caught
+    // here too — it is the shape that silently produced 0 text before.
+    // No vendor evidence falls straight through to the W711A corpus, so a
+    // plain `403` keeps its `http-status-403` reason.
+    if let Some(reason) = crate::waf::detect(f) {
+        return Some(reason);
     }
     // A refusal status is unconditional: by definition there is no content.
     if BLOCK_HTTP_STATUSES.contains(&f.status) {
@@ -545,12 +564,33 @@ pub fn page_facts_expr() -> String {
       ? (performance.getEntriesByType('navigation') || [])[0] : null;
     if (nav && nav.responseStatus) status = nav.responseStatus | 0;
   }} catch (e) {{}}
-  const sample = fold(rawNode).slice(0, {sample_chars}).toLowerCase();
+  // KYVELIX-WKA43: per-vendor WAF evidence (cookie names, challenge script
+  // URLs, challenge-widget id/class tokens). Sampled only for shell-sized
+  // documents - a challenge page is always small, so a real page pays nothing
+  // for the two extra selector passes.
   const rawLen = rawNode.length;
+  let wcookies = '', wsrcs = '', wdom = '';
+  if (rawLen <= {waf_max_raw}) {{
+    try {{ wcookies = String(document.cookie || '').slice(0, 1200); }} catch (e) {{}}
+    try {{
+      const ss = document.querySelectorAll('script[src]');
+      const sn = Math.min(ss.length, 24); const so = [];
+      for (let i = 0; i < sn; i++) so.push(String(ss[i].src || ''));
+      wsrcs = so.join(' ').slice(0, 2000);
+    }} catch (e) {{}}
+    try {{
+      const els = document.querySelectorAll('[id*=challenge],[class*=challenge],[id*=captcha],[class*=captcha],[id^=cf-],[class^=cf-],[id^=px-],[class^=px-],[id*=datadome],[class*=datadome],[id*=abck],[class*=abck],[id*=incapsula],[class*=incapsula],[id*=waf],[class*=waf],[id^=dd-],[class^=dd-],[id*=bm-],[class*=bm-],[id*=sec-],[class*=sec-]');
+      const en = Math.min(els.length, 64); const eo = [];
+      for (let i = 0; i < en; i++) {{ const el = els[i]; if (el.id) eo.push(String(el.id)); const cn = el.className; if (typeof cn === 'string' && cn) eo.push(cn); }}
+      wdom = eo.join(' ').slice(0, 2000);
+    }} catch (e) {{}}
+  }}
+  const sample = fold(rawNode).slice(0, {sample_chars}).toLowerCase();
   if (rawLen < {min_text}) {{
     return JSON.stringify({{ title: title, text_len: rawLen, raw_len: rawLen, cheap: true,
       links: links, headings: headings, scripts: scripts,
-      captcha_hits: captcha, challenge_hits: challenge, status: status, sample: sample }});
+      captcha_hits: captcha, challenge_hits: challenge, status: status, sample: sample,
+      waf: {{ cookies: wcookies, scripts: wsrcs, dom_tokens: wdom }} }});
   }}
   {walk}
   const parts = [];
@@ -558,10 +598,12 @@ pub fn page_facts_expr() -> String {
   const text = fold(parts.join(' '));
   return JSON.stringify({{ title: title, text_len: text.length, raw_len: rawLen, cheap: false,
     links: links, headings: headings, scripts: scripts,
-    captcha_hits: captcha, challenge_hits: challenge, status: status, sample: sample }});
+    captcha_hits: captcha, challenge_hits: challenge, status: status, sample: sample,
+    waf: {{ cookies: wcookies, scripts: wsrcs, dom_tokens: wdom }} }});
 }} catch (e) {{ return JSON.stringify({{ error: String(e) }}); }} }})()"#,
         sample_chars = BLOCK_SAMPLE_CHARS,
         min_text = EMPTY_MARKER_MIN_TEXT_LEN,
+        waf_max_raw = WAF_PROBE_MAX_RAW,
         walk = walk,
     )
 }
@@ -582,6 +624,15 @@ pub fn parse_page_facts(resp: &Value) -> Option<PageFacts> {
     }
     let num = |k: &str| value.get(k).and_then(Value::as_i64).unwrap_or(0);
     let non_neg = |k: &str| -> usize { num(k).max(0) as usize };
+    // KYVELIX-WKA43: per-vendor evidence. Absent keys (older probe) are empty,
+    // so a reply without `waf` parses exactly as before.
+    let waf_field = |k: &str| -> &str {
+        value
+            .get("waf")
+            .and_then(|w| w.get(k))
+            .and_then(Value::as_str)
+            .unwrap_or("")
+    };
     Some(PageFacts {
         title: value
             .get("title")
@@ -604,6 +655,14 @@ pub fn parse_page_facts(resp: &Value) -> Option<PageFacts> {
             .get("error")
             .and_then(Value::as_str)
             .map(ToString::to_string),
+        waf: crate::waf::WafSignals {
+            cookies: crate::waf::cookie_names(waf_field("cookies")),
+            scripts: crate::waf::script_urls(waf_field("scripts")),
+            dom_tokens: crate::waf::dom_token_list(waf_field("dom_tokens")),
+            // Response headers are not JS-visible; a caller with a CDP
+            // `Network.responseReceived` tap fills these in.
+            headers: Vec::new(),
+        },
     })
 }
 
@@ -1454,6 +1513,7 @@ mod tests {
             status,
             sample: sample.to_string(),
             error: None,
+            waf: crate::waf::WafSignals::default(),
         }
     }
 
@@ -1749,9 +1809,13 @@ mod tests {
             200,
             "checking your browser before accessing the site",
         );
+        // KYVELIX-WKA43: this page carries Cloudflare's own wording
+        // ("checking your browser before accessing"), so the vendor reason is
+        // the more specific one; the shape gate below still decides whether a
+        // *generic* keyword applies.
         assert_eq!(
             detect_block(&cf).as_deref(),
-            Some("title-keyword:just a moment")
+            Some("waf:cloudflare-challenge")
         );
         // HTTP status refuses regardless of shape (no keyword needed).
         let big_refusal = facts("Access Denied", 90_000, 300, 5, 2, 403, "");

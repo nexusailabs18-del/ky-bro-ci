@@ -37,23 +37,47 @@ const TEST_TIMEOUT_MS: u64 = 30_000;
 /// KYVELIX-W623A: WPT `<meta name=timeout content=...>` per-test budgets.
 ///
 /// WPT grants a test a longer (or shorter) budget than the runner default via
-/// `<meta name=timeout content=long|short|default>`: `long` = 60 s, `short` =
-/// 10 s, `default`/absent = 30 s. The runner used a flat [`TEST_TIMEOUT_MS`]
-/// (30 s) for the DOMContentLoaded wait, so a legitimate `long` test whose DCL
-/// lands at 36–38 s was reported as "domContentEventFired not received" — e.g.
+/// `<meta name=timeout content=long|short|default>`: spec `long` = 60 s,
+/// `short` = 10 s, `default`/absent = 30 s. The runner used a flat
+/// [`TEST_TIMEOUT_MS`] (30 s) for the DOMContentLoaded wait, so a legitimate
+/// `long` test whose DCL lands at 36–38 s was reported as
+/// "domContentEventFired not received" — e.g.
 /// `dom/nodes/Document-characterSet-normalization-1/-2.html`, whose ~105
 /// iframes each bootstrap a fresh JS realm (per-frame realm creation is the
-/// dominant cost), pushing DCL well past 30 s but under the WPT-granted 60 s.
-/// Honouring the declared meta restores the WPT budget for those pages while
-/// keeping the 30 s default for everything else. Each tier is env-overridable.
-const META_TIMEOUT_LONG_MS: u64 = 60_000;
+/// dominant cost).
+///
+/// WKA37/WKA34 showed that 60 s is still a **budget artifact**, not a
+/// semantic gate, for that fixture: the same file measured 43–45 s (Pass) and
+/// 168.6 s (Fail) on the same host depending on load, and both variants
+/// legitimately need 120–145 s of frame-realm bootstrap. The reported symptom
+/// was `testharness results not found`, i.e. the harness killed the page
+/// before it could publish `__kyvelix_results`, which then scored as a
+/// regression or a flake by host load alone.
+///
+/// So the runner default for the `long` tier is **300 s** (above the
+/// known-slow fixtures) and it is configurable in three ways, highest
+/// precedence first: `--timeout-long-ms N` / `--timeout-ms N` flags,
+/// `WPT_TIMEOUT_LONG_MS` / `WPT_TIMEOUT_DEFAULT_MS` env, then this default.
+/// `WPT_TIMEOUT_LONG_MS=60000` restores the literal WPT spec budget. Whatever
+/// is in effect is printed in the run summary.
+pub const META_TIMEOUT_LONG_MS: u64 = 300_000;
 const META_TIMEOUT_SHORT_MS: u64 = 10_000;
+
+/// WKA37: the exact fixture the `long` default exists for, so the report and
+/// the docs can name it instead of describing it.
+pub const KNOWN_SLOW_LONG_FIXTURES: &[&str] = &[
+    "dom/nodes/Document-characterSet-normalization-1.html",
+    "dom/nodes/Document-characterSet-normalization-2.html",
+];
 
 /// WPT `<meta name=timeout content=...>` tiers.
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
-enum WptTimeoutKind {
+pub enum WptTimeoutKind {
+    /// `<meta name=timeout content=long>` (spec 60 s, runner default 300 s).
     Long,
+    /// `<meta name=timeout content=short>` (spec 10 s).
     Short,
+    /// No meta, or `content=default` (spec 30 s).
     Default,
 }
 
@@ -76,18 +100,96 @@ fn timeout_kind_default_ms(kind: WptTimeoutKind) -> u64 {
     }
 }
 
-/// Resolve a tier to ms, honouring the env override for that tier
-/// (`WPT_TIMEOUT_LONG_MS` / `WPT_TIMEOUT_SHORT_MS` / `WPT_TIMEOUT_DEFAULT_MS`).
-fn resolved_timeout_ms(kind: WptTimeoutKind) -> u64 {
-    let env_var = match kind {
+/// KYVELIX-WKA43: the three per-test budgets actually in effect for a run,
+/// resolved once (flag > env > default) so the summary can report them and so
+/// a slow-but-correct fixture is not scored as a failure by an accident of
+/// host load.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct WptTimeouts {
+    /// Tier for tests with no `<meta name=timeout>` (or `content=default`).
+    pub default_ms: u64,
+    /// Tier for `<meta name=timeout content=long>` — the tier the
+    /// `characterSet-normalization` fixtures use.
+    pub long_ms: u64,
+    /// Tier for `<meta name=timeout content=short>`.
+    pub short_ms: u64,
+}
+
+impl Default for WptTimeouts {
+    fn default() -> Self {
+        Self {
+            default_ms: TEST_TIMEOUT_MS,
+            long_ms: META_TIMEOUT_LONG_MS,
+            short_ms: META_TIMEOUT_SHORT_MS,
+        }
+    }
+}
+
+/// Env var for one tier's budget, if it has one.
+fn timeout_env_var(kind: WptTimeoutKind) -> &'static str {
+    match kind {
         WptTimeoutKind::Long => "WPT_TIMEOUT_LONG_MS",
         WptTimeoutKind::Short => "WPT_TIMEOUT_SHORT_MS",
         WptTimeoutKind::Default => "WPT_TIMEOUT_DEFAULT_MS",
-    };
-    std::env::var(env_var)
+    }
+}
+
+fn env_ms(kind: WptTimeoutKind) -> Option<u64> {
+    std::env::var(timeout_env_var(kind))
         .ok()
         .and_then(|v| v.trim().parse::<u64>().ok())
-        .unwrap_or_else(|| timeout_kind_default_ms(kind))
+}
+
+impl WptTimeouts {
+    /// Resolve from `env` only (the historical path, used when no flag is
+    /// given). Kept separate so tests can drive the env tier without touching
+    /// the process environment.
+    pub fn from_env() -> Self {
+        let base = Self::default();
+        Self {
+            default_ms: env_ms(WptTimeoutKind::Default).unwrap_or(base.default_ms),
+            long_ms: env_ms(WptTimeoutKind::Long).unwrap_or(base.long_ms),
+            short_ms: env_ms(WptTimeoutKind::Short).unwrap_or(base.short_ms),
+        }
+    }
+
+    /// Resolve with explicit flag overrides applied last (flag wins).
+    pub fn with_overrides(mut self, default_ms: Option<u64>, long_ms: Option<u64>) -> Self {
+        if let Some(ms) = default_ms {
+            self.default_ms = ms;
+        }
+        if let Some(ms) = long_ms {
+            self.long_ms = ms;
+        }
+        self
+    }
+
+    /// Budget for one declared tier.
+    pub fn for_kind(&self, kind: WptTimeoutKind) -> u64 {
+        match kind {
+            WptTimeoutKind::Long => self.long_ms,
+            WptTimeoutKind::Short => self.short_ms,
+            WptTimeoutKind::Default => self.default_ms,
+        }
+    }
+
+    /// One-line report row for the run summary.
+    pub fn summary(&self) -> String {
+        format!(
+            "per-test budgets: default {} ms | long {} ms | short {} ms (flags --timeout-ms/--timeout-long-ms, env {} / {} / {})",
+            self.default_ms,
+            self.long_ms,
+            self.short_ms,
+            timeout_env_var(WptTimeoutKind::Default),
+            timeout_env_var(WptTimeoutKind::Long),
+            timeout_env_var(WptTimeoutKind::Short),
+        )
+    }
+}
+
+/// Resolve a tier to ms for a run, honouring the resolved [`WptTimeouts`].
+fn resolved_timeout_ms(kind: WptTimeoutKind, timeouts: &WptTimeouts) -> u64 {
+    timeouts.for_kind(kind)
 }
 
 /// Scan an HTML document for `<meta name=timeout content=long|short|default>`
@@ -283,6 +385,10 @@ pub struct WptConfig {
     /// engine is spawned with `--js-backend <kind>`; `None` falls back to the
     /// engine default (JSC on a default `backend-jsc` build).
     pub js_backend: Option<String>,
+    /// KYVELIX-WKA43: per-test DCL budgets in effect for this run (flag > env
+    /// > default). Printed in the summary so a slow-but-correct fixture is
+    /// never scored as a failure by an accident of host load.
+    pub timeouts: WptTimeouts,
 }
 
 impl Default for WptConfig {
@@ -308,6 +414,7 @@ impl Default for WptConfig {
             check_expectations: false,
             require_engine_env: false,
             js_backend: Some("jsc".to_string()),
+            timeouts: WptTimeouts::from_env(),
         }
     }
 }
@@ -1194,7 +1301,7 @@ impl WptRunner {
             .ok()
             .and_then(|html| parse_meta_timeout_kind(&html))
             .unwrap_or(WptTimeoutKind::Default);
-        resolved_timeout_ms(kind)
+        resolved_timeout_ms(kind, &self.config.timeouts)
     }
 
     async fn run_test_via_cdp(&self, ws_url: &str, test_url: &str, test: &WptTest) -> Result<TestStatus> {
@@ -1864,7 +1971,7 @@ impl WptRunner {
                             None => note,
                         });
                     }
-                    BaselineVerdict::Matches | BaselineVerdict::NotTracked => {}
+                    BaselineVerdict::Matches => {}
                 }
             }
 
@@ -1910,6 +2017,18 @@ impl WptRunner {
         println!("║  Status changes: {:>5}                                       ║", status_change_count);
         println!("║  Skipped:        {:>5}                                       ║", skip_count);
         println!("╚══════════════════════════════════════════════════════════════╝");
+        // KYVELIX-WKA43: the budgets the run actually used. A `long` fixture
+        // that needs 120-145 s of frame-realm bootstrap must not be read as a
+        // semantics failure when the budget (not the engine) was the limit.
+        println!("{}", self.config.timeouts.summary());
+        if self.config.timeouts.long_ms != META_TIMEOUT_LONG_MS {
+            println!(
+                "NOTE: long-tier budget overridden ({} ms default {}) - see {}",
+                self.config.timeouts.long_ms,
+                META_TIMEOUT_LONG_MS,
+                KNOWN_SLOW_LONG_FIXTURES.join(", ")
+            );
+        }
 
         // KYVELIX-W108A: a --skip-done resume writes the UNION of the prior
         // and current results; say how much was carried forward so the
@@ -2343,8 +2462,6 @@ fn sanitize_baseline(map: &mut HashMap<String, TestStatus>) -> usize {
 /// bookkeeping drifting again.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum BaselineVerdict {
-    /// No baseline entry — nothing to compare, keep the raw observed status.
-    NotTracked,
     /// Observed matches (or improves on) the baseline — keep the raw status.
     Matches,
     /// Baseline promised `Pass` but the test observed a non-`Pass` status:
@@ -2357,12 +2474,14 @@ enum BaselineVerdict {
 
 /// KYVELIX-WKA10: classify a raw observed status against its baseline entry.
 ///
+/// Only called when a baseline entry exists (the caller checks
+/// `self.baseline.get`), so there is no "untracked" arm here.
+///
 /// Matrix (raw observations are only `Pass`/`Fail` on the non-manual path;
 /// `Skip` is handled before classification but kept total here):
 ///
 /// | baseline    | observed | verdict      |
 /// |-------------|----------|--------------|
-/// | (absent)    | any      | NotTracked   |
 /// | Pass        | Pass     | Matches      |
 /// | Pass        | non-Pass | Regression   |
 /// | Fail        | Fail     | Matches      |
@@ -2719,8 +2838,50 @@ mod tests {
     }
 
     #[test]
+    /// KYVELIX-WKA43: the long-tier budget is a configuration, and the
+    /// summary must report exactly what the run used.
+    #[test]
+    fn wpt_timeouts_resolve_flag_over_env_over_default() {
+        let t = WptTimeouts::default();
+        assert_eq!(t.for_kind(WptTimeoutKind::Long), 300_000);
+        assert_eq!(t.for_kind(WptTimeoutKind::Short), 10_000);
+        assert_eq!(t.for_kind(WptTimeoutKind::Default), TEST_TIMEOUT_MS);
+
+        // The default long tier must clear the measured need of the fixtures
+        // it exists for (WKA34: 43-45 s pass / 168.6 s fail; WKA37: 120-145 s).
+        assert!(
+            t.long_ms >= 145_000,
+            "long tier {} ms is inside the measured 120-145 s need",
+            t.long_ms
+        );
+        assert_eq!(KNOWN_SLOW_LONG_FIXTURES.len(), 2);
+        for path in KNOWN_SLOW_LONG_FIXTURES {
+            assert!(path.starts_with("dom/nodes/Document-characterSet-normalization"));
+        }
+
+        // Flags win over the resolved env/default value.
+        let t2 = t.with_overrides(Some(45_000), Some(600_000));
+        assert_eq!(t2.for_kind(WptTimeoutKind::Default), 45_000);
+        assert_eq!(t2.for_kind(WptTimeoutKind::Long), 600_000);
+        assert_eq!(t2.for_kind(WptTimeoutKind::Short), 10_000, "short untouched");
+
+        // Restoring the literal WPT spec budget is still one flag away.
+        let spec = t.with_overrides(None, Some(60_000));
+        assert_eq!(spec.for_kind(WptTimeoutKind::Long), 60_000);
+
+        let summary = t2.summary();
+        assert!(summary.contains("600000"), "{summary}");
+        assert!(summary.contains("45000"), "{summary}");
+        assert!(summary.contains("WPT_TIMEOUT_LONG_MS"), "{summary}");
+        assert!(summary.contains("--timeout-long-ms"), "{summary}");
+    }
+
     fn timeout_kind_default_ms_uses_wpt_budgets() {
-        assert_eq!(timeout_kind_default_ms(WptTimeoutKind::Long), 60_000);
+        // KYVELIX-WKA43: the long tier default is 300 s, not the WPT spec 60 s
+        // - the characterSet-normalization fixtures legitimately need
+        // 120-145 s of per-frame realm bootstrap and were being killed at the
+        // budget (WKA37/WKA34), not failing on semantics.
+        assert_eq!(timeout_kind_default_ms(WptTimeoutKind::Long), 300_000);
         assert_eq!(timeout_kind_default_ms(WptTimeoutKind::Short), 10_000);
         assert_eq!(timeout_kind_default_ms(WptTimeoutKind::Default), TEST_TIMEOUT_MS);
         assert_eq!(timeout_kind_default_ms(WptTimeoutKind::Default), 30_000);
