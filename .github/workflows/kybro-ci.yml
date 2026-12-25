@@ -9,8 +9,10 @@ name: KY-BRO CI
 #
 # Event split (see `push-release-requested` below):
 #   * push to `ci/**`  -> tests + check only            (no artifact)
-#   * push to `main`   -> tests + check + build/repro/package (release line)
-#   * tag push `v*`    -> tests + check + build/repro/package
+#   * tag push `v*`    -> tests + check + build/repro/package (release line)
+#   * push to `main`   -> tests + check (same as any other branch: `main` in the
+#     offload repo only carries this workflow, the source lives on `ci/**`
+#     snapshot branches, so a main push has nothing to release)
 #   * push whose head commit message contains `[build]` -> also builds
 #   * workflow_dispatch -> `build_only=true`  = release only (artifact path)
 #                          `build_only=false` = full verification (tests + release)
@@ -270,7 +272,6 @@ jobs:
     if: >-
       github.event_name == 'workflow_dispatch'
       || github.ref_type == 'tag'
-      || github.ref == 'refs/heads/main'
       || (github.event.head_commit != null && contains(github.event.head_commit.message, '[build]'))
     # W632A: build on the oldest supported LTS (glibc 2.35) so the artifact
     # runs on Ubuntu 22.04/24.04 hosts. Tests stay on ubuntu-latest.
@@ -376,7 +377,6 @@ jobs:
     if: >-
       github.event_name == 'workflow_dispatch'
       || github.ref_type == 'tag'
-      || github.ref == 'refs/heads/main'
       || (github.event.head_commit != null && contains(github.event.head_commit.message, '[build]'))
     runs-on: ubuntu-22.04
     timeout-minutes: 90
@@ -502,7 +502,6 @@ jobs:
     if: >-
       github.event_name == 'workflow_dispatch'
       || github.ref_type == 'tag'
-      || github.ref == 'refs/heads/main'
       || (github.event.head_commit != null && contains(github.event.head_commit.message, '[build]'))
     runs-on: ubuntu-22.04
     timeout-minutes: 40
