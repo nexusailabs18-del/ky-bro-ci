@@ -77,6 +77,26 @@
             // ----------------------------------------------------------------------
             try {
                 const n = navigator;
+                // KYVELIX-WKA56: UA-CH high-entropy values are reachable ONLY
+                // through `getHighEntropyValues` — Chrome 131's
+                // `navigator.userAgentData` exposes nothing else on the
+                // instance (brands/mobile/platform are prototype getters), and
+                // reading `n.userAgentData.platformVersion` yields `undefined`
+                // on Chrome itself. The gate therefore asks for every hint
+                // Chrome 131 answers and records what came back.
+                let uadHigh = null;
+                try {
+                    const uad = n.userAgentData;
+                    if (uad && typeof uad.getHighEntropyValues === 'function') {
+                        uadHigh = await uad.getHighEntropyValues([
+                            'architecture', 'bitness', 'brands', 'formFactors',
+                            'fullVersionList', 'mobile', 'model', 'platform',
+                            'platformVersion', 'uaFullVersion', 'wow64'
+                        ]);
+                    }
+                } catch (e) {
+                    addError('navigator.userAgentData.getHighEntropyValues', e);
+                }
                 report.navigator = {
                     userAgent: n.userAgent,
                     appVersion: n.appVersion,
@@ -104,14 +124,30 @@
                         saveData: n.connection.saveData
                     } : null,
                     userAgentData: n.userAgentData ? {
-                        brands: Array.from(n.userAgentData.brands || []).map(b => ({ brand: b.brand, version: b.version })),
-                        mobile: n.userAgentData.mobile,
-                        platform: n.userAgentData.platform,
-                        platformVersion: n.userAgentData.platformVersion,
-                        architecture: n.userAgentData.architecture,
-                        bitness: n.userAgentData.bitness,
-                        model: n.userAgentData.model,
-                        fullVersionList: Array.from(n.userAgentData.fullVersionList || []).map(b => ({ brand: b.brand, version: b.version }))
+                        brands: Array.from((uadHigh && uadHigh.brands) || n.userAgentData.brands || []).map(b => ({ brand: b.brand, version: b.version })),
+                        mobile: uadHigh ? uadHigh.mobile : n.userAgentData.mobile,
+                        platform: uadHigh ? uadHigh.platform : n.userAgentData.platform,
+                        // KYVELIX-WKA56: everything below is high-entropy and
+                        // comes from getHighEntropyValues, never from a data
+                        // property on the instance (Chrome has none).
+                        platformVersion: uadHigh ? uadHigh.platformVersion : undefined,
+                        architecture: uadHigh ? uadHigh.architecture : undefined,
+                        bitness: uadHigh ? uadHigh.bitness : undefined,
+                        model: uadHigh ? uadHigh.model : undefined,
+                        uaFullVersion: uadHigh ? uadHigh.uaFullVersion : undefined,
+                        wow64: uadHigh ? uadHigh.wow64 : undefined,
+                        formFactors: uadHigh && uadHigh.formFactors ? Array.from(uadHigh.formFactors) : undefined,
+                        fullVersionList: Array.from((uadHigh && uadHigh.fullVersionList) || []).map(b => ({ brand: b.brand, version: b.version })),
+                        // Shape of the interface object itself: Chrome reports
+                        // NO own properties and a NavigatorUAData prototype.
+                        shape: {
+                            ownKeys: Object.keys(n.userAgentData),
+                            ownNames: Object.getOwnPropertyNames(n.userAgentData),
+                            toStringTag: Object.prototype.toString.call(n.userAgentData),
+                            protoNames: Object.getOwnPropertyNames(Object.getPrototypeOf(n.userAgentData) || {}),
+                            toJSONKeys: (typeof n.userAgentData.toJSON === 'function')
+                                ? Object.keys(n.userAgentData.toJSON()) : null
+                        }
                     } : null,
                     oscpu: n.oscpu,
                     javaEnabled: typeof n.javaEnabled === 'function' ? n.javaEnabled() : null,
@@ -629,7 +665,7 @@
                 <div class="result"><span class="key">WebGL Renderer:</span> <span class="value">${report.webgl.webgl1?.renderer || 'N/A'}</span></div>
                 <div class="result"><span class="key">Hardware Concurrency:</span> <span class="value">${report.navigator.hardwareConcurrency}</span></div>
                 <div class="result"><span class="key">Device Memory:</span> <span class="value">${report.navigator.deviceMemory} GB</span></div>
-                <div class="result"><span class="key">Timezone Offset:</span> <span class="value">${report.date.getTimezoneOffset()} min (Jan: ${report.date.janOffset}, Jul: ${report.date.julOffset})</span></div>
+                <div class="result"><span class="key">Timezone Offset:</span> <span class="value">${report.date.getTimezoneOffset} min (Jan: ${report.date.janOffset}, Jul: ${report.date.julOffset})</span></div>
                 <div class="result"><span class="key">Plugins:</span> <span class="value">${report.plugins.length}</span></div>
                 <div class="result"><span class="key">Mime Types:</span> <span class="value">${report.mimeTypes.length}</span></div>
                 <div class="result"><span class="key">window.chrome:</span> <span class="value">${report.chrome.present !== false ? 'present' : 'MISSING'}</span></div>
