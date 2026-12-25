@@ -255,6 +255,58 @@ impl Context {
         self.eval_value(code, filename)
     }
 
+    /// KYVELIX-WKA55: sliced evaluation with a native plateau probe.
+    ///
+    /// Runs `code` under a ≤`control.slice()`-ms probe cadence with a hard
+    /// `ceiling` (in addition to the W716A script budget, which is never
+    /// loosened). The probe is polled from the runtime interrupt handler while
+    /// the engine is suspended, so it must not run page JS. See [`crate::slice`]
+    /// for the contract.
+    pub fn eval_sliced(
+        &self,
+        code: &str,
+        filename: &str,
+        ceiling: Option<std::time::Duration>,
+        control: &crate::slice::SliceControl,
+    ) -> crate::slice::SliceOutcome<JsValue, ExceptionInfo> {
+        use crate::slice::{SliceOutcome, SliceVerdict};
+        let Some(inner) = self.inner.clone() else {
+            // Borrowed facade (host-fn trampoline): no interrupt support.
+            return match self.eval_value_ref(code, filename) {
+                Ok(v) => SliceOutcome::Completed(v),
+                Err(e) => SliceOutcome::Exception(e),
+            };
+        };
+        control.reset();
+        // Save the caller's custom handler and install the slice probe for the
+        // duration of THIS eval only (the deadline budget is separate).
+        let saved = inner.take_handler();
+        let ctl = control.clone();
+        inner.install_handler(Some(Box::new(move || ctl.poll_quickjs())));
+        let guard = match ceiling {
+            Some(c) => Some(inner.arm_deadline(c)),
+            None => None,
+        };
+        let r = self.eval_value_ref(code, filename);
+        drop(guard);
+        inner.install_handler(saved);
+        match control.verdict() {
+            Some(SliceVerdict::Plateau) => SliceOutcome::PlateauStopped,
+            Some(SliceVerdict::Deadline) => SliceOutcome::DeadlineStopped,
+            _ => match r {
+                Ok(v) => SliceOutcome::Completed(v),
+                Err(e) => {
+                    // A cut with no probe verdict is the hard ceiling firing.
+                    if e.name == "InternalError" && e.message == "interrupted" {
+                        SliceOutcome::DeadlineStopped
+                    } else {
+                        SliceOutcome::Exception(e)
+                    }
+                }
+            },
+        }
+    }
+
     /// KYVELIX-W716A: arm the watchdog budget for a page-driven engine call
     /// (script eval or microtask drain) without extending a stricter deadline
     /// an outer caller already armed.
