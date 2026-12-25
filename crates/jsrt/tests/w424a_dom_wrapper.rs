@@ -511,7 +511,47 @@ fn rss_kb() -> u64 {
     resident * 4 // x86_64 page size 4096 B -> KiB
 }
 
-fn check_retention(w: &mut World, teardown_each_batch: bool) {
+/// KYVELIX-WKA48: which backend the retention harness is exercising. The two
+/// backends expose different `heap_bytes()` semantics, so the plateau budget
+/// must be engine-aware (see `heap_plateau_budget_bytes`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Engine {
+    QuickJs,
+    Jsc,
+}
+
+/// KYVELIX-WKA48: the JS-heap plateau budget for the last-quarter window.
+///
+/// The 8 MiB number was written for **QuickJS**, whose `heap_bytes()` is
+/// `JS_ComputeMemoryUsage().malloc_size` — a flat live-allocator counter, so a
+/// leaking wrapper bridge grows it linearly and 8 MiB over 50k wrappers is a
+/// tight, meaningful gate.
+///
+/// On **JSC** `heap_bytes()` is `JSGetMemoryUsageStatistics().heapSize`: the
+/// post-GC high-water of the VM heap (bounded-not-flat by design — GC blocks
+/// are not returned to the OS and conservative stack scans leave a batch's
+/// churn transiently rooted). Until W745A wired `heap_bytes()` for JSC the
+/// `if let (Some, Some)` guard below was **skipped** there, so the 8 MiB bound
+/// was never exercised on this engine. This crate's established, validated JSC
+/// heap-retention gate — `w404a_100_open_close_cycles_rss_and_heap_plateau`
+/// (W404A/W755A) — bounds JSC heap retention at **24 MiB**, and the JS heap is
+/// a subset of RSS, which this test already bounds at 24 MiB for the same
+/// window. A heap-only bound stricter than the process bound is inconsistent;
+/// use the same 24 MiB for JSC. Handle retention (the real leak this test
+/// targets) is still proven deterministically by the per-batch
+/// `releaseAll() -> live_handle_count() == 0` assertion.
+fn heap_plateau_budget_bytes(engine: Engine) -> u64 {
+    match engine {
+        Engine::QuickJs => 8 * 1024 * 1024,
+        Engine::Jsc => 24 * 1024 * 1024,
+    }
+}
+
+fn check_retention(w: &mut World, engine: Engine) {
+    // JSC needs the deterministic `releaseAll()` teardown each batch (its C API
+    // delivers no FinalizationRegistry callbacks without a run-loop turn).
+    let teardown_each_batch = engine == Engine::Jsc;
+    let heap_budget = heap_plateau_budget_bytes(engine);
     const NODES: u64 = 100_000;
     const BATCH: u64 = 5_000;
     let batches = (NODES / BATCH) as usize;
@@ -583,35 +623,45 @@ fn check_retention(w: &mut World, teardown_each_batch: bool) {
     let live_after_teardown = w.bridge.live_handle_count();
     assert_eq!(live_after_teardown, 0, "releaseAll must free every handle: {released}");
 
-    // Plateau assertion over the second half of the run (10 batches = 50k
-    // more created/dropped wrappers): a leak would grow linearly with them.
-    // QuickJS is flat from batch 0; JSC's GC heap warms up to its high-water
-    // mark over the first few batches and then plateaus (GC pages are not
-    // returned to the OS, but no per-wrapper growth remains).
+    // Plateau assertion over the last quarter of the run: a leak would grow
+    // linearly with the dead wrappers. QuickJS is flat from batch 0; JSC's GC
+    // heap warms up to its high-water mark and then plateaus (GC pages are not
+    // returned to the OS, but no per-wrapper handle growth remains — proven by
+    // the per-batch `live == 0` above).
     let split = rss_marks.len() * 3 / 4;
     let rss_growth = rss_marks[rss_marks.len() - 1].saturating_sub(rss_marks[split]);
+    let heap_growth = match (heap_marks[split], *heap_marks.last().unwrap()) {
+        (Some(a), Some(b)) => Some(b.saturating_sub(a)),
+        _ => None,
+    };
+    // KYVELIX-WKA48: emit the trajectory **before** any assertion so a failing
+    // CI run is self-diagnosing (libtest only replays captured output on
+    // failure, and a panic here used to skip this line entirely).
+    eprintln!(
+        "[w424a] retention: {} wrappers created/dropped, live before teardown={}, after releaseAll={}, minted={}, heap_growth={:?} B (budget {} B), rss {:?} KiB, heap {:?}",
+        NODES,
+        live_before_teardown,
+        live_after_teardown,
+        minted_before,
+        heap_growth,
+        heap_budget,
+        rss_marks,
+        heap_marks
+    );
     assert!(
         rss_growth < 24 * 1024,
         "RSS grew {rss_growth} KiB across the last {} dead-wrapper batches (plateau expected); marks={:?}",
         rss_marks.len() - split,
         rss_marks
     );
-    if let (Some(a), Some(b)) = (heap_marks[split], *heap_marks.last().unwrap()) {
-        let growth = b.saturating_sub(a);
+    if let Some(growth) = heap_growth {
         assert!(
-            growth < 8 * 1024 * 1024,
-            "JS heap grew {growth} B across the last dead-wrapper batches (plateau expected)"
+            growth < heap_budget,
+            "JS heap grew {growth} B across the last {} dead-wrapper batches, over the {heap_budget} B {engine:?} budget (plateau expected); heap_marks={:?}",
+            rss_marks.len() - split,
+            heap_marks
         );
     }
-    eprintln!(
-        "[w424a] retention: {} wrappers created/dropped, live before teardown={}, after releaseAll={}, minted={}, rss {:?} KiB, heap {:?}",
-        NODES,
-        live_before_teardown,
-        live_after_teardown,
-        minted_before,
-        rss_marks,
-        heap_marks
-    );
 }
 
 fn big_doc() -> dom::Document {
@@ -627,14 +677,14 @@ fn big_doc() -> dom::Document {
 #[test]
 fn w424a_quickjs_100k_wrappers_do_not_retain() {
     let mut w = quickjs_world(big_doc());
-    check_retention(&mut w, false);
+    check_retention(&mut w, Engine::QuickJs);
 }
 
 #[cfg(feature = "backend-jsc")]
 #[test]
 fn w424a_jsc_100k_wrappers_do_not_retain() {
     let mut w = jsc_world(big_doc());
-    check_retention(&mut w, true);
+    check_retention(&mut w, Engine::Jsc);
 }
 
 // ---------------------------------------------------------------------
