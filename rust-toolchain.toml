@@ -1,3 +1,8 @@
 [toolchain]
-channel = "stable"
+# WKA40: PINNED, not "stable". A floating channel means a runner-image refresh
+# silently changes rustc/LLVM codegen and the shipped artifact can no longer be
+# rebuilt byte-for-byte from its commit. 1.100.1 is the toolchain the release
+# pin was built with (see build-info.txt in the artifact); the CI build job
+# asserts `rustc -vV` release == this value and fails on drift.
+channel = "1.100.1"
 profile = "minimal"
