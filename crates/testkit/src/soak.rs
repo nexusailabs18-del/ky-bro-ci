@@ -200,16 +200,13 @@ kyvelix-soak — 100-tab soak driver (M11 E5: 100 tabs <= 2.0 GB, spec §12)
   --sample-every N     progress line every N tabs (default 10)";
 
 /// Fail fast when a stale engine still holds the CDP port.
+///
+/// KYVELIX-WKA62: delegates to the shared port guard — reuse-aware probe
+/// (`TIME_WAIT` no longer trips it), bounded wait for a previous engine that
+/// is still dying, and a holder-naming error for a live foreign engine.
 fn ensure_port_free(port: u16) -> Result<()> {
-    match std::net::TcpListener::bind(("127.0.0.1", port)) {
-        Ok(_) => Ok(()),
-        Err(_) => anyhow::bail!(
-            "port {} is already bound — a stale kyvelix engine is likely still running \
-             (find the PID with `ss -ltnp | grep :{}` and kill it)",
-            port,
-            port
-        ),
-    }
+    crate::port_guard::ensure_listenable_blocking(port, "kyvelix-soak")
+        .map_err(|e| anyhow::anyhow!(e))
 }
 
 fn main() {
