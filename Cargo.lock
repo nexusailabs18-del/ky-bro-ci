@@ -2406,6 +2406,7 @@ dependencies = [
  "dom",
  "fanout",
  "fp",
+ "futures",
  "ipc",
  "jsrt",
  "layout",
@@ -2421,9 +2422,11 @@ dependencies = [
  "thiserror 1.0.69",
  "time",
  "tokio",
+ "tokio-tungstenite",
  "tracing",
  "tracing-subscriber",
  "ulid",
+ "url",
  "uuid",
 ]
 
