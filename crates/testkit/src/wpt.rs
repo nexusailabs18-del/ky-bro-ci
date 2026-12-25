@@ -20,6 +20,7 @@ use futures::{SinkExt, StreamExt};
 
 use crate::engine_resolve;
 use crate::engine_resolve::{engine_exec_command, engine_vlimit_kb};
+use crate::port_guard;
 use crate::wpt_server::{fixture_resolves, WptServer, WPT_SERVER_PORT};
 
 const CDP_PORT: u16 = 9443;
@@ -37,23 +38,47 @@ const TEST_TIMEOUT_MS: u64 = 30_000;
 /// KYVELIX-W623A: WPT `<meta name=timeout content=...>` per-test budgets.
 ///
 /// WPT grants a test a longer (or shorter) budget than the runner default via
-/// `<meta name=timeout content=long|short|default>`: `long` = 60 s, `short` =
-/// 10 s, `default`/absent = 30 s. The runner used a flat [`TEST_TIMEOUT_MS`]
-/// (30 s) for the DOMContentLoaded wait, so a legitimate `long` test whose DCL
-/// lands at 36–38 s was reported as "domContentEventFired not received" — e.g.
+/// `<meta name=timeout content=long|short|default>`: spec `long` = 60 s,
+/// `short` = 10 s, `default`/absent = 30 s. The runner used a flat
+/// [`TEST_TIMEOUT_MS`] (30 s) for the DOMContentLoaded wait, so a legitimate
+/// `long` test whose DCL lands at 36–38 s was reported as
+/// "domContentEventFired not received" — e.g.
 /// `dom/nodes/Document-characterSet-normalization-1/-2.html`, whose ~105
 /// iframes each bootstrap a fresh JS realm (per-frame realm creation is the
-/// dominant cost), pushing DCL well past 30 s but under the WPT-granted 60 s.
-/// Honouring the declared meta restores the WPT budget for those pages while
-/// keeping the 30 s default for everything else. Each tier is env-overridable.
-const META_TIMEOUT_LONG_MS: u64 = 60_000;
+/// dominant cost).
+///
+/// WKA37/WKA34 showed that 60 s is still a **budget artifact**, not a
+/// semantic gate, for that fixture: the same file measured 43–45 s (Pass) and
+/// 168.6 s (Fail) on the same host depending on load, and both variants
+/// legitimately need 120–145 s of frame-realm bootstrap. The reported symptom
+/// was `testharness results not found`, i.e. the harness killed the page
+/// before it could publish `__kyvelix_results`, which then scored as a
+/// regression or a flake by host load alone.
+///
+/// So the runner default for the `long` tier is **300 s** (above the
+/// known-slow fixtures) and it is configurable in three ways, highest
+/// precedence first: `--timeout-long-ms N` / `--timeout-ms N` flags,
+/// `WPT_TIMEOUT_LONG_MS` / `WPT_TIMEOUT_DEFAULT_MS` env, then this default.
+/// `WPT_TIMEOUT_LONG_MS=60000` restores the literal WPT spec budget. Whatever
+/// is in effect is printed in the run summary.
+pub const META_TIMEOUT_LONG_MS: u64 = 300_000;
 const META_TIMEOUT_SHORT_MS: u64 = 10_000;
+
+/// WKA37: the exact fixture the `long` default exists for, so the report and
+/// the docs can name it instead of describing it.
+pub const KNOWN_SLOW_LONG_FIXTURES: &[&str] = &[
+    "dom/nodes/Document-characterSet-normalization-1.html",
+    "dom/nodes/Document-characterSet-normalization-2.html",
+];
 
 /// WPT `<meta name=timeout content=...>` tiers.
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
-enum WptTimeoutKind {
+pub enum WptTimeoutKind {
+    /// `<meta name=timeout content=long>` (spec 60 s, runner default 300 s).
     Long,
+    /// `<meta name=timeout content=short>` (spec 10 s).
     Short,
+    /// No meta, or `content=default` (spec 30 s).
     Default,
 }
 
@@ -76,18 +101,97 @@ fn timeout_kind_default_ms(kind: WptTimeoutKind) -> u64 {
     }
 }
 
-/// Resolve a tier to ms, honouring the env override for that tier
-/// (`WPT_TIMEOUT_LONG_MS` / `WPT_TIMEOUT_SHORT_MS` / `WPT_TIMEOUT_DEFAULT_MS`).
-fn resolved_timeout_ms(kind: WptTimeoutKind) -> u64 {
-    let env_var = match kind {
+/// KYVELIX-WKA43: the three per-test budgets actually in effect for a run,
+/// resolved once (flag > env > default) so the summary can report them and so
+/// a slow-but-correct fixture is not scored as a failure by an accident of
+/// host load.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct WptTimeouts {
+    /// Tier for tests with no `<meta name=timeout>` (or `content=default`).
+    pub default_ms: u64,
+    /// Tier for `<meta name=timeout content=long>` — the tier the
+    /// `characterSet-normalization` fixtures use.
+    pub long_ms: u64,
+    /// Tier for `<meta name=timeout content=short>`.
+    pub short_ms: u64,
+}
+
+impl Default for WptTimeouts {
+    fn default() -> Self {
+        // One source of truth for the per-tier defaults.
+        Self {
+            default_ms: timeout_kind_default_ms(WptTimeoutKind::Default),
+            long_ms: timeout_kind_default_ms(WptTimeoutKind::Long),
+            short_ms: timeout_kind_default_ms(WptTimeoutKind::Short),
+        }
+    }
+}
+
+/// Env var for one tier's budget, if it has one.
+fn timeout_env_var(kind: WptTimeoutKind) -> &'static str {
+    match kind {
         WptTimeoutKind::Long => "WPT_TIMEOUT_LONG_MS",
         WptTimeoutKind::Short => "WPT_TIMEOUT_SHORT_MS",
         WptTimeoutKind::Default => "WPT_TIMEOUT_DEFAULT_MS",
-    };
-    std::env::var(env_var)
+    }
+}
+
+fn env_ms(kind: WptTimeoutKind) -> Option<u64> {
+    std::env::var(timeout_env_var(kind))
         .ok()
         .and_then(|v| v.trim().parse::<u64>().ok())
-        .unwrap_or_else(|| timeout_kind_default_ms(kind))
+}
+
+impl WptTimeouts {
+    /// Resolve from `env` only (the historical path, used when no flag is
+    /// given). Kept separate so tests can drive the env tier without touching
+    /// the process environment.
+    pub fn from_env() -> Self {
+        let base = Self::default();
+        Self {
+            default_ms: env_ms(WptTimeoutKind::Default).unwrap_or(base.default_ms),
+            long_ms: env_ms(WptTimeoutKind::Long).unwrap_or(base.long_ms),
+            short_ms: env_ms(WptTimeoutKind::Short).unwrap_or(base.short_ms),
+        }
+    }
+
+    /// Resolve with explicit flag overrides applied last (flag wins).
+    pub fn with_overrides(mut self, default_ms: Option<u64>, long_ms: Option<u64>) -> Self {
+        if let Some(ms) = default_ms {
+            self.default_ms = ms;
+        }
+        if let Some(ms) = long_ms {
+            self.long_ms = ms;
+        }
+        self
+    }
+
+    /// Budget for one declared tier.
+    pub fn for_kind(&self, kind: WptTimeoutKind) -> u64 {
+        match kind {
+            WptTimeoutKind::Long => self.long_ms,
+            WptTimeoutKind::Short => self.short_ms,
+            WptTimeoutKind::Default => self.default_ms,
+        }
+    }
+
+    /// One-line report row for the run summary.
+    pub fn summary(&self) -> String {
+        format!(
+            "per-test budgets: default {} ms | long {} ms | short {} ms (flags --timeout-ms/--timeout-long-ms, env {} / {} / {})",
+            self.default_ms,
+            self.long_ms,
+            self.short_ms,
+            timeout_env_var(WptTimeoutKind::Default),
+            timeout_env_var(WptTimeoutKind::Long),
+            timeout_env_var(WptTimeoutKind::Short),
+        )
+    }
+}
+
+/// Resolve a tier to ms for a run, honouring the resolved [`WptTimeouts`].
+fn resolved_timeout_ms(kind: WptTimeoutKind, timeouts: &WptTimeouts) -> u64 {
+    timeouts.for_kind(kind)
 }
 
 /// Scan an HTML document for `<meta name=timeout content=long|short|default>`
@@ -235,6 +339,34 @@ pub struct ExpectationEntry {
     pub test: String,
     pub expected: TestStatus,
     pub reason: Option<String>,
+    /// KYVELIX-WKA95: declare that this expectation is allowed to shadow a
+    /// `baseline.json` promise — i.e. the baseline says `Pass` and the test
+    /// still observes a non-`Pass` status on purpose.
+    ///
+    /// Before WKA95 the expectation simply won, so such a deviation was
+    /// silent: 32 entries sat on a baseline-`Pass` promise and the reported
+    /// REG count could not see a real regression hiding behind one of them.
+    /// Now every masked regression is printed and exits the run non-zero
+    /// unless the entry carries `"masked_ok": true` **and** a non-empty
+    /// `reason` — an intentional deviation has to be declared, never implied.
+    /// An empty/missing reason on a `masked_ok` entry is treated as a
+    /// violation (a bare flag is not a justification).
+    #[serde(default)]
+    pub masked_ok: bool,
+}
+
+impl ExpectationEntry {
+    /// KYVELIX-WKA95: a `masked_ok` flag only counts when it carries an
+    /// actual justification. `"masked_ok": true` with no `reason` is a
+    /// violation, not a declaration.
+    fn masks_ok(&self) -> bool {
+        self.masked_ok
+            && self
+                .reason
+                .as_deref()
+                .map(|r| !r.trim().is_empty())
+                .unwrap_or(false)
+    }
 }
 
 /// WPT runner configuration
@@ -283,6 +415,10 @@ pub struct WptConfig {
     /// engine is spawned with `--js-backend <kind>`; `None` falls back to the
     /// engine default (JSC on a default `backend-jsc` build).
     pub js_backend: Option<String>,
+    /// KYVELIX-WKA43: per-test DCL budgets in effect for this run (flag > env
+    /// > default). Printed in the summary so a slow-but-correct fixture is
+    /// never scored as a failure by an accident of host load.
+    pub timeouts: WptTimeouts,
 }
 
 impl Default for WptConfig {
@@ -308,6 +444,7 @@ impl Default for WptConfig {
             check_expectations: false,
             require_engine_env: false,
             js_backend: Some("jsc".to_string()),
+            timeouts: WptTimeouts::from_env(),
         }
     }
 }
@@ -363,6 +500,19 @@ pub struct WptRunner {
     results: Vec<WptResult>,
     cdp_ws_url: Option<String>,
     server_process: Option<std::process::Child>,
+    /// KYVELIX-WKA62: PGID of the current engine (== its PID, set by
+    /// `port_guard::spawn_engine_in_group`) so `stop_server` can reap the whole
+    /// process group deterministically.
+    server_pgid: Option<i32>,
+    /// KYVELIX-WKA62: every engine PID this run spawned (bounded to the last
+    /// 8). A port held by one of these is *our own* leftover and may be
+    /// killed by exact PID; anything else is foreign and aborts the run.
+    engine_pids: Vec<u32>,
+    /// KYVELIX-WKA62: the port actually in use. `None` until the first
+    /// `start_server`; if the configured port turns out to be held by our own
+    /// stuck engine, the guard moves to a free port and it is pinned here so
+    /// every later restart agrees.
+    cdp_port: Option<u16>,
     fixture_server: Option<WptServer>,
     /// KYVELIX-W114A: the resolved engine binary + provenance, cached after
     /// the first resolution. The per-test loop restarts the engine before
@@ -389,6 +539,9 @@ impl WptRunner {
             results: Vec::new(),
             cdp_ws_url: None,
             server_process: None,
+            server_pgid: None,
+            engine_pids: Vec::new(),
+            cdp_port: None,
             fixture_server: None,
             engine: None,
             engine_stderr: std::sync::Arc::new(std::sync::Mutex::new(String::new())),
@@ -536,17 +689,53 @@ impl WptRunner {
     pub async fn start_server(&mut self) -> Result<()> {
         let binary = self.engine_resolution()?.path;
 
-        // Fail fast if a stale engine still holds the CDP port — a previous
-        // timed-out run may have orphaned its child.
-        let cdp_port = cdp_port();
-        if std::net::TcpListener::bind(("127.0.0.1", cdp_port)).is_ok() {
-            // Port free.
-        } else {
-            anyhow::bail!(
-                "port {} is already bound — a stale kyvelix engine is likely still running (kill it with: pkill -f 'remote-debugging-port={}')",
-                cdp_port, cdp_port
-            );
+        // KYVELIX-WKA62: take the CDP port through the port guard instead of
+        // a plain `TcpListener::bind` probe.
+        //
+        // WKA47 showed that the old probe aborted the WHOLE run ("port N is
+        // already bound") whenever the previous test's engine had left a
+        // `TIME_WAIT` residue on the listening port — `std::net` does not set
+        // `SO_REUSEADDR`, while the engine (`tokio::net::TcpListener`) does,
+        // so the engine could always have rebound. The guard now (a) probes
+        // reuse-aware, (b) waits with backoff for a previous engine that is
+        // still dying, (c) kills OUR OWN leftover engine by exact PID, and
+        // (d) only aborts for a FOREIGN holder, naming its PID/cmdline.
+        let configured_port = cdp_port();
+        let port = match self.cdp_port {
+            Some(p) => p,
+            None => configured_port,
+        };
+        // Clone (≤8 u32) so the mutable `self.cdp_port` assignment below is not
+        // entangled with the borrow the await holds.
+        let own_pids = self.engine_pids.clone();
+        match port_guard::wait_or_steal(port, port_guard::release_budget(), &own_pids).await {
+            Ok(port_guard::PortOutcome::Ready { port: p, waited, probes }) => {
+                if waited >= std::time::Duration::from_millis(1) {
+                    println!(
+                        "[wpt] CDP port {} released after {} ms ({} probes) — previous engine reaped",
+                        p,
+                        waited.as_millis(),
+                        probes
+                    );
+                }
+            }
+            Ok(port_guard::PortOutcome::Stolen { port: p, previous, waited }) => {
+                println!(
+                    "[wpt] CDP port {} was held by our own previous engine (pid {:?}); took it back after {} ms{}",
+                    port,
+                    previous,
+                    waited.as_millis(),
+                    if p == port { String::new() } else { format!(" — switched to free port {}", p) }
+                );
+                self.cdp_port = Some(p);
+            }
+            Err(e) => anyhow::bail!("{}", e),
         }
+        let cdp_port = self.cdp_port.unwrap_or(configured_port);
+        // Pin the effective port so every later restart agrees (a steal may
+        // have moved it, and re-diagnosing the configured port each time would
+        // be wasted work).
+        self.cdp_port = Some(cdp_port);
 
         // Defense-in-depth: cap engine address space (ulimit -v) so a parser
         // runaway aborts the engine instead of OOM-killing the host (known
@@ -569,14 +758,28 @@ impl WptRunner {
             spawn_cmd.push_str(" --js-backend ");
             spawn_cmd.push_str(backend);
         }
-        let mut child = Command::new("bash")
+        // KYVELIX-WKA62: spawn as its own process-group leader so `stop_server`
+        // can SIGKILL the whole engine tree by exact PGID (= this PID) and
+        // `wait()` on the PID. Deterministic reap: a grandchild left behind by
+        // a `bash` that never reached `exec` (failed `ulimit`) can no longer
+        // survive as an orphan holding the CDP port.
+        let mut spawn = Command::new("bash");
+        spawn
             .arg("-c")
             .arg(spawn_cmd)
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
-            .env("KYVELIX_WPT_CDP_PORT", cdp_port.to_string())
-            .spawn()
+            .env("KYVELIX_WPT_CDP_PORT", cdp_port.to_string());
+        let mut child = port_guard::spawn_engine_in_group(&mut spawn)
             .context("Failed to spawn kyvelix binary")?;
+        self.server_pgid = Some(child.id() as i32);
+        self.engine_pids.push(child.id());
+        // Bound the recorded-PID history: only the last few engines can
+        // plausibly still hold the port.
+        if self.engine_pids.len() > 8 {
+            let drop_n = self.engine_pids.len() - 8;
+            self.engine_pids.drain(..drop_n);
+        }
 
         let stdout = child.stdout.take().context("No stdout")?;
         let reader = std::io::BufReader::new(stdout);
@@ -697,11 +900,17 @@ impl WptRunner {
         Ok(())
     }
 
-    /// Stop the kyvelix server
+    /// Stop the kyvelix server.
+    ///
+    /// KYVELIX-WKA62: deterministic reap — SIGKILL the engine's process group
+    /// by exact PGID (never a pattern match), then `wait()` on the PID so no
+    /// zombie survives and the PID cannot be recycled while we still reference
+    /// it. The port is released by the kernel as part of that teardown; the
+    /// *next* `start_server` waits (reuse-aware) for it instead of aborting.
     pub fn stop_server(&mut self) {
         if let Some(mut child) = self.server_process.take() {
-            let _ = child.kill();
-            let _ = child.wait();
+            let pgid = self.server_pgid.take();
+            port_guard::reap_engine(&mut child, pgid);
         }
     }
 
@@ -1194,7 +1403,7 @@ impl WptRunner {
             .ok()
             .and_then(|html| parse_meta_timeout_kind(&html))
             .unwrap_or(WptTimeoutKind::Default);
-        resolved_timeout_ms(kind)
+        resolved_timeout_ms(kind, &self.config.timeouts)
     }
 
     async fn run_test_via_cdp(&self, ws_url: &str, test_url: &str, test: &WptTest) -> Result<TestStatus> {
@@ -1775,6 +1984,13 @@ impl WptRunner {
         let mut regression_count = 0;
         let mut status_change_count = 0;
         let mut skip_count = 0;
+        // KYVELIX-WKA95: expectations may reclassify a worse raw result, but a
+        // masked regression is now visible and gated. `masked` is always
+        // printed; only `masked_ok` + reason keeps the exit code at zero.
+        let mut masked: Vec<MaskedRegression> = Vec::new();
+        let mut masked_violations = 0usize;
+        let mut masked_declared = 0usize;
+        let mut stale_expectations = 0usize;
 
         for (i, test) in tests.iter().enumerate() {
             // KYVELIX-W69: resume — skip tests already in the results file.
@@ -1830,43 +2046,98 @@ impl WptRunner {
             // classification (42 poisoned entries in tests/wpt/baseline.json
             // including fetch/api/redirect/redirect-keepalive.any.js).
             let raw_status = result.status;
-            // Check expectations — reclassify only; the match below is the
-            // single counter (no double-counting in the summary).
+            // KYVELIX-WKA95: one pure resolver decides the counted verdict AND
+            // whether an expectation suppressed a baseline regression. The
+            // expectation still gates the verdict (unchanged); what is new is
+            // that a shadowed regression can no longer disappear silently.
+            let verdict = resolve_verdict(
+                self.baseline.get(&test.path).copied(),
+                self.expectations.get(&test.path),
+                raw_status,
+            );
             if let Some(expectation) = self.expectations.get(&test.path) {
-                if expectation.expected == TestStatus::KnownFail && result.status == TestStatus::Fail {
-                    result.status = TestStatus::KnownFail;
-                } else if expectation.expected == TestStatus::Fail && result.status == TestStatus::Pass {
-                    result.status = TestStatus::Regression;
+                let declared = expectation.masks_ok();
+                if verdict.masked {
+                    // Check expectations — reclassify only; the match below is the
+                    // single counter (no double-counting in the summary).
+                    if declared {
+                        masked_declared += 1;
+                    } else {
+                        masked_violations += 1;
+                    }
+                    let reason = expectation.reason.clone().unwrap_or_default();
+                    let headline = if declared {
+                        "MASKED-OK (declared in expectations.json)"
+                    } else {
+                        "MASKED REGRESSION (expectation shadows baseline.json)"
+                    };
+                    // Always-on: a masked regression must be visible even
+                    // without --verbose, and it survives into results.json.
+                    println!(
+                        "  [{}/{}] {}: {} — baseline {:?}, observed {:?}, counted {:?}{}",
+                        i + 1,
+                        tests.len(),
+                        headline,
+                        test.path,
+                        self.baseline.get(&test.path).copied().unwrap_or(raw_status),
+                        raw_status,
+                        verdict.gated,
+                        if declared {
+                            format!(" (reason: {})", reason)
+                        } else {
+                            String::new()
+                        }
+                    );
+                    masked.push(MaskedRegression {
+                        test: test.path.clone(),
+                        baseline: self.baseline.get(&test.path).copied().unwrap_or(raw_status),
+                        observed: raw_status,
+                        gated: verdict.gated,
+                        expectation: expectation.expected,
+                        declared,
+                        reason,
+                    });
+                } else if verdict.gated == raw_status {
+                    // Advisory only: the expectation reclassified nothing
+                    // (the test already meets the baseline). 31 of the 32
+                    // entries WKA95 cleaned up had rotted into this state, so
+                    // surface the drift instead of letting it accumulate.
+                    stale_expectations += 1;
                 }
-            } else if let Some(&baseline_status) = self.baseline.get(&test.path) {
-                // KYVELIX-WKA10: full status matrix, not just Pass→Fail.
-                //  - baseline Pass  + observed non-Pass  => Regression
-                //  - baseline Fail  + observed Fail      => plain Fail (expected)
-                //  - baseline Fail  + observed Pass      => improvement (Pass)
-                //  - baseline KnownFail + observed Fail  => status change, NOT a
-                //    Regression (the test was already known to fail); the raw
-                //    Fail is kept so it still counts as failed, with a note.
-                match classify_baseline(baseline_status, raw_status) {
-                    BaselineVerdict::Regression => {
-                        result.status = TestStatus::Regression;
-                    }
-                    BaselineVerdict::StatusChange => {
-                        status_change_count += 1;
-                        let note = format!(
-                            "BASELINE STATUS CHANGE: {:?} -> {:?} (not a regression)",
-                            baseline_status, raw_status
-                        );
-                        // Always-on so the change is visible even without
-                        // --verbose, and it survives into results.json.
-                        println!("  [{}/{}] {}", i + 1, tests.len(), note);
-                        result.message = Some(match result.message.take() {
-                            Some(m) => format!("{}; {}", note, m),
-                            None => note,
-                        });
-                    }
-                    BaselineVerdict::Matches | BaselineVerdict::NotTracked => {}
+                let note = if verdict.masked {
+                    format!(
+                        "MASKED REGRESSION: baseline {:?} but observed {:?} (expectation {:?}{}) — not counted as a REG",
+                        self.baseline.get(&test.path).copied().unwrap_or(raw_status),
+                        raw_status,
+                        expectation.expected,
+                        if declared { ", masked_ok" } else { "" }
+                    )
+                } else {
+                    String::new()
+                };
+                if !note.is_empty() {
+                    result.message = Some(match result.message.take() {
+                        Some(m) => format!("{}; {}", note, m),
+                        None => note,
+                    });
                 }
             }
+            if verdict.status_change {
+                status_change_count += 1;
+                let note = format!(
+                    "BASELINE STATUS CHANGE: {:?} -> {:?} (not a regression)",
+                    self.baseline.get(&test.path).copied().unwrap_or(raw_status),
+                    raw_status
+                );
+                // Always-on so the change is visible even without
+                // --verbose, and it survives into results.json.
+                println!("  [{}/{}] {}", i + 1, tests.len(), note);
+                result.message = Some(match result.message.take() {
+                    Some(m) => format!("{}; {}", note, m),
+                    None => note,
+                });
+            }
+            result.status = verdict.gated;
 
             match result.status {
                 TestStatus::Pass => pass_count += 1,
@@ -1909,7 +2180,58 @@ impl WptRunner {
         println!("║  Regressions:    {:>5}                                       ║", regression_count);
         println!("║  Status changes: {:>5}                                       ║", status_change_count);
         println!("║  Skipped:        {:>5}                                       ║", skip_count);
+        // KYVELIX-WKA95: expectations resolve the verdict, but a regression
+        // they shadow is always reported. Declared masks keep exit code 0;
+        // a bare mask fails the run.
+        println!(
+            "║  masked-regressions: {:>3}  (declared {:>3}, undeclared {:>3})     ║",
+            masked.len(),
+            masked_declared,
+            masked_violations
+        );
         println!("╚══════════════════════════════════════════════════════════════╝");
+        // KYVELIX-WKA95: always-on masked list — never hidden behind --verbose.
+        // `baseline` is what baseline.json promised, `observed` is the raw run
+        // result, `counted` is what the summary above actually counted.
+        if masked.is_empty() {
+            println!("\nmasked-regressions: 0 (no expectation shadows a baseline.json promise)");
+        } else {
+            println!("\nmasked-regressions: {} (tests whose raw status is worse than baseline.json)", masked.len());
+            for m in &masked {
+                println!(
+                    "  {:<9} {} — baseline {:?} -> observed {:?} -> counted {:?} (expectation {:?})",
+                    if m.declared { "MASKED-OK" } else { "MASKED!" },
+                    m.test,
+                    m.baseline,
+                    m.observed,
+                    m.gated,
+                    m.expectation
+                );
+                if m.declared {
+                    println!("            declared: {}", m.reason);
+                } else {
+                    println!("            UNDECLARED — add \"masked_ok\": true + a reason, or delete the expectation so baseline.json governs");
+                }
+            }
+        }
+        if stale_expectations > 0 {
+            println!(
+                "stale-expectations: {} (expectation present but reclassified nothing — delete it so baseline.json governs)",
+                stale_expectations
+            );
+        }
+        // KYVELIX-WKA43: the budgets the run actually used. A `long` fixture
+        // that needs 120-145 s of frame-realm bootstrap must not be read as a
+        // semantics failure when the budget (not the engine) was the limit.
+        println!("{}", self.config.timeouts.summary());
+        if self.config.timeouts.long_ms != META_TIMEOUT_LONG_MS {
+            println!(
+                "NOTE: long-tier budget overridden ({} ms default {}) - see {}",
+                self.config.timeouts.long_ms,
+                META_TIMEOUT_LONG_MS,
+                KNOWN_SLOW_LONG_FIXTURES.join(", ")
+            );
+        }
 
         // KYVELIX-W108A: a --skip-done resume writes the UNION of the prior
         // and current results; say how much was carried forward so the
@@ -1929,7 +2251,29 @@ impl WptRunner {
                     println!("  REGRESSION: {}", result.test);
                 }
             }
+        }
+        // KYVELIX-WKA95: an undeclared masked regression fails the run on its
+        // own. Before this, an expectation could hide a baseline-Pass failure
+        // forever and "0 REG" would still be printed.
+        if masked_violations > 0 {
+            println!(
+                "\n✗ UNDECLARED MASKED REGRESSIONS ({}) — an expectation shadows baseline.json without \"masked_ok\": true + reason:",
+                masked_violations
+            );
+            for m in masked.iter().filter(|m| !m.declared) {
+                println!(
+                    "  MASKED REGRESSION: {} (baseline {:?}, observed {:?}, expectation {:?})",
+                    m.test, m.baseline, m.observed, m.expectation
+                );
+            }
+        }
+        if run_exit_code(regression_count, masked_violations) != 0 {
             std::process::exit(1);
+        } else if masked_declared > 0 {
+            println!(
+                "\n✓ NO REGRESSIONS ({} masked-regression(s) declared via \"masked_ok\": true)",
+                masked_declared
+            );
         } else {
             println!("\n✓ NO REGRESSIONS");
         }
@@ -2343,8 +2687,6 @@ fn sanitize_baseline(map: &mut HashMap<String, TestStatus>) -> usize {
 /// bookkeeping drifting again.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum BaselineVerdict {
-    /// No baseline entry — nothing to compare, keep the raw observed status.
-    NotTracked,
     /// Observed matches (or improves on) the baseline — keep the raw status.
     Matches,
     /// Baseline promised `Pass` but the test observed a non-`Pass` status:
@@ -2357,12 +2699,14 @@ enum BaselineVerdict {
 
 /// KYVELIX-WKA10: classify a raw observed status against its baseline entry.
 ///
+/// Only called when a baseline entry exists (the caller checks
+/// `self.baseline.get`), so there is no "untracked" arm here.
+///
 /// Matrix (raw observations are only `Pass`/`Fail` on the non-manual path;
 /// `Skip` is handled before classification but kept total here):
 ///
 /// | baseline    | observed | verdict      |
 /// |-------------|----------|--------------|
-/// | (absent)    | any      | NotTracked   |
 /// | Pass        | Pass     | Matches      |
 /// | Pass        | non-Pass | Regression   |
 /// | Fail        | Fail     | Matches      |
@@ -2397,6 +2741,112 @@ fn classify_baseline(baseline: TestStatus, observed: TestStatus) -> BaselineVerd
             _ => BaselineVerdict::Regression,
         },
         TestStatus::Skip => BaselineVerdict::Matches,
+    }
+}
+
+/// KYVELIX-WKA95: one row of the `masked` report — a test the baseline
+/// promised would pass (or improve) while the expectation reclassified the
+/// worse raw result into something the REG counter does not see.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MaskedRegression {
+    pub test: String,
+    /// What `baseline.json` promised.
+    pub baseline: TestStatus,
+    /// What was actually observed.
+    pub observed: TestStatus,
+    /// What the expectation turned it into (the counted verdict).
+    pub gated: TestStatus,
+    /// `expected` of the shadowing expectation.
+    pub expectation: TestStatus,
+    /// Declared deviation (`masked_ok` + non-empty reason) vs bare masking.
+    pub declared: bool,
+    /// The reason text (empty when the entry carries none).
+    pub reason: String,
+}
+
+/// KYVELIX-WKA95: the result of gating one observed status.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct GatedVerdict {
+    /// The status the summary counts (expectation-gated, unchanged behaviour).
+    pub gated: TestStatus,
+    /// `baseline KnownFail -> observed Fail`: a WKA10 bookkeeping note.
+    pub status_change: bool,
+    /// The expectation suppressed a regression the baseline would have flagged.
+    pub masked: bool,
+}
+
+/// KYVELIX-WKA95: the per-test verdict — one pure function so the whole
+/// matrix is unit-testable.
+///
+/// `gated` and `status_change` reproduce the pre-WKA95 behaviour exactly
+/// (the expectation still decides the counted verdict, and the
+/// `KnownFail -> Fail` bookkeeping note still prints). `masked` is computed
+/// **independently of the expectation's verdict**: a test is masked when
+/// `baseline.json` would call the raw result a regression
+/// ([`BaselineVerdict::Regression`]) but an expectation exists whose
+/// resolution left the counted status a non-`Regression`.
+///
+/// A masked regression is never invisible: `run_all` prints it in the
+/// `masked` list and only tolerates it when the entry declares
+/// `masked_ok` + a reason.
+///
+/// Matrix (baseline × expectation × observed) — see the `wka95_*` tests:
+///
+/// | baseline | expectation | observed | gated      | masked |
+/// |----------|-------------|----------|------------|--------|
+/// | Pass     | KnownFail   | Fail     | KnownFail  | yes    |
+/// | Pass     | KnownFail   | Pass     | Pass       | no     |
+/// | Pass     | none        | Fail     | Regression | no (REGs already counts it) |
+/// | KnownFail| none        | Fail     | Fail       | no (status change, WKA10) |
+/// | none     | KnownFail   | Fail     | KnownFail  | no (nothing promised) |
+fn resolve_verdict(
+    baseline: Option<TestStatus>,
+    expectation: Option<&ExpectationEntry>,
+    raw: TestStatus,
+) -> GatedVerdict {
+    let mut gated = raw;
+    let mut status_change = false;
+    if let Some(exp) = expectation {
+        if exp.expected == TestStatus::KnownFail && raw == TestStatus::Fail {
+            gated = TestStatus::KnownFail;
+        } else if exp.expected == TestStatus::Fail && raw == TestStatus::Pass {
+            gated = TestStatus::Regression;
+        }
+    } else if let Some(baseline_status) = baseline {
+        // KYVELIX-WKA10: full status matrix, not just Pass->Fail.
+        match classify_baseline(baseline_status, raw) {
+            BaselineVerdict::Regression => gated = TestStatus::Regression,
+            BaselineVerdict::StatusChange => status_change = true,
+            BaselineVerdict::Matches => {}
+        }
+    }
+    // KYVELIX-WKA95: the shadowing check. Only a *suppressed* baseline
+    // regression is masked; an unshadowed one is already counted in
+    // `Regressions:` by the branch above.
+    let masked = match (baseline, expectation) {
+        (Some(baseline_status), Some(_)) => {
+            classify_baseline(baseline_status, raw) == BaselineVerdict::Regression
+                && gated != TestStatus::Regression
+        }
+        _ => false,
+    };
+    GatedVerdict {
+        gated,
+        status_change,
+        masked,
+    }
+}
+
+/// KYVELIX-WKA95: the process exit code for a finished run.
+///
+/// Kept as a pure function so "a masked regression is non-zero by default"
+/// is unit-tested rather than assumed: `masked_violations` counts only
+/// *undeclared* masks (`masked_ok` without a reason counts as undeclared).
+fn run_exit_code(regression_count: usize, masked_violations: usize) -> i32 {
+    if regression_count > 0 || masked_violations > 0 {
+        1
+    } else {
+        0
     }
 }
 
@@ -2599,13 +3049,10 @@ mod tests {
         baseline.insert("kf.html".to_string(), TestStatus::KnownFail);
 
         let apply = |path: &str, observed: TestStatus, baseline: &HashMap<String, TestStatus>| {
-            match baseline.get(path) {
-                Some(&b) => match classify_baseline(b, observed) {
-                    BaselineVerdict::Regression => TestStatus::Regression,
-                    _ => observed,
-                },
-                None => observed,
-            }
+            // KYVELIX-WKA95: exercise the SAME resolver run_all uses (it used
+            // to duplicate the classification inline, which is how the
+            // expectation/baseline drift went unnoticed).
+            resolve_verdict(baseline.get(path).copied(), None, observed).gated
         };
 
         // Pass baseline -> Fail is the only regression here.
@@ -2625,6 +3072,175 @@ mod tests {
             apply("new.html", TestStatus::Fail, &baseline),
             TestStatus::Fail
         );
+    }
+
+    // =================================================================
+    // KYVELIX-WKA95: masked-vs-gated matrix
+    //
+    // The hole WKA71 found: `html/dom/historical.html` was baseline-Pass but
+    // observed Fail, and it was NEVER counted as a REG because an expectation
+    // shadowed the baseline (32 entries in that shape). The expectation still
+    // decides the counted verdict; a masked regression must be visible and,
+    // unless explicitly declared, fatal.
+    // =================================================================
+
+    fn exp(test: &str, expected: TestStatus, masked_ok: bool, reason: Option<&str>) -> ExpectationEntry {
+        ExpectationEntry {
+            test: test.to_string(),
+            expected,
+            reason: reason.map(|r| r.to_string()),
+            masked_ok,
+        }
+    }
+
+    #[test]
+    fn wka95_expectation_masks_worse_result_without_masked_ok_is_fatal() {
+        let e = exp("historical.html", TestStatus::KnownFail, false, Some("old reason"));
+        let v = resolve_verdict(Some(TestStatus::Pass), Some(&e), TestStatus::Fail);
+        // Verdict resolution is unchanged: the expectation still gates.
+        assert_eq!(v.gated, TestStatus::KnownFail);
+        // …but the shadowed baseline regression is now visible.
+        assert!(v.masked);
+        assert!(!e.masks_ok(), "a bare expectation is not a declaration");
+        // Undeclared mask ⇒ non-zero exit even with zero REGs.
+        assert_eq!(run_exit_code(0, 1), 1);
+
+        // The same hole with `expected: Fail`, which does not reclassify a raw
+        // Fail at all: the counted status stays Fail, yet the baseline `Pass`
+        // promise is still shadowed (an expectation of ANY kind must not be
+        // able to hide a baseline regression).
+        let e = exp("masked-by-fail.html", TestStatus::Fail, false, Some("stale"));
+        let v = resolve_verdict(Some(TestStatus::Pass), Some(&e), TestStatus::Fail);
+        assert_eq!(v.gated, TestStatus::Fail);
+        assert!(v.masked);
+    }
+
+    #[test]
+    fn wka95_masked_ok_exits_zero_but_stays_in_the_masked_list() {
+        let e = exp(
+            "historical.html",
+            TestStatus::KnownFail,
+            true,
+            Some("IsHTMLDDA retires named access by design; re-enable when jsrt has the slot"),
+        );
+        let v = resolve_verdict(Some(TestStatus::Pass), Some(&e), TestStatus::Fail);
+        assert_eq!(v.gated, TestStatus::KnownFail);
+        // Still masked — visible, just declared. Never silently dropped.
+        assert!(v.masked);
+        assert!(e.masks_ok());
+        assert_eq!(run_exit_code(0, 0), 0);
+    }
+
+    #[test]
+    fn wka95_masked_ok_without_reason_is_a_violation() {
+        for reason in [None, Some(""), Some("   \n")] {
+            let e = exp("t.html", TestStatus::KnownFail, true, reason);
+            let v = resolve_verdict(Some(TestStatus::Pass), Some(&e), TestStatus::Fail);
+            assert!(v.masked);
+            assert!(
+                !e.masks_ok(),
+                "masked_ok:true with reason {:?} must not declare anything",
+                reason
+            );
+        }
+        // And a declared mask does not rescue a real regression.
+        assert_eq!(run_exit_code(3, 0), 1);
+    }
+
+    #[test]
+    fn wka95_no_expectation_baseline_governs() {
+        // Baseline Pass + observed Fail, no expectation ⇒ plain REG (counted,
+        // fatal). masked is false because nothing shadowed it.
+        let v = resolve_verdict(Some(TestStatus::Pass), None, TestStatus::Fail);
+        assert_eq!(v.gated, TestStatus::Regression);
+        assert!(!v.masked);
+        assert_eq!(run_exit_code(1, 0), 1);
+        // …and a clean pass stays clean.
+        let v = resolve_verdict(Some(TestStatus::Pass), None, TestStatus::Pass);
+        assert_eq!(v.gated, TestStatus::Pass);
+        assert!(!v.masked);
+        assert_eq!(run_exit_code(0, 0), 0);
+    }
+
+    #[test]
+    fn wka95_expectation_agreeing_with_baseline_is_not_masked() {
+        // The 31 stale entries WKA95 deleted looked like this: the test has
+        // recovered, so the expectation reclassifies nothing. Not masked —
+        // but it is inert and must be flagged as stale by the runner.
+        let e = exp("recovered.html", TestStatus::KnownFail, false, Some("stale"));
+        let v = resolve_verdict(Some(TestStatus::Pass), Some(&e), TestStatus::Pass);
+        // gated == raw ⇒ the expectation changed nothing, i.e. it is stale
+        // (run_all reports those in the `stale-expectations:` advisory row).
+        assert_eq!(v.gated, TestStatus::Pass);
+        assert!(!v.masked);
+        assert_eq!(v.gated, TestStatus::Pass);
+    }
+
+    #[test]
+    fn wka95_untracked_and_status_change_are_never_masked() {
+        // No baseline entry: nothing was promised, so nothing can be masked.
+        let e = exp("new.html", TestStatus::KnownFail, false, None);
+        let v = resolve_verdict(None, Some(&e), TestStatus::Fail);
+        assert_eq!(v.gated, TestStatus::KnownFail);
+        assert!(!v.masked);
+        // WKA10 arm preserved: KnownFail baseline → Fail is a status change.
+        let v = resolve_verdict(Some(TestStatus::KnownFail), None, TestStatus::Fail);
+        assert_eq!(v.gated, TestStatus::Fail);
+        assert!(v.status_change);
+        assert!(!v.masked);
+        // A Fail baseline tolerates failure (no mask, no REG).
+        let v = resolve_verdict(Some(TestStatus::Fail), None, TestStatus::Fail);
+        assert!(!v.masked);
+        assert_eq!(v.gated, TestStatus::Fail);
+    }
+
+    #[test]
+    fn wka95_shipped_expectations_have_no_undeclared_masks() {
+        // The data-file guard: replay every shipped expectation against the
+        // shipped baseline with the WORST raw status (Fail). No shipped entry
+        // may shadow a baseline-Pass promise without `masked_ok` + reason.
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/wpt");
+        let expectations = WptRunner::load_expectations(&root.join("expectations.json"))
+            .expect("expectations.json parses");
+        let baseline =
+            WptRunner::load_baseline(&root.join("baseline.json")).expect("baseline.json parses");
+        let mut undeclared = Vec::new();
+        let mut declared = Vec::new();
+        for (path, e) in &expectations {
+            let v = resolve_verdict(baseline.get(path).copied(), Some(e), TestStatus::Fail);
+            if v.masked {
+                if e.masks_ok() {
+                    declared.push(path.clone());
+                } else {
+                    undeclared.push(path.clone());
+                }
+            }
+        }
+        assert!(
+            undeclared.is_empty(),
+            "undeclared masked regressions in tests/wpt/expectations.json: {:?}",
+            undeclared
+        );
+        // Declared deviations must be rare and named — WKA95 shipped four
+        // (document.all [[IsHTMLDDA]], plus the three render-blocking
+        // first-paint-ordering fixtures measured flaky on PIN 3 as well). A
+        // growing list is a smell: declare, don't accumulate.
+        assert!(
+            declared.len() <= 5,
+            "too many declared masks ({}): {:?}",
+            declared.len(),
+            declared
+        );
+        // Every declared mask must carry a real justification (masks_ok
+        // already enforces it; this pins the data-file side too).
+        for path in &declared {
+            let e = &expectations[path];
+            assert!(
+                e.reason.as_deref().map(|r| r.trim().len() > 20).unwrap_or(false),
+                "declared mask {} needs a substantive reason",
+                path
+            );
+        }
     }
 
     #[test]
@@ -2719,8 +3335,50 @@ mod tests {
     }
 
     #[test]
+    /// KYVELIX-WKA43: the long-tier budget is a configuration, and the
+    /// summary must report exactly what the run used.
+    #[test]
+    fn wpt_timeouts_resolve_flag_over_env_over_default() {
+        let t = WptTimeouts::default();
+        assert_eq!(t.for_kind(WptTimeoutKind::Long), 300_000);
+        assert_eq!(t.for_kind(WptTimeoutKind::Short), 10_000);
+        assert_eq!(t.for_kind(WptTimeoutKind::Default), TEST_TIMEOUT_MS);
+
+        // The default long tier must clear the measured need of the fixtures
+        // it exists for (WKA34: 43-45 s pass / 168.6 s fail; WKA37: 120-145 s).
+        assert!(
+            t.long_ms >= 145_000,
+            "long tier {} ms is inside the measured 120-145 s need",
+            t.long_ms
+        );
+        assert_eq!(KNOWN_SLOW_LONG_FIXTURES.len(), 2);
+        for path in KNOWN_SLOW_LONG_FIXTURES {
+            assert!(path.starts_with("dom/nodes/Document-characterSet-normalization"));
+        }
+
+        // Flags win over the resolved env/default value.
+        let t2 = t.with_overrides(Some(45_000), Some(600_000));
+        assert_eq!(t2.for_kind(WptTimeoutKind::Default), 45_000);
+        assert_eq!(t2.for_kind(WptTimeoutKind::Long), 600_000);
+        assert_eq!(t2.for_kind(WptTimeoutKind::Short), 10_000, "short untouched");
+
+        // Restoring the literal WPT spec budget is still one flag away.
+        let spec = t.with_overrides(None, Some(60_000));
+        assert_eq!(spec.for_kind(WptTimeoutKind::Long), 60_000);
+
+        let summary = t2.summary();
+        assert!(summary.contains("600000"), "{summary}");
+        assert!(summary.contains("45000"), "{summary}");
+        assert!(summary.contains("WPT_TIMEOUT_LONG_MS"), "{summary}");
+        assert!(summary.contains("--timeout-long-ms"), "{summary}");
+    }
+
     fn timeout_kind_default_ms_uses_wpt_budgets() {
-        assert_eq!(timeout_kind_default_ms(WptTimeoutKind::Long), 60_000);
+        // KYVELIX-WKA43: the long tier default is 300 s, not the WPT spec 60 s
+        // - the characterSet-normalization fixtures legitimately need
+        // 120-145 s of per-frame realm bootstrap and were being killed at the
+        // budget (WKA37/WKA34), not failing on semantics.
+        assert_eq!(timeout_kind_default_ms(WptTimeoutKind::Long), 300_000);
         assert_eq!(timeout_kind_default_ms(WptTimeoutKind::Short), 10_000);
         assert_eq!(timeout_kind_default_ms(WptTimeoutKind::Default), TEST_TIMEOUT_MS);
         assert_eq!(timeout_kind_default_ms(WptTimeoutKind::Default), 30_000);
