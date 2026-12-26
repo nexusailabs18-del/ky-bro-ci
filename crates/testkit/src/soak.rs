@@ -80,7 +80,8 @@ impl Default for SoakConfig {
             nav_rounds: 1,
             cdp_port: env_port("KYVELIX_SOAK_CDP_PORT", DEFAULT_SOAK_CDP_PORT),
             fixture_port: env_port("KYVELIX_SOAK_FIXTURE_PORT", DEFAULT_SOAK_FIXTURE_PORT),
-            wpt_root: PathBuf::from("third_party/wpt"),
+            // KYVELIX-WKA105: root-derived (binary ascent / build tree), never CWD-derived.
+            wpt_root: testkit::wpt_paths::derive_wpt_root_lossy(),
             use_server: true,
             budget_gb: 2.0,
             nav_timeout: Duration::from_millis(DEFAULT_NAV_TIMEOUT_MS),
@@ -200,16 +201,13 @@ kyvelix-soak — 100-tab soak driver (M11 E5: 100 tabs <= 2.0 GB, spec §12)
   --sample-every N     progress line every N tabs (default 10)";
 
 /// Fail fast when a stale engine still holds the CDP port.
+///
+/// KYVELIX-WKA62: delegates to the shared port guard — reuse-aware probe
+/// (`TIME_WAIT` no longer trips it), bounded wait for a previous engine that
+/// is still dying, and a holder-naming error for a live foreign engine.
 fn ensure_port_free(port: u16) -> Result<()> {
-    match std::net::TcpListener::bind(("127.0.0.1", port)) {
-        Ok(_) => Ok(()),
-        Err(_) => anyhow::bail!(
-            "port {} is already bound — a stale kyvelix engine is likely still running \
-             (find the PID with `ss -ltnp | grep :{}` and kill it)",
-            port,
-            port
-        ),
-    }
+    testkit::port_guard::ensure_listenable_blocking(port, "kyvelix-soak")
+        .map_err(|e| anyhow::anyhow!(e))
 }
 
 fn main() {
