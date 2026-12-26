@@ -81,6 +81,9 @@ extern "C" {
     fn SSL_CTX_set_max_proto_version(ctx: *mut SslCtx, version: u16) -> c_int;
     #[link_name = "kyv_bsl_SSL_CTX_set_grease_enabled"]
     fn SSL_CTX_set_grease_enabled(ctx: *mut SslCtx, enabled: c_int);
+    // KYVELIX-WKA33: per-connection ClientHello extension permutation.
+    #[link_name = "kyv_bsl_SSL_CTX_set_permute_extensions"]
+    fn SSL_CTX_set_permute_extensions(ctx: *mut SslCtx, enabled: c_int);
     #[link_name = "kyv_bsl_SSL_CTX_set_cipher_list"]
     fn SSL_CTX_set_cipher_list(ctx: *mut SslCtx, str: *const c_char) -> c_int;
     #[link_name = "kyv_bsl_SSL_CTX_set1_groups_list"]
@@ -235,6 +238,9 @@ unsafe fn quic_ctx(persona: &TlsPersona) -> Result<*mut SslCtx, String> {
             return Err("BoringSSL: could not pin TLS 1.3 for QUIC".to_string());
         }
         SSL_CTX_set_grease_enabled(raw, 0);
+        // KYVELIX-WKA33: Chrome permutes the QUIC ClientHello's extension order
+        // per connection (same `permute_extensions` config as the TCP hello).
+        SSL_CTX_set_permute_extensions(raw, c_int::from(persona.permute_extensions));
         let ciphers = c_string(persona.cipher_list)?;
         if SSL_CTX_set_cipher_list(raw, ciphers.as_ptr()) != 1 {
             SSL_CTX_free(raw);
@@ -245,7 +251,13 @@ unsafe fn quic_ctx(persona: &TlsPersona) -> Result<*mut SslCtx, String> {
             SSL_CTX_free(raw);
             return Err("BoringSSL: could not set groups list".to_string());
         }
-        let sigalgs = c_string(persona.sigalgs)?;
+        // KYVELIX-WKA29: the live QUIC session must emit the SAME hello as
+        // `boringssl::quic::mold_quic_client_hello` (the golden it is compared
+        // against). Chrome 131's QUIC hello appends `rsa_pkcs1_sha1` (0x0201)
+        // to signature_algorithms and carries neither `status_request` nor
+        // `signed_certificate_timestamp` — measured on the wire (capture:
+        // crates/net/tests/identity/reference/chrome131-identity.json, `h3`).
+        let sigalgs = c_string(&format!("{}:rsa_pkcs1_sha1", persona.sigalgs))?;
         if SSL_CTX_set1_sigalgs_list(raw, sigalgs.as_ptr()) != 1 {
             SSL_CTX_free(raw);
             return Err("BoringSSL: could not set sigalgs list".to_string());
@@ -255,12 +267,9 @@ unsafe fn quic_ctx(persona: &TlsPersona) -> Result<*mut SslCtx, String> {
             SSL_CTX_free(raw);
             return Err("BoringSSL: could not set ALPN h3".to_string());
         }
-        if persona.ocsp_stapling {
-            SSL_CTX_enable_ocsp_stapling(raw);
-        }
-        if persona.sct {
-            SSL_CTX_enable_signed_cert_timestamps(raw);
-        }
+        // No OCSP stapling / SCT request over QUIC (see the comment above).
+        let _ = persona.ocsp_stapling;
+        let _ = persona.sct;
         for alg in persona.cert_compression {
             if SSL_CTX_add_cert_compression_alg(
                 raw,
@@ -1989,8 +1998,19 @@ mod tests {
             molded.cert_compression_algorithms()
         );
         assert_eq!(actual.extensions.len(), molded.extensions.len());
-        for (a, m) in actual.extensions.iter().zip(molded.extensions.iter()) {
-            assert_eq!(a.ext_type, m.ext_type);
+        // KYVELIX-WKA33: per-connection extension permutation — compare the
+        // SET and each body by type, never positionally.
+        let mut actual_types: Vec<u16> = actual.extensions.iter().map(|e| e.ext_type).collect();
+        let mut molded_types: Vec<u16> = molded.extensions.iter().map(|e| e.ext_type).collect();
+        actual_types.sort_unstable();
+        molded_types.sort_unstable();
+        assert_eq!(actual_types, molded_types, "extension set differs");
+        for a in actual.extensions.iter() {
+            let m = molded
+                .extensions
+                .iter()
+                .find(|m| m.ext_type == a.ext_type)
+                .unwrap_or_else(|| panic!("molded hello missing extension {}", a.ext_type));
             match a.ext_type {
                 51 => continue, // fresh key_share
                 0xfe0d => {
