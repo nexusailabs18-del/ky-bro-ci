@@ -210,6 +210,12 @@ pub const EMPTY_MARKER_TEXT_ONLY_MIN_LEN: usize = 1000;
 /// Characters of visible text kept for keyword scanning (lower-cased).
 pub const BLOCK_SAMPLE_CHARS: usize = 2000;
 
+/// KYVELIX-WKA43: raw `body.textContent` length above which the per-vendor WAF
+/// evidence (cookies, `script[src]` list, challenge-widget id/class tokens) is
+/// **not** sampled. A challenge shell is always small, so a real page never
+/// pays for the two extra selector passes in the poll loop.
+pub const WAF_PROBE_MAX_RAW: usize = 60_000;
+
 /// HTTP statuses that are, by definition, a refusal rather than content.
 pub const BLOCK_HTTP_STATUSES: &[u16] = &[403, 429, 451, 503];
 
@@ -332,7 +338,7 @@ fn interstitial_shape(f: &PageFacts) -> bool {
 
 /// Lower-case + whitespace-collapse, so keyword matching is stable across
 /// engines and line endings.
-fn folded(s: &str) -> String {
+pub(crate) fn folded(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     let mut in_ws = false;
     for ch in s.chars() {
@@ -373,6 +379,9 @@ pub struct PageFacts {
     pub sample: String,
     /// Set when the probe expression itself threw (never treated as blocked).
     pub error: Option<String>,
+    /// KYVELIX-WKA43: per-vendor WAF evidence (cookie names, challenge script
+    /// URLs, challenge-widget id/class tokens, response-header markers).
+    pub waf: crate::waf::WafSignals,
 }
 
 /// Block classification of one page.
@@ -389,6 +398,16 @@ pub struct PageVerdict {
 pub fn detect_block(f: &PageFacts) -> Option<String> {
     if f.error.is_some() {
         return None;
+    }
+    // KYVELIX-WKA43: name the vendor first. An Akamai block is `403` +
+    // "Reference #18." and a Cloudflare refusal is `403` + `cf_chl_*`: the
+    // vendor is the actionable fact, and `http-status-403` alone loses it.
+    // A `200` managed-challenge shell (DataDome / PX / AWS WAF) is caught
+    // here too — it is the shape that silently produced 0 text before.
+    // No vendor evidence falls straight through to the W711A corpus, so a
+    // plain `403` keeps its `http-status-403` reason.
+    if let Some(reason) = crate::waf::detect(f) {
+        return Some(reason);
     }
     // A refusal status is unconditional: by definition there is no content.
     if BLOCK_HTTP_STATUSES.contains(&f.status) {
@@ -438,6 +457,101 @@ pub fn detect_block(f: &PageFacts) -> Option<String> {
         }
     }
     None
+}
+
+/// KYVELIX-WKA111: the normalized, consumer-facing block class (the testkit
+/// copy of `kyvelix::scrape::block::block_class`; a drift guard in the CLI
+/// asserts both give the same answer over the whole reason vocabulary).
+///
+/// | `reason`                                   | `block_class`            |
+/// |--------------------------------------------|--------------------------|
+/// | `waf:<vendor>`, `http-status-4xx/5xx`      | `blocked_by_site`        |
+/// | `http-status-429`, `503` + `Retry-After`   | `throttled`              |
+/// | `http-status-3xx`                          | `redirected_off_target`  |
+/// | `captcha-dom`, `challenge-dom`, captcha kw  | `captcha_challenge`      |
+/// | `consent-only:<kw>`                        | `consent_wall`           |
+/// | `silent-block:200-empty`                   | `empty_after_deadline`   |
+/// | `interstitial:<kw>`, anything else         | `blocked_by_site`        |
+pub const CLASS_BLOCKED_BY_SITE: &str = "blocked_by_site";
+pub const CLASS_CAPTCHA_CHALLENGE: &str = "captcha_challenge";
+pub const CLASS_CONSENT_WALL: &str = "consent_wall";
+pub const CLASS_REDIRECTED_OFF_TARGET: &str = "redirected_off_target";
+pub const CLASS_EMPTY_AFTER_DEADLINE: &str = "empty_after_deadline";
+pub const CLASS_THROTTLED: &str = "throttled";
+
+/// Every semantic block class (documentation order).
+pub const BLOCK_CLASSES: &[&str] = &[
+    CLASS_BLOCKED_BY_SITE,
+    CLASS_CAPTCHA_CHALLENGE,
+    CLASS_CONSENT_WALL,
+    CLASS_REDIRECTED_OFF_TARGET,
+    CLASS_EMPTY_AFTER_DEADLINE,
+    CLASS_THROTTLED,
+];
+
+/// KYVELIX-WKA111: map a specific block `reason` (plus the wire status and the
+/// `Retry-After` the capture carried) to its normalized class. `None` only
+/// when there is no reason at all (an unblocked page).
+pub fn block_class(reason: &str, status: u16, retry_after_ms: Option<u64>) -> Option<&'static str> {
+    let reason = reason.trim();
+    if reason.is_empty() {
+        return None;
+    }
+    if reason == crate::waf::SILENT_REASON {
+        return Some(CLASS_EMPTY_AFTER_DEADLINE);
+    }
+    if reason.starts_with("consent-only:") || reason.starts_with("consent-wall") {
+        return Some(CLASS_CONSENT_WALL);
+    }
+    if reason == "captcha-dom" || reason == "challenge-dom" {
+        return Some(CLASS_CAPTCHA_CHALLENGE);
+    }
+    if let Some(kw) = reason
+        .strip_prefix("title-keyword:")
+        .or_else(|| reason.strip_prefix("text-keyword:"))
+    {
+        return Some(keyword_block_class(kw, status, retry_after_ms));
+    }
+    if reason.starts_with("waf:") {
+        return Some(CLASS_BLOCKED_BY_SITE);
+    }
+    if let Some(code) = reason
+        .strip_prefix("http-status-")
+        .and_then(|c| c.trim().parse::<u16>().ok())
+    {
+        return Some(status_block_class(code, retry_after_ms));
+    }
+    if reason.starts_with("redirect") || reason.contains("off-target") {
+        return Some(CLASS_REDIRECTED_OFF_TARGET);
+    }
+    Some(CLASS_BLOCKED_BY_SITE)
+}
+
+fn status_block_class(code: u16, retry_after_ms: Option<u64>) -> &'static str {
+    match code {
+        429 => CLASS_THROTTLED,
+        503 if retry_after_ms.is_some() => CLASS_THROTTLED,
+        300..=399 => CLASS_REDIRECTED_OFF_TARGET,
+        _ => CLASS_BLOCKED_BY_SITE,
+    }
+}
+
+fn keyword_block_class(kw: &str, status: u16, retry_after_ms: Option<u64>) -> &'static str {
+    match kw {
+        "too many requests" | "unusual traffic" | "rate limited" => CLASS_THROTTLED,
+        "captcha"
+        | "are you a robot"
+        | "verify you are human"
+        | "checking your browser"
+        | "please complete the security check" => CLASS_CAPTCHA_CHALLENGE,
+        _ => {
+            if status == 429 || (status == 503 && retry_after_ms.is_some()) {
+                CLASS_THROTTLED
+            } else {
+                CLASS_BLOCKED_BY_SITE
+            }
+        }
+    }
 }
 
 /// Real content evidence, independent of the document title: a long text body
@@ -513,6 +627,12 @@ pub fn text_len_empty(signal: i64) -> bool {
 }
 
 /// One call: block classification + empty-marker readiness.
+///
+/// **Mid-wait semantics**: a `blocked` verdict here is terminal for the wait
+/// (no amount of polling turns a challenge page into content), so this is
+/// deliberately only *positive* evidence. The evidence-free silent block
+/// ([`classify_final`]) is applied after the deadline, not here — a
+/// mid-hydration SPA shell (0 text, bundle scripts) must keep waiting.
 pub fn classify_page(f: &PageFacts) -> PageVerdict {
     let reason = detect_block(f);
     PageVerdict {
@@ -520,6 +640,38 @@ pub fn classify_page(f: &PageFacts) -> PageVerdict {
         block_reason: reason,
         ready: empty_marker_ready(f),
     }
+}
+
+/// KYVELIX-WKA60: apply the post-run silent-block rule to a verdict.
+///
+/// `classify_page` alone reports a `200` challenge shell with no vendor
+/// evidence (Alibaba `x5sec` served to our engine: 2,057 B, one inline
+/// `<head>` script, `<body></body>`, no cookie/script/dom signal) as
+/// *not blocked, not ready* — i.e. a successful scrape with 0 text. That is
+/// the failure class that looks like success. This turns it into a named
+/// block (`silent-block:200-empty`).
+///
+/// Call it **once, after the extraction deadline** (the CLI's post-timing
+/// classification). Never inside the readiness poll: `blocked` is terminal
+/// there and a page still hydrating would be killed mid-flight.
+pub fn finalize_verdict(v: PageVerdict, f: &PageFacts) -> PageVerdict {
+    if v.blocked {
+        return v;
+    }
+    match crate::waf::silent_block(f) {
+        Some(reason) => PageVerdict {
+            blocked: true,
+            block_reason: Some(reason),
+            ready: false,
+        },
+        None => v,
+    }
+}
+
+/// [`classify_page`] + [`finalize_verdict`] in one call: the **final** verdict
+/// for a run that has stopped waiting.
+pub fn classify_final(f: &PageFacts) -> PageVerdict {
+    finalize_verdict(classify_page(f), f)
 }
 
 /// JS expression returning [`PageFacts`] as JSON. Cheap first stage: when raw
@@ -545,12 +697,36 @@ pub fn page_facts_expr() -> String {
       ? (performance.getEntriesByType('navigation') || [])[0] : null;
     if (nav && nav.responseStatus) status = nav.responseStatus | 0;
   }} catch (e) {{}}
-  const sample = fold(rawNode).slice(0, {sample_chars}).toLowerCase();
+  // KYVELIX-WKA43: per-vendor WAF evidence (cookie names, challenge script
+  // URLs, challenge-widget id/class tokens). Sampled only for shell-sized
+  // documents - a challenge page is always small, so a real page pays nothing
+  // for the two extra selector passes.
   const rawLen = rawNode.length;
+  let wcookies = '', wsrcs = '', wdom = '', wurl = '';
+  if (rawLen <= {waf_max_raw}) {{
+    // KYVELIX-WKA60: the document URL itself is evidence - a challenge that
+    // redirects lands on the vendor's endpoint (`…/_____tmd_____/punish?x5secdata=…`).
+    try {{ wurl = String(location.href || '').slice(0, 400).toLowerCase(); }} catch (e) {{}}
+    try {{ wcookies = String(document.cookie || '').slice(0, 1200); }} catch (e) {{}}
+    try {{
+      const ss = document.querySelectorAll('script[src]');
+      const sn = Math.min(ss.length, 24); const so = [];
+      for (let i = 0; i < sn; i++) so.push(String(ss[i].src || ''));
+      wsrcs = so.join(' ').slice(0, 2000);
+    }} catch (e) {{}}
+    try {{
+      const els = document.querySelectorAll('[id*=challenge],[class*=challenge],[id*=captcha],[class*=captcha],[id^=cf-],[class^=cf-],[id^=px-],[class^=px-],[id*=datadome],[class*=datadome],[id*=abck],[class*=abck],[id*=incapsula],[class*=incapsula],[id*=waf],[class*=waf],[id^=dd-],[class^=dd-],[id*=bm-],[class*=bm-],[id*=sec-],[class*=sec-],[id*=nc_],[class*=nc_],[id*=baxia],[class*=baxia],[id*=x5sec],[class*=x5sec],[id*=tmd],[class*=tmd]');
+      const en = Math.min(els.length, 64); const eo = [];
+      for (let i = 0; i < en; i++) {{ const el = els[i]; if (el.id) eo.push(String(el.id)); const cn = el.className; if (typeof cn === 'string' && cn) eo.push(cn); }}
+      wdom = eo.join(' ').slice(0, 2000);
+    }} catch (e) {{}}
+  }}
+  const sample = fold(rawNode).slice(0, {sample_chars}).toLowerCase();
   if (rawLen < {min_text}) {{
     return JSON.stringify({{ title: title, text_len: rawLen, raw_len: rawLen, cheap: true,
       links: links, headings: headings, scripts: scripts,
-      captcha_hits: captcha, challenge_hits: challenge, status: status, sample: sample }});
+      captcha_hits: captcha, challenge_hits: challenge, status: status, sample: sample,
+      waf: {{ cookies: wcookies, scripts: wsrcs, dom_tokens: wdom, url: wurl }} }});
   }}
   {walk}
   const parts = [];
@@ -558,10 +734,12 @@ pub fn page_facts_expr() -> String {
   const text = fold(parts.join(' '));
   return JSON.stringify({{ title: title, text_len: text.length, raw_len: rawLen, cheap: false,
     links: links, headings: headings, scripts: scripts,
-    captcha_hits: captcha, challenge_hits: challenge, status: status, sample: sample }});
+    captcha_hits: captcha, challenge_hits: challenge, status: status, sample: sample,
+    waf: {{ cookies: wcookies, scripts: wsrcs, dom_tokens: wdom, url: wurl }} }});
 }} catch (e) {{ return JSON.stringify({{ error: String(e) }}); }} }})()"#,
         sample_chars = BLOCK_SAMPLE_CHARS,
         min_text = EMPTY_MARKER_MIN_TEXT_LEN,
+        waf_max_raw = WAF_PROBE_MAX_RAW,
         walk = walk,
     )
 }
@@ -582,6 +760,22 @@ pub fn parse_page_facts(resp: &Value) -> Option<PageFacts> {
     }
     let num = |k: &str| value.get(k).and_then(Value::as_i64).unwrap_or(0);
     let non_neg = |k: &str| -> usize { num(k).max(0) as usize };
+    // KYVELIX-WKA43: per-vendor evidence. Absent keys (older probe) are empty,
+    // so a reply without `waf` parses exactly as before.
+    let waf_str = |k: &str| -> String {
+        value
+            .get("waf")
+            .and_then(|w| w.get(k))
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string()
+    };
+    let (waf_cookies, waf_scripts, waf_dom, waf_url) = (
+        waf_str("cookies"),
+        waf_str("scripts"),
+        waf_str("dom_tokens"),
+        waf_str("url"),
+    );
     Some(PageFacts {
         title: value
             .get("title")
@@ -604,6 +798,17 @@ pub fn parse_page_facts(resp: &Value) -> Option<PageFacts> {
             .get("error")
             .and_then(Value::as_str)
             .map(ToString::to_string),
+        waf: crate::waf::WafSignals {
+            cookies: crate::waf::cookie_names(&waf_cookies),
+            scripts: crate::waf::script_urls(&waf_scripts),
+            dom_tokens: crate::waf::dom_token_list(&waf_dom),
+            // Response headers are not JS-visible; a caller with a CDP
+            // `Network.responseReceived` tap fills these in.
+            headers: Vec::new(),
+            // KYVELIX-WKA60: `location.href`, lower-case (already folded by
+            // the probe; folded again so a hand-built reply is treated alike).
+            url: waf_url.to_lowercase(),
+        },
     })
 }
 
@@ -1304,6 +1509,140 @@ pub fn scrape_verdict(runs: &[ScrapeRun]) -> ScrapeVerdict {
 mod tests {
     use super::*;
 
+    // ---- KYVELIX-WKA111: normalized block class + CSS guarantee ---------
+
+    /// One row per documented class, incl. the fail-closed default.
+    #[test]
+    fn wka111_block_class_mapping_matches_the_documented_table() {
+        let rows: &[(&str, u16, Option<u64>, Option<&str>)] = &[
+            ("waf:cloudflare-challenge", 403, None, Some(CLASS_BLOCKED_BY_SITE)),
+            ("waf:datadome", 200, None, Some(CLASS_BLOCKED_BY_SITE)),
+            ("http-status-403", 403, None, Some(CLASS_BLOCKED_BY_SITE)),
+            ("http-status-451", 451, None, Some(CLASS_BLOCKED_BY_SITE)),
+            ("http-status-500", 500, None, Some(CLASS_BLOCKED_BY_SITE)),
+            ("http-status-503", 503, None, Some(CLASS_BLOCKED_BY_SITE)),
+            ("http-status-429", 429, None, Some(CLASS_THROTTLED)),
+            ("http-status-503", 503, Some(60), Some(CLASS_THROTTLED)),
+            ("http-status-302", 302, None, Some(CLASS_REDIRECTED_OFF_TARGET)),
+            ("redirected-off-target", 200, None, Some(CLASS_REDIRECTED_OFF_TARGET)),
+            ("captcha-dom", 200, None, Some(CLASS_CAPTCHA_CHALLENGE)),
+            ("challenge-dom", 200, None, Some(CLASS_CAPTCHA_CHALLENGE)),
+            ("title-keyword:captcha", 200, None, Some(CLASS_CAPTCHA_CHALLENGE)),
+            ("title-keyword:too many requests", 200, None, Some(CLASS_THROTTLED)),
+            ("text-keyword:unusual traffic", 200, None, Some(CLASS_THROTTLED)),
+            ("title-keyword:access denied", 200, None, Some(CLASS_BLOCKED_BY_SITE)),
+            ("title-keyword:access denied", 429, None, Some(CLASS_THROTTLED)),
+            ("consent-only:we value your privacy", 200, None, Some(CLASS_CONSENT_WALL)),
+            ("silent-block:200-empty", 200, None, Some(CLASS_EMPTY_AFTER_DEADLINE)),
+            ("interstitial:continue shopping", 200, None, Some(CLASS_BLOCKED_BY_SITE)),
+            ("some-future-reason", 200, None, Some(CLASS_BLOCKED_BY_SITE)),
+            ("", 200, None, None),
+        ];
+        for (reason, status, retry, want) in rows {
+            assert_eq!(
+                block_class(reason, *status, *retry),
+                *want,
+                "block_class({reason:?}, {status}, {retry:?})"
+            );
+            if let Some(want) = want {
+                assert!(BLOCK_CLASSES.contains(want), "{want} undocumented");
+            }
+        }
+    }
+
+    /// The classifier's own verdicts land in the documented classes, so the
+    /// mapping is total over the reasons this crate actually produces.
+    #[test]
+    fn wka111_every_detect_block_reason_has_a_class() {
+        let cases: &[(&str, usize, usize, u16, &str)] = &[
+            ("Just a moment...", 200, 0, 403, "blocked_by_site"),
+            (
+                "Access denied",
+                120,
+                0,
+                200,
+                "blocked_by_site",
+            ),
+        ];
+        for (title, text_len, links, status, want) in cases {
+            let f = PageFacts {
+                title: (*title).into(),
+                text_len: *text_len,
+                links: *links,
+                status: *status,
+                ..PageFacts::default()
+            };
+            let reason = detect_block(&f).expect("a block reason");
+            assert_eq!(
+                block_class(&reason, f.status, None),
+                Some(*want),
+                "reason {reason} did not map to {want}"
+            );
+        }
+    }
+
+    /// KYVELIX-WKA111: the DOM/native extraction (the tier-0 path) must never
+    /// put CSS into `text` — not with `<style>` in `<head>`, not with
+    /// `<style>` in `<body>`, not the inline `style` attribute, not an
+    /// `@media` block — and that holds with `include_attrs` on and with the
+    /// rendered-text and raw-text contracts.
+    #[test]
+    fn wka111_native_extraction_never_leaks_css_into_text() {
+        let html = "<!doctype html><html><head><title>Access denied</title>\
+<style>body{font-family:'SecretHeadFont',sans-serif;margin:0}\
+@media screen and (max-width:600px){.x{display:none}}.y{color:red}</style>\
+</head><body><style>@media print{.z{font-family:'SecretBodyFont'}}</style>\
+<h1>You've been blocked</h1>\
+<p style=\"font-family:'InlineFace';color:#123456\">Your request was blocked \
+by our network security policy.</p>\
+<div class=\"y\" style=\"margin:4px\">Reference code: 18.abcdef</div>\
+</body></html>";
+        let doc = dom::parse_html(html);
+        for only_visible in [true, false] {
+            for include_attrs in [true, false] {
+                let opts = dom::NativeExtractOptions {
+                    include_attrs,
+                    only_visible,
+                    ..dom::NativeExtractOptions::default()
+                };
+                let e = dom::extract_document_compact(&doc, &opts).expect("native extraction");
+                for (marker, bad) in [
+                    ("{", e.text.contains('{')),
+                    ("}", e.text.contains('}')),
+                    ("@media", e.text.to_ascii_lowercase().contains("@media")),
+                    ("font-family", e.text.to_ascii_lowercase().contains("font-family")),
+                    ("<style", e.text.contains("<style")),
+                ] {
+                    assert!(
+                        !bad,
+                        "native extraction leaked {marker} into text \
+                         (only_visible={only_visible} include_attrs={include_attrs}): {}",
+                        e.text
+                    );
+                }
+                assert!(
+                    e.text.contains("You've been blocked"),
+                    "the prose must still be extracted: {}",
+                    e.text
+                );
+                assert!(e.text.contains("Reference code"), "{}", e.text);
+                // The stylesheet text is not merely hidden, it is excluded.
+                assert!(!e.text.contains("SecretHeadFont"), "{}", e.text);
+                assert!(!e.text.contains("SecretBodyFont"), "{}", e.text);
+                if include_attrs {
+                    let styles = e
+                        .attrs_iter()
+                        .filter(|(_, _, name, _)| *name == "style")
+                        .count();
+                    assert_eq!(
+                        styles, 2,
+                        "include_attrs must carry both style attributes as attrs"
+                    );
+                }
+            }
+        }
+    }
+
     #[test]
     fn corpus_has_the_four_required_sites() {
         let names: Vec<&str> = SCRAPE_CORPUS.iter().map(|s| s.name).collect();
@@ -1454,6 +1793,7 @@ mod tests {
             status,
             sample: sample.to_string(),
             error: None,
+            waf: crate::waf::WafSignals::default(),
         }
     }
 
@@ -1643,6 +1983,64 @@ mod tests {
         assert!(empty_marker_ready(&hydrated));
     }
 
+    /// KYVELIX-WKA60: the silent block is a **post-run** verdict. A shell that
+    /// is still hydrating must keep the wait alive (`classify_page`), while the
+    /// final verdict names an empty run instead of reporting an empty success.
+    #[test]
+    fn silent_block_is_post_run_only_and_names_an_empty_run() {
+        // The observed Alibaba x5sec holding page as our engine sees it:
+        // `200`, 0 visible chars, one head-only script, no links/headings and
+        // no vendor evidence (HttpOnly cookie, no `script[src]`, no widget id).
+        let alibaba = facts("", 0, 0, 0, 1, 200, "");
+        assert_eq!(detect_block(&alibaba), None, "no positive evidence");
+        let mid = classify_page(&alibaba);
+        assert!(!mid.blocked, "a mid-wait poll must not stop the page");
+        assert!(!mid.ready);
+        let fin = classify_final(&alibaba);
+        assert!(fin.blocked, "{:?}", fin);
+        assert_eq!(fin.block_reason.as_deref(), Some("silent-block:200-empty"));
+        assert!(!fin.ready, "a silent block is never extracted");
+        assert!(!content_evidence(&alibaba));
+
+        // An SPA shell still hydrating has the same shape: wait, then name it.
+        let shell = facts("Acme App", 12, 0, 0, 3, 200, "loading");
+        assert!(!classify_page(&shell).blocked);
+        assert!(classify_final(&shell).blocked);
+
+        // Content that arrived is never a block.
+        let hydrated = facts(
+            "Acme App — Dashboard",
+            4200,
+            12,
+            4,
+            3,
+            200,
+            "your account overview",
+        );
+        assert!(!classify_final(&hydrated).blocked);
+        assert!(classify_final(&hydrated).ready);
+
+        // Negative control: an empty search result says so in words.
+        let empty_search = facts(
+            "Search results",
+            96,
+            1,
+            1,
+            0,
+            200,
+            "no results found for widget",
+        );
+        assert!(!classify_final(&empty_search).blocked);
+
+        // A non-200 never becomes a silent block (the status owns the reason).
+        let refused = facts("", 0, 0, 0, 1, 503, "");
+        assert_eq!(
+            detect_block(&refused).as_deref(),
+            Some("http-status-503")
+        );
+        assert_eq!(crate::waf::silent_block(&refused), None);
+    }
+
     #[test]
     fn empty_marker_genuine_article_is_ready() {
         let article = facts(
@@ -1749,9 +2147,13 @@ mod tests {
             200,
             "checking your browser before accessing the site",
         );
+        // KYVELIX-WKA43: this page carries Cloudflare's own wording
+        // ("checking your browser before accessing"), so the vendor reason is
+        // the more specific one; the shape gate below still decides whether a
+        // *generic* keyword applies.
         assert_eq!(
             detect_block(&cf).as_deref(),
-            Some("title-keyword:just a moment")
+            Some("waf:cloudflare-challenge")
         );
         // HTTP status refuses regardless of shape (no keyword needed).
         let big_refusal = facts("Access Denied", 90_000, 300, 5, 2, 403, "");
