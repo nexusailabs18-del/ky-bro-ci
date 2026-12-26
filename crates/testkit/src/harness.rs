@@ -247,10 +247,13 @@ impl EngineProcess {
         for k in unset {
             cmd.env_remove(k);
         }
-        let mut child = cmd
-            .spawn()
+        let mut child = crate::port_guard::spawn_engine_in_group(&mut cmd)
             .with_context(|| format!("Failed to spawn kyvelix binary: {}", binary))?;
         let pid = child.id();
+        // KYVELIX-WKA62: the child is its own group leader, so its PGID == PID
+        // and `kill()` can reap the whole tree deterministically — a grandchild
+        // left behind by a `bash` that never reached `exec` cannot leak and
+        // hold the CDP port.
 
         // Bounded stderr tail: a dead engine takes the CDP socket with it,
         // and "connection reset" alone never says why (the vlimit abort
@@ -362,8 +365,8 @@ impl EngineProcess {
             let remaining = match deadline.checked_duration_since(Instant::now()) {
                 Some(r) => r,
                 None => {
-                    let _ = child.kill();
-                    let _ = child.wait();
+                    // KYVELIX-WKA62: deterministic group reap (PGID == PID).
+                    crate::port_guard::reap_engine(&mut child, Some(pid as i32));
                     anyhow::bail!(
                         "timeout ({:?}) waiting for the engine to become CDP-ready on port {}",
                         ENGINE_STARTUP_TIMEOUT,
@@ -380,13 +383,13 @@ impl EngineProcess {
                     }
                 }
                 Ok(Err(e)) => {
-                    let _ = child.kill();
-                    let _ = child.wait();
+                    // KYVELIX-WKA62: deterministic group reap (PGID == PID).
+                    crate::port_guard::reap_engine(&mut child, Some(pid as i32));
                     anyhow::bail!("failed reading engine stdout: {}", e);
                 }
                 Err(_) => {
-                    let _ = child.kill();
-                    let _ = child.wait();
+                    // KYVELIX-WKA62: deterministic group reap (PGID == PID).
+                    crate::port_guard::reap_engine(&mut child, Some(pid as i32));
                     anyhow::bail!(
                         "timeout ({:?}) waiting for the engine to become CDP-ready on port {}",
                         ENGINE_STARTUP_TIMEOUT,
@@ -440,9 +443,12 @@ impl EngineProcess {
     }
 
     /// Kill by exact pid and reap. Idempotent.
+    ///
+    /// KYVELIX-WKA62: kills the engine's process group by exact PGID (= the
+    /// PID recorded at spawn) and `wait()`s on the PID, so no orphan can
+    /// survive holding the CDP port.
     pub fn kill(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
+        crate::port_guard::reap_engine(&mut self.child, Some(self.pid as i32));
     }
 }
 
@@ -3406,9 +3412,20 @@ Threads:\t12
     /// a typo here would silently soak against 404s.
     #[test]
     fn soak_fixture_paths_exist_in_the_vendored_wpt_tree() {
-        let root = std::path::Path::new("third_party/wpt");
+        // KYVELIX-WKA105: the root is DERIVED (binary ascent / build tree), not
+        // read from the CWD. The old `Path::new("third_party/wpt")` + silent
+        // early `return` meant this assertion simply did not run whenever the
+        // test binary's CWD was not the workspace root.
+        let root_buf = crate::wpt_paths::derive_wpt_root_lossy();
+        let root = root_buf.as_path();
+        assert!(
+            root.join("resources").is_dir(),
+            "cannot derive the vendored WPT corpus root (got {})",
+            root.display()
+        );
         if !root.exists() {
-            // Not running from the workspace root; nothing to assert.
+            // Unreachable now that the root is asserted above; kept as a guard
+            // for a build tree that was moved after compilation.
             return;
         }
         for path in SOAK_FIXTURE_PATHS {
@@ -3928,11 +3945,15 @@ Threads:\t12
     /// typo here would silently corpus-run against 404s.
     #[test]
     fn phases_corpus_paths_exist_in_the_vendored_wpt_tree() {
-        let root = std::path::Path::new("third_party/wpt");
-        if !root.exists() {
-            // Not running from the workspace root; nothing to assert.
-            return;
-        }
+        // KYVELIX-WKA105: derived root (see the soak counterpart above) — the
+        // old CWD-relative path plus silent `return` skipped the assertion.
+        let root_buf = crate::wpt_paths::derive_wpt_root_lossy();
+        let root = root_buf.as_path();
+        assert!(
+            root.join("resources").is_dir(),
+            "cannot derive the vendored WPT corpus root (got {})",
+            root.display()
+        );
         for path in PHASES_CORPUS_PATHS {
             assert!(
                 root.join(path).exists(),
