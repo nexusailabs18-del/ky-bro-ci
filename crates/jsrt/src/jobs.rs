@@ -154,6 +154,29 @@ impl Context {
     }
 
     fn run_jobs_inner(&self) -> Result<usize, ExceptionInfo> {
+        self.run_jobs_inner_with(None)
+    }
+
+    /// KYVELIX-WKA55: drain pending jobs, sampling `control`'s probe between
+    /// jobs. A stop verdict (Plateau/Deadline) leaves the remaining jobs queued
+    /// for the next drain (fail-open, like the W716A job budget).
+    ///
+    /// KYVELIX-WKA108: the cadence is lane-scoped — a drain that continues the
+    /// lane started by an earlier sliced eval keeps the clock (a per-drain reset
+    /// would restart the interval before it ever elapses and the pump could
+    /// never be sampled).
+    pub fn run_jobs_sliced(
+        &self,
+        control: &crate::slice::SliceControl,
+    ) -> Result<usize, ExceptionInfo> {
+        let _ = control.begin_lane();
+        self.run_jobs_inner_with(Some(control))
+    }
+
+    fn run_jobs_inner_with(
+        &self,
+        control: Option<&crate::slice::SliceControl>,
+    ) -> Result<usize, ExceptionInfo> {
         // KYVELIX-W140A: the job pump runs arbitrary JS (promise reactions,
         // async continuations) on the runtime — enter the thread-affinity
         // guard. Same-thread reentry (a job calling back into the engine)
@@ -176,6 +199,13 @@ impl Context {
         });
         let mut count = 0usize;
         loop {
+            // KYVELIX-WKA55: sample the plateau probe between jobs. A stop
+            // verdict breaks out and leaves the remaining jobs queued.
+            if let Some(c) = control {
+                if c.poll_quickjs() {
+                    break;
+                }
+            }
             // KYVELIX-W470A: JS_ExecutePendingJob returns 0 when the queue is
             // empty, so the separate JS_IsJobPending probe is redundant.
             let mut pctx: *mut crate::ffi::JSContext = std::ptr::null_mut();
