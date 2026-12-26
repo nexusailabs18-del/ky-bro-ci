@@ -47,6 +47,20 @@ time = { workspace = true }
 # atexit handlers, no allocator/tracing lock to hang on). Already in the
 # workspace graph (net/cdp), so this adds no new crate.
 libc = { workspace = true }
+# KYVELIX-WKA39: `kyvelix scrape` drives the engine over the same CDP
+# WebSocket the testkit runners use. These are the same dependency lines cdp
+# already uses (so they are in this binary's graph through `cdp`): the crate
+# ceiling and the static QuickJS-only link are unchanged.
+tokio-tungstenite = { version = "0.21", default-features = false, features = ["rustls-tls-webpki-roots", "connect"] }
+futures = { workspace = true }
+# KYVELIX-WKA39: host extraction for the per-host scheduler (`--per-host`,
+# `--delay-ms`) and session files. Already in the workspace graph (net/cdp).
+url = { workspace = true }
+# KYVELIX-WKA74: the external challenge-solver client (`--solver-url`) speaks
+# the FlareSolverr-compatible JSON API over HTTP(S). `ureq` is already in the
+# workspace graph (testkit's bench-gate uses it — same version, same features),
+# so this adds no crate to the lockfile and no new release-graph crate.
+ureq = { workspace = true }
 [features]
 # KYVELIX-W295A (user directive 2026-12-11): JavaScriptCore is the DEFAULT
 # JS engine. `backend-jsc` is forwarded to jsrt (the real JSC backend;
@@ -91,3 +105,15 @@ backend-bun = ["jsrt/backend-bun"]
 backend-aot = ["jsrt/backend-aot", "cdp/backend-aot"]
 # KYVELIX-W87B: real WebAssembly (wasmtime) inside QuickJS realms.
 wasm-wasmtime = ["cdp/wasm-wasmtime", "jsrt/wasm-wasmtime"]
+
+[dev-dependencies]
+# KYVELIX-WKA42: the two `wka42_*` integration tests parse the scrape CLI's
+# JSONL output. `serde_json` is already a regular dependency of this crate, so
+# this adds no crate to the workspace graph (and no lockfile change).
+serde_json = { workspace = true }
+# KYVELIX-WKA42 drift guard: `crates/kyvelix/src/scrape/waf.rs` is a copy of
+# `testkit::waf`, so the unit-test build links testkit and asserts both
+# implementations name the same vendor / silent-block reason over one fixture
+# table. DEV-ONLY: `cargo build`/`--release` ignore dev-dependencies, so the
+# shipped binary still links no harness (WKA39's constraint).
+testkit = { path = "../testkit" }
