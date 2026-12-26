@@ -107,6 +107,50 @@
 //!
 //! This crate owns the decision model only; wiring it into dispatch is a
 //! follow-up cdp wave (see the W728A report).
+//!
+//! ## KYVELIX-WKA110 — the budget/engine choice for pages that *do* run JS
+//!
+//! W728A's weight rule was calibrated before the tier-0 extractor existed, so
+//! it fires on pages that will skip page JS anyway. Measured on the pin's
+//! workload (18 documents, 16 measurable — `wka110-report.md` §1): **6 of the
+//! 7 JSC selections on the 13-site benchmark set were waste** (usa.gov,
+//! bbc.com/news, react.dev, go.dev, vercel.com, nextjs.org all skipped page
+//! JS); the single true positive was github.com, the only escalated page where
+//! JSC is measurably faster (371 ms vs QJS 521 ms, W730A).
+//!
+//! Escalation is not predicted by script weight — it is predicted by the
+//! *tier-0 sufficiency gate*. Two cheap selection-time mirrors of that gate
+//! (both pure document scans, no DOM, no engine) replace the weight rule as
+//! the *demotion* test:
+//!
+//! * **payload demotion** — the document carries an SSR/hydration payload the
+//!   extractor reads as text (`__NEXT_DATA__`, `self.__next_f`, `__NUXT__`,
+//!   `__INITIAL_STATE__`, `ytInitialData`, JSON-LD) ⇒ the gate's
+//!   `sufficient:payload` arm fires ⇒ do not pay JSC. App-state JSON blobs are
+//!   deliberately not markers (github/discourse carry them and still escalate).
+//! * **text demotion** — the served HTML already has `>= 200` visible-text
+//!   bytes **and** `ratio >= 0.015` ([`PageProfile::text_ratio_per_mille`]),
+//!   the gate's own numbers ⇒ tier-0 will likely suffice ⇒ do not pay JSC.
+//!
+//! and one **boost** for the false-negative shape the weight rule misses: a
+//! *thin* document (fails both gate mirrors) whose **first-party** script
+//! bytes are `>= 64 KiB` — thin HTML + a big same-origin bundle is the shape
+//! that escalates and then burns the deadline (theguardian: 18 k tier-0 chars
+//! discarded, `text-thin:ratio`).
+//!
+//! The weight rule ([`HeavyJsThresholds::is_heavy`]) is unchanged, so every
+//! pre-WKA110 caller and test keeps its exact meaning; the new layer is
+//! [`HeavyJsModel`] + [`PageProfile`], reachable through the
+//! `*_with_profile` entry points. Passing [`PageProfile::unknown`] reproduces
+//! the W728A decision bit-for-bit (no profile ⇒ no demotion, no boost).
+//!
+//! Each decision also carries a [`BudgetPolicy`] — the nav deadline / plateau
+//! floor / script budget for the chosen path, derived from the same verdict
+//! (escalation-likely ⇒ 90 s, thin-heavy ⇒ 45 s, skip-likely ⇒ 0). Data
+//! behind the 90 s: theguardian cut at 1,566 chars under the 20 s default vs
+//! 2,043 at 90 s (+30.5 %, `docs/site-policy.md` §4.2). The selector only
+//! *publishes* the policy; the cdp owner applies it (see the WKA110 report §4
+//! for the one-line wiring).
 
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
@@ -419,6 +463,440 @@ impl Default for HeavyJsThresholds {
         }
     }
 }
+
+/// KYVELIX-WKA110 — per-document signals that actually predict *escalation*
+/// (whether the page's JS has to run at all), as opposed to the raw script
+/// weight [`SelectionHints`] carries.
+///
+/// Measured by the host from the same single pass over the fetched document
+/// that produces [`SelectionHints`] (one scan, no DOM, no allocation on the
+/// navigation path). Every field is an engine-agnostic byte/count — nothing
+/// here leaks across the JS seam and nothing here is fingerprint input.
+///
+/// * `document_bytes` — encoded size of the served HTML (the denominator of
+///   the tier-0 ratio gate).
+/// * `visible_text_bytes` — non-whitespace bytes of tag-stripped text with
+///   `<script>`/`<style>`/`<noscript>`/`<svg>`/`<template>`/`<head>` removed:
+///   the cheap proxy for the extractor's `tier0_chars`.
+/// * `hydration_payload_bytes` — bytes of `<script>` bodies carrying a
+///   hydration/SSR payload **the extractor reads as page text**
+///   (`__NEXT_DATA__`, `self.__next_f`, `__NUXT__`, `__INITIAL_STATE__`,
+///   `ytInitialData`, JSON-LD). Generic app-state JSON is NOT counted: on the
+///   pin, github (`react-app.embeddedData`) and discourse (`data-preloaded`)
+///   both carry it and both still escalated.
+/// * `first_party_script_bytes` — script bytes that will actually execute
+///   under the extraction policy (relative/same-origin `src` + inline); the
+///   third-party CDN bundles a tier-0 page never runs are separate.
+/// * `third_party_script_bytes` — cross-origin `src` bytes (estimated, same
+///   `34 KiB`-per-bundle estimator as [`SelectionHints::script_bytes`]).
+/// * `async_defer_scripts` — `<script async|defer>` count (lazy bundle ships
+///   text the served HTML does not have).
+/// * `executable_scripts` / `data_scripts` — executable vs
+///   `application/json`+`ld+json`+`importmap`+template script counts.
+///
+/// All-zero means "not measured" ([`PageProfile::unknown`]) and reproduces the
+/// pre-WKA110 decision exactly.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct PageProfile {
+    /// Encoded size of the served document.
+    pub document_bytes: u64,
+    /// Stripped visible-text bytes (tier-0 `chars` proxy).
+    pub visible_text_bytes: u64,
+    /// Recognized SSR/hydration payload bytes the extractor serves as `json`.
+    pub hydration_payload_bytes: u64,
+    /// Script bytes that will execute (inline + same-origin `src`).
+    pub first_party_script_bytes: u64,
+    /// Cross-origin `src` script bytes (estimated).
+    pub third_party_script_bytes: u64,
+    /// `<script async>` / `<script defer>` count.
+    pub async_defer_scripts: u64,
+    /// Executable `<script>` count (excludes JSON/importmap/template blocks).
+    pub executable_scripts: u64,
+    /// `<script type="application/json">` / `ld+json` / `importmap` count.
+    pub data_scripts: u64,
+}
+
+impl PageProfile {
+    /// "No profile measured" — the pre-WKA110 behaviour.
+    pub fn unknown() -> Self {
+        Self::default()
+    }
+
+    /// Did the host actually measure this document? (Any non-zero signal.)
+    pub fn is_known(&self) -> bool {
+        self.document_bytes > 0
+            || self.visible_text_bytes > 0
+            || self.first_party_script_bytes > 0
+            || self.hydration_payload_bytes > 0
+    }
+
+    /// Visible-text share of the document in per-mille (`15` == `0.015`).
+    ///
+    /// Integer form of the tier-0 ratio gate (`KYVELIX_TIER0_MIN_RATIO`), so
+    /// the comparison is exact and copyable — no float ordering in a hot path.
+    pub fn text_ratio_per_mille(&self) -> u64 {
+        if self.document_bytes == 0 {
+            return 0;
+        }
+        self.visible_text_bytes.saturating_mul(1000) / self.document_bytes
+    }
+}
+
+/// KYVELIX-WKA110 — the heavy-JS *verdict*, i.e. what the weight + profile
+/// evidence says about this document. Ordered by the decision the selector
+/// takes, not by magnitude.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HeavyJsVerdict {
+    /// Not heavy and nothing suggests a heavy escalation: stay on the lean
+    /// default engine.
+    NotHeavy,
+    /// Weight rule fired and nothing demotes it: use the JIT engine (JSC).
+    HeavyWeight,
+    /// Thin document (both tier-0 gate mirrors fail) that still ships a big
+    /// **first-party** bundle: the escalate-then-burn-the-deadline shape.
+    /// Use the JIT engine, with the short budget.
+    ThinHeavy,
+    /// Weight rule fired **but** the document carries an SSR/hydration payload
+    /// the extractor reads ⇒ the page will very likely skip page JS ⇒ demote
+    /// to the lean default engine.
+    DemotedPayload,
+    /// Weight rule fired **but** the served HTML already satisfies the tier-0
+    /// text gate (chars + ratio) ⇒ demote to the lean default engine.
+    DemotedSufficientText,
+}
+
+impl HeavyJsVerdict {
+    /// Short stable label for logs / traces.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            HeavyJsVerdict::NotHeavy => "not-heavy",
+            HeavyJsVerdict::HeavyWeight => "heavy-weight",
+            HeavyJsVerdict::ThinHeavy => "thin-heavy",
+            HeavyJsVerdict::DemotedPayload => "demoted-payload",
+            HeavyJsVerdict::DemotedSufficientText => "demoted-sufficient-text",
+        }
+    }
+
+    /// Does this verdict route to the JIT (speed) engine?
+    pub fn selects_jit(self) -> bool {
+        matches!(
+            self,
+            HeavyJsVerdict::HeavyWeight | HeavyJsVerdict::ThinHeavy
+        )
+    }
+
+    /// Was a weight-rule escalation explicitly demoted?
+    pub fn is_demoted(self) -> bool {
+        matches!(
+            self,
+            HeavyJsVerdict::DemotedPayload | HeavyJsVerdict::DemotedSufficientText
+        )
+    }
+}
+
+/// KYVELIX-WKA110 — where a [`BudgetPolicy`] came from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BudgetSource {
+    /// The process default (no hint evidence).
+    Default,
+    /// Escalation expected on a heavy document: long deadline.
+    HeavyJs,
+    /// Escalation expected on a thin document with a big bundle: medium deadline.
+    ThinHeavy,
+    /// The page will likely skip page JS: no JS budget at all.
+    SkipLikely,
+}
+
+impl BudgetSource {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            BudgetSource::Default => "default",
+            BudgetSource::HeavyJs => "heavy-js",
+            BudgetSource::ThinHeavy => "thin-heavy",
+            BudgetSource::SkipLikely => "skip-likely",
+        }
+    }
+}
+
+/// KYVELIX-WKA110 — the JS budget a host should apply for a decision.
+///
+/// This is the *selector's* recommendation, published on
+/// [`SelectionDecision::budget`]; applying it is the host's job (the CDP owner
+/// maps `nav_deadline_ms` onto `KYVELIX_NAV_DEADLINE_MS`-equivalent state,
+/// `plateau_floor_chars` onto the plateau floor and `script_budget_bytes` onto
+/// the per-navigation script byte budget).
+///
+/// Data behind the numbers (`wka110-report.md` §4):
+/// * escalation-likely on a heavy document → **90 s**: theguardian under the
+///   20 s default was cut at 1,566 chars, 2,043 with 90 s (+30.5 %,
+///   `docs/site-policy.md` §4.2);
+/// * thin-heavy → **45 s**: the same order of magnitude the 45 s
+///   `discuss.python.org` probe used;
+/// * skip-likely → **0** = "do not arm a JS deadline", because the page's JS
+///   is not supposed to run (matches `nav_deadline_budget_ms() == 0` outside
+///   extraction mode);
+/// * otherwise the current extraction default, **20 s**.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BudgetPolicy {
+    /// Per-navigation JS deadline in ms (`0` = no JS deadline armed).
+    pub nav_deadline_ms: u32,
+    /// Minimum chars before the plateau stop may end escalation.
+    pub plateau_floor_chars: u32,
+    /// Script bytes the page may execute (`0` = process default / unbounded).
+    pub script_budget_bytes: u64,
+    /// Why this policy was chosen.
+    pub source: BudgetSource,
+}
+
+impl BudgetPolicy {
+    /// The extraction default: 20 s deadline, 1,000-char plateau floor, no
+    /// explicit script budget.
+    pub const DEFAULT: BudgetPolicy = BudgetPolicy {
+        nav_deadline_ms: DEFAULT_ESCALATION_DEADLINE_MS,
+        plateau_floor_chars: DEFAULT_PLATEAU_FLOOR_CHARS,
+        script_budget_bytes: 0,
+        source: BudgetSource::Default,
+    };
+}
+
+impl Default for BudgetPolicy {
+    fn default() -> Self {
+        Self::DEFAULT
+    }
+}
+
+/// Default extraction-mode JS deadline (mirrors the CDP
+/// `KYVELIX_NAV_DEADLINE_MS` default).
+pub const DEFAULT_ESCALATION_DEADLINE_MS: u32 = 20_000;
+/// Default plateau floor in chars (mirrors `KYVELIX_TEXT_PLATEAU_MIN_CHARS`).
+pub const DEFAULT_PLATEAU_FLOOR_CHARS: u32 = 1_000;
+
+/// KYVELIX-WKA110 — the improved heavy-JS hint model (weight + profile).
+///
+/// Sits *on top of* [`HeavyJsThresholds`] (which stays the pure weight rule so
+/// every pre-WKA110 caller means exactly what it meant). Thresholds:
+///
+/// | knob | default | why |
+/// |---|---|---|
+/// | `payload_demote_bytes` | 2,048 | any recognized hydration payload block is a `sufficient:payload` candidate (vercel 344 KiB, nextjs 131 KiB measured; aliexpress' 0.5 KiB JSON-LD stays under it) |
+/// | `min_sufficient_text_bytes` | 200 | the gate's own `KYVELIX_TIER0_MIN_CHARS` |
+/// | `min_sufficient_ratio_per_mille` | 15 | the gate's own `KYVELIX_TIER0_MIN_RATIO` (0.015) |
+/// | `thin_first_party_script_bytes` | 65,536 | thin HTML + a big *same-origin* bundle escalates and burns the deadline (github 137 KiB, discuss 246 KiB activate; example.com 34 KiB does not) |
+/// | `heavy_nav_deadline_ms` | 90,000 | guardian 1,566 → 2,043 chars |
+/// | `thin_nav_deadline_ms` | 45,000 | the 45 s probe envelope |
+/// | `plateau_floor_chars` | 1,000 | shipped plateau floor |
+///
+/// Environment overrides (read once at selector construction):
+/// `KYVELIX_HEAVY_JS_MODEL` (`0`/`false`/`off`/`no` disables the model, i.e.
+/// the W728A weight rule alone decides), `KYVELIX_HEAVY_JS_PAYLOAD_BYTES`,
+/// `KYVELIX_HEAVY_JS_TEXT_BYTES`, `KYVELIX_HEAVY_JS_TEXT_RATIO` (per-mille),
+/// `KYVELIX_HEAVY_JS_1P_BYTES`, `KYVELIX_HEAVY_JS_DEADLINE_MS`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct HeavyJsModel {
+    /// Master switch for the WKA110 layer (the weight rule keeps its own
+    /// `KYVELIX_HEAVY_JS` switch).
+    pub enabled: bool,
+    /// Recognized hydration payload bytes at/above which a heavy document is
+    /// demoted (payload-skip likely).
+    pub payload_demote_bytes: u64,
+    /// Visible-text bytes at/above which the tier-0 text gate likely passes.
+    pub min_sufficient_text_bytes: u64,
+    /// Visible-text ratio in per-mille at/above which the gate likely passes.
+    pub min_sufficient_ratio_per_mille: u64,
+    /// First-party script bytes at/above which a *thin* document is
+    /// escalate-likely (the `ThinHeavy` boost).
+    pub thin_first_party_script_bytes: u64,
+    /// JS deadline for [`HeavyJsVerdict::HeavyWeight`].
+    pub heavy_nav_deadline_ms: u32,
+    /// JS deadline for [`HeavyJsVerdict::ThinHeavy`].
+    pub thin_nav_deadline_ms: u32,
+    /// Plateau floor in chars for every budget.
+    pub plateau_floor_chars: u32,
+}
+
+impl HeavyJsModel {
+    /// Payload-demotion threshold (2 KiB).
+    pub const DEFAULT_PAYLOAD_BYTES: u64 = 2 * 1024;
+    /// Tier-0 chars gate mirror (200).
+    pub const DEFAULT_TEXT_BYTES: u64 = 200;
+    /// Tier-0 ratio gate mirror in per-mille (15 == 0.015).
+    pub const DEFAULT_TEXT_RATIO_PER_MILLE: u64 = 15;
+    /// Thin-heavy first-party threshold (64 KiB).
+    pub const DEFAULT_1P_BYTES: u64 = 64 * 1024;
+    /// Long deadline for escalate-likely heavy documents (90 s).
+    pub const DEFAULT_HEAVY_DEADLINE_MS: u32 = 90_000;
+    /// Medium deadline for thin-heavy documents (45 s).
+    pub const DEFAULT_THIN_DEADLINE_MS: u32 = 45_000;
+
+    /// The measured defaults above, model enabled.
+    pub fn measured_defaults() -> Self {
+        Self {
+            enabled: true,
+            payload_demote_bytes: Self::DEFAULT_PAYLOAD_BYTES,
+            min_sufficient_text_bytes: Self::DEFAULT_TEXT_BYTES,
+            min_sufficient_ratio_per_mille: Self::DEFAULT_TEXT_RATIO_PER_MILLE,
+            thin_first_party_script_bytes: Self::DEFAULT_1P_BYTES,
+            heavy_nav_deadline_ms: Self::DEFAULT_HEAVY_DEADLINE_MS,
+            thin_nav_deadline_ms: Self::DEFAULT_THIN_DEADLINE_MS,
+            plateau_floor_chars: DEFAULT_PLATEAU_FLOOR_CHARS,
+        }
+    }
+
+    /// Merge the `KYVELIX_HEAVY_JS_*` model env overrides on top of `self`.
+    pub fn with_env_overrides(self) -> Self {
+        let get = |k: &str| std::env::var_os(k).map(|v| v.to_string_lossy().into_owned());
+        self.with_str_overrides(
+            get(HEAVY_JS_MODEL_ENV).as_deref(),
+            get(HEAVY_JS_MODEL_PAYLOAD_ENV).as_deref(),
+            get(HEAVY_JS_MODEL_TEXT_ENV).as_deref(),
+            get(HEAVY_JS_MODEL_RATIO_ENV).as_deref(),
+            get(HEAVY_JS_MODEL_1P_ENV).as_deref(),
+            get(HEAVY_JS_MODEL_DEADLINE_ENV).as_deref(),
+        )
+    }
+
+    /// Pure form of [`Self::with_env_overrides`] (deterministic tests, no
+    /// process env). Unparsable values keep the previous setting.
+    pub fn with_str_overrides(
+        mut self,
+        disable: Option<&str>,
+        payload: Option<&str>,
+        text: Option<&str>,
+        ratio_per_mille: Option<&str>,
+        first_party: Option<&str>,
+        deadline: Option<&str>,
+    ) -> Self {
+        if let Some(v) = disable {
+            let off = v == "0"
+                || v.eq_ignore_ascii_case("false")
+                || v.eq_ignore_ascii_case("off")
+                || v.eq_ignore_ascii_case("no");
+            if off {
+                self.enabled = false;
+            }
+        }
+        if let Some(n) = payload.and_then(|v| v.trim().parse::<u64>().ok()) {
+            self.payload_demote_bytes = n;
+        }
+        if let Some(n) = text.and_then(|v| v.trim().parse::<u64>().ok()) {
+            self.min_sufficient_text_bytes = n;
+        }
+        if let Some(n) = ratio_per_mille.and_then(|v| v.trim().parse::<u64>().ok()) {
+            self.min_sufficient_ratio_per_mille = n;
+        }
+        if let Some(n) = first_party.and_then(|v| v.trim().parse::<u64>().ok()) {
+            self.thin_first_party_script_bytes = n;
+        }
+        if let Some(n) = deadline.and_then(|v| v.trim().parse::<u32>().ok()) {
+            self.heavy_nav_deadline_ms = n;
+        }
+        self
+    }
+
+    /// The decision rule (first match wins):
+    ///
+    /// 1. weight rule did **not** fire, but the document is thin (chars and
+    ///    ratio both below the tier-0 gate mirrors), carries **no** recognized
+    ///    hydration payload, and ships `>= thin_first_party_script_bytes` of
+    ///    *first-party* JS with at least one script → [`HeavyJsVerdict::ThinHeavy`];
+    /// 2. weight fired **and** a recognized hydration payload
+    ///    `>= payload_demote_bytes` is present → [`HeavyJsVerdict::DemotedPayload`];
+    /// 3. weight fired **and** the served text already satisfies the gate
+    ///    mirrors → [`HeavyJsVerdict::DemotedSufficientText`];
+    /// 4. weight fired → [`HeavyJsVerdict::HeavyWeight`];
+    /// 5. otherwise [`HeavyJsVerdict::NotHeavy`].
+    ///
+    /// An [`PageProfile::unknown`] profile can only produce (4) or (5) — i.e.
+    /// exactly the W728A decision.
+    pub fn verdict(
+        &self,
+        weight: &HeavyJsThresholds,
+        hints: &SelectionHints,
+        profile: &PageProfile,
+    ) -> HeavyJsVerdict {
+        if !self.enabled {
+            return if weight.is_heavy(hints) {
+                HeavyJsVerdict::HeavyWeight
+            } else {
+                HeavyJsVerdict::NotHeavy
+            };
+        }
+        let known = profile.is_known();
+        let sufficient_text = known
+            && profile.visible_text_bytes >= self.min_sufficient_text_bytes
+            && profile.text_ratio_per_mille() >= self.min_sufficient_ratio_per_mille;
+        let payload = known && profile.hydration_payload_bytes >= self.payload_demote_bytes;
+        if weight.is_heavy(hints) {
+            if payload {
+                return HeavyJsVerdict::DemotedPayload;
+            }
+            if sufficient_text {
+                return HeavyJsVerdict::DemotedSufficientText;
+            }
+            return HeavyJsVerdict::HeavyWeight;
+        }
+        // Not heavy by weight: the one false-negative shape worth paying JSC for.
+        // A payload-shaped document is excluded here too — its text comes from
+        // the JSON, so no engine is needed (youtube: 1,063 KiB of first-party
+        // script, 0 visible text, `ytInitialData`).
+        if !sufficient_text
+            && !payload
+            && profile.first_party_script_bytes >= self.thin_first_party_script_bytes
+            && (hints.has_module || hints.script_count > 0)
+        {
+            return HeavyJsVerdict::ThinHeavy;
+        }
+        HeavyJsVerdict::NotHeavy
+    }
+
+    /// The JS budget that goes with `verdict` (see [`BudgetPolicy`]).
+    pub fn budget(&self, verdict: HeavyJsVerdict, profile: Option<&PageProfile>) -> BudgetPolicy {
+        match verdict {
+            HeavyJsVerdict::HeavyWeight => BudgetPolicy {
+                nav_deadline_ms: self.heavy_nav_deadline_ms,
+                plateau_floor_chars: self.plateau_floor_chars,
+                script_budget_bytes: profile.map(|p| p.first_party_script_bytes).unwrap_or(0),
+                source: BudgetSource::HeavyJs,
+            },
+            HeavyJsVerdict::ThinHeavy => BudgetPolicy {
+                nav_deadline_ms: self.thin_nav_deadline_ms,
+                plateau_floor_chars: self.plateau_floor_chars,
+                script_budget_bytes: profile.map(|p| p.first_party_script_bytes).unwrap_or(0),
+                source: BudgetSource::ThinHeavy,
+            },
+            HeavyJsVerdict::DemotedPayload | HeavyJsVerdict::DemotedSufficientText => {
+                BudgetPolicy {
+                    // The page is expected to skip page JS: arm no JS deadline
+                    // (0 == off, the same convention as `nav_deadline_budget_ms`).
+                    nav_deadline_ms: 0,
+                    plateau_floor_chars: self.plateau_floor_chars,
+                    script_budget_bytes: 0,
+                    source: BudgetSource::SkipLikely,
+                }
+            }
+            HeavyJsVerdict::NotHeavy => BudgetPolicy::DEFAULT,
+        }
+    }
+}
+
+impl Default for HeavyJsModel {
+    fn default() -> Self {
+        Self::measured_defaults()
+    }
+}
+
+/// KYVELIX-WKA110 — master switch for the weight+profile model.
+pub const HEAVY_JS_MODEL_ENV: &str = "KYVELIX_HEAVY_JS_MODEL";
+/// KYVELIX-WKA110 — payload-demotion threshold (bytes).
+pub const HEAVY_JS_MODEL_PAYLOAD_ENV: &str = "KYVELIX_HEAVY_JS_PAYLOAD_BYTES";
+/// KYVELIX-WKA110 — tier-0 text-gate mirror (visible-text bytes).
+pub const HEAVY_JS_MODEL_TEXT_ENV: &str = "KYVELIX_HEAVY_JS_TEXT_BYTES";
+/// KYVELIX-WKA110 — tier-0 ratio-gate mirror (per-mille).
+pub const HEAVY_JS_MODEL_RATIO_ENV: &str = "KYVELIX_HEAVY_JS_TEXT_RATIO";
+/// KYVELIX-WKA110 — thin-heavy first-party script threshold (bytes).
+pub const HEAVY_JS_MODEL_1P_ENV: &str = "KYVELIX_HEAVY_JS_1P_BYTES";
+/// KYVELIX-WKA110 — heavy-document JS deadline (ms).
+pub const HEAVY_JS_MODEL_DEADLINE_ENV: &str = "KYVELIX_HEAVY_JS_DEADLINE_MS";
 
 /// KYVELIX-W728A — master switch for the heavy-JS auto engine switch.
 pub const HEAVY_JS_ENV: &str = "KYVELIX_HEAVY_JS";
@@ -844,6 +1322,12 @@ pub struct SelectorConfig {
     /// Consulted only by the hint-aware entry points, right before the
     /// default step; availability-gated like every other automatic override.
     pub heavy_js: HeavyJsThresholds,
+    /// KYVELIX-WKA110: the weight+profile hint model — payload/text demotion
+    /// and the thin-heavy boost, plus the [`BudgetPolicy`] published on every
+    /// decision. Defaults to [`HeavyJsModel::measured_defaults`];
+    /// `KYVELIX_HEAVY_JS_MODEL*` env overrides are merged in when the selector
+    /// is built.
+    pub heavy_js_model: HeavyJsModel,
 }
 
 impl SelectorConfig {
@@ -875,6 +1359,9 @@ pub struct SelectionDecision {
     /// is available, or when the decision already runs on the fallback
     /// backend.
     pub fallback_backend: Option<BackendKind>,
+    /// KYVELIX-WKA110: the JS budget recommended for this decision
+    /// ([`BudgetPolicy::DEFAULT`] when no hint evidence exists).
+    pub budget: BudgetPolicy,
 }
 
 impl SelectionDecision {
@@ -945,6 +1432,18 @@ pub enum SelectionReason {
     /// the document is routed to JSC (the JIT speed backend). See
     /// [`SelectionHints`] / [`HeavyJsThresholds`].
     HeavyJs,
+    /// KYVELIX-WKA110: the document is thin (both tier-0 gate mirrors fail)
+    /// but ships a big **first-party** bundle — the escalate-then-burn-the-
+    /// deadline shape — so it is routed to JSC. See
+    /// [`HeavyJsVerdict::ThinHeavy`].
+    ThinHeavyJs,
+    /// KYVELIX-WKA110: the weight rule fired but the document predicts a
+    /// tier-0/payload **skip** (recognized hydration payload, or served text
+    /// already over the tier-0 gate), so the decision is the lean default
+    /// engine. `backend` is the default (QuickJS in extraction mode, the build
+    /// default otherwise); only the *reason* records that a JSC escalation was
+    /// considered and deliberately not paid for.
+    HeavyJsDemoted,
     /// Fallback after QuickJS failure.
     Fallback,
 }
@@ -1018,6 +1517,9 @@ pub struct BackendSelector {
     /// KYVELIX-W728A: resolved heavy-JS thresholds (config defaults merged
     /// with `KYVELIX_HEAVY_JS*` env overrides at construction).
     heavy_js: HeavyJsThresholds,
+    /// KYVELIX-WKA110: resolved weight+profile model (config defaults merged
+    /// with `KYVELIX_HEAVY_JS_MODEL*` env overrides at construction).
+    heavy_js_model: HeavyJsModel,
     /// Available engines (lazy-initialized).
     quickjs_engine: Arc<QuickJsEngine>,
     #[cfg(feature = "backend-v8")]
@@ -1070,6 +1572,8 @@ impl BackendSelector {
         // KYVELIX-W728A: merge `KYVELIX_HEAVY_JS*` env overrides into the
         // configured thresholds once, so per-navigation decisions stay cheap.
         let config_heavy_js = config.heavy_js.with_env_overrides();
+        // KYVELIX-WKA110: same for the weight+profile model.
+        let config_heavy_js_model = config.heavy_js_model.with_env_overrides();
 
         #[cfg(feature = "backend-v8")]
         let v8_engine = V8Engine::new().ok().map(Arc::new);
@@ -1162,6 +1666,7 @@ impl BackendSelector {
             origins: Arc::new(Mutex::new(HashMap::new())),
             warned_unavailable: Mutex::new(HashSet::new()),
             heavy_js: config_heavy_js,
+            heavy_js_model: config_heavy_js_model,
             quickjs_engine,
             v8_engine,
             node_engine,
@@ -1182,6 +1687,13 @@ impl BackendSelector {
     /// overrides). For boot logs / inspection.
     pub fn heavy_js_thresholds(&self) -> HeavyJsThresholds {
         self.heavy_js
+    }
+
+    /// KYVELIX-WKA110: the resolved weight+profile model in effect (config
+    /// defaults merged with `KYVELIX_HEAVY_JS_MODEL*` env overrides). For boot
+    /// logs / inspection / measurement harnesses.
+    pub fn heavy_js_model(&self) -> HeavyJsModel {
+        self.heavy_js_model
     }
 
     /// Install this selector as the process-wide global (called once at boot).
@@ -1329,11 +1841,25 @@ impl BackendSelector {
         self.for_url_decision_with_hints(url, hints).backend
     }
 
+    /// KYVELIX-WKA110: hints **plus** the escalation [`PageProfile`] — the
+    /// full model (payload/text demotion, thin-heavy boost, budget policy).
+    /// Pure query; this is the entry point a host should call once it can
+    /// measure the document (one scan → `SelectionHints` + `PageProfile`).
+    pub fn for_url_with_profile(
+        &self,
+        url: &str,
+        hints: &SelectionHints,
+        profile: &PageProfile,
+    ) -> BackendKind {
+        self.for_url_decision_with_profile(url, hints, profile)
+            .backend
+    }
+
     /// Like [`Self::for_url`] but returns the full decision (reason included),
     /// still without recording stickiness.
     pub fn for_url_decision(&self, url: &str) -> SelectionDecision {
         let origin = origin_of_url(url);
-        let decision = self.decide_for(&origin, url, None, None, false);
+        let decision = self.decide_for(&origin, url, None, None, None, false);
         self.note_decision(url, &decision);
         decision
     }
@@ -1342,20 +1868,38 @@ impl BackendSelector {
     /// consulted (see [`Self::for_url_with_code`]). Pure — no stickiness.
     pub fn for_url_decision_with_code(&self, url: &str, code: &str) -> SelectionDecision {
         let origin = origin_of_url(url);
-        let decision = self.decide_for(&origin, url, Some(code), None, false);
+        let decision = self.decide_for(&origin, url, Some(code), None, None, false);
         self.note_decision(url, &decision);
         decision
     }
 
     /// KYVELIX-W728A: [`Self::for_url_decision`] with the heavy-JS hints
     /// consulted (see [`Self::for_url_with_hints`]). Pure — no stickiness.
+    ///
+    /// KYVELIX-WKA110: no [`PageProfile`], so the demotion/boost arms of
+    /// [`HeavyJsModel`] cannot fire — the decision is exactly the W728A one
+    /// (weight rule only), with the [`BudgetPolicy`] attached.
     pub fn for_url_decision_with_hints(
         &self,
         url: &str,
         hints: &SelectionHints,
     ) -> SelectionDecision {
         let origin = origin_of_url(url);
-        let decision = self.decide_for(&origin, url, None, Some(hints), false);
+        let decision = self.decide_for(&origin, url, None, Some(hints), None, false);
+        self.note_decision(url, &decision);
+        decision
+    }
+
+    /// KYVELIX-WKA110: [`Self::for_url_decision`] with hints **and** the
+    /// escalation profile consulted. Pure — no stickiness.
+    pub fn for_url_decision_with_profile(
+        &self,
+        url: &str,
+        hints: &SelectionHints,
+        profile: &PageProfile,
+    ) -> SelectionDecision {
+        let origin = origin_of_url(url);
+        let decision = self.decide_for(&origin, url, None, Some(hints), Some(profile), false);
         self.note_decision(url, &decision);
         decision
     }
@@ -1386,7 +1930,7 @@ impl BackendSelector {
     /// engine instance — for callers that create a context for the URL.
     pub fn select_for_url(&self, url: &str) -> (SelectionDecision, Arc<dyn JsEngine>) {
         let origin = origin_of_url(url);
-        let decision = self.decide_for(&origin, url, None, None, true);
+        let decision = self.decide_for(&origin, url, None, None, None, true);
         let engine = self.engine_for(decision.backend);
         (decision, engine)
     }
@@ -1400,7 +1944,7 @@ impl BackendSelector {
         code: &str,
     ) -> (SelectionDecision, Arc<dyn JsEngine>) {
         let origin = origin_of_url(url);
-        let decision = self.decide_for(&origin, url, Some(code), None, true);
+        let decision = self.decide_for(&origin, url, Some(code), None, None, true);
         let engine = self.engine_for(decision.backend);
         (decision, engine)
     }
@@ -1414,7 +1958,23 @@ impl BackendSelector {
         hints: &SelectionHints,
     ) -> (SelectionDecision, Arc<dyn JsEngine>) {
         let origin = origin_of_url(url);
-        let decision = self.decide_for(&origin, url, None, Some(hints), true);
+        let decision = self.decide_for(&origin, url, None, Some(hints), None, true);
+        let engine = self.engine_for(decision.backend);
+        (decision, engine)
+    }
+
+    /// KYVELIX-WKA110: [`Self::select_for_url`] with hints **and** the
+    /// escalation profile consulted — the full weight+profile model, so the
+    /// returned decision carries the [`BudgetPolicy`] the host should apply.
+    /// Records stickiness like the URL-only form.
+    pub fn select_for_url_with_profile(
+        &self,
+        url: &str,
+        hints: &SelectionHints,
+        profile: &PageProfile,
+    ) -> (SelectionDecision, Arc<dyn JsEngine>) {
+        let origin = origin_of_url(url);
+        let decision = self.decide_for(&origin, url, None, Some(hints), Some(profile), true);
         let engine = self.engine_for(decision.backend);
         (decision, engine)
     }
@@ -1423,7 +1983,7 @@ impl BackendSelector {
     ///
     /// Returns the selected backend kind and the engine instance.
     pub fn select(&self, origin: &str, url: &str) -> (BackendKind, Arc<dyn JsEngine>) {
-        let decision = self.decide_for(origin, url, None, None, true);
+        let decision = self.decide_for(origin, url, None, None, None, true);
         let engine = self.engine_for(decision.backend);
         (decision.backend, engine)
     }
@@ -1434,7 +1994,7 @@ impl BackendSelector {
         origin: &str,
         url: &str,
     ) -> (SelectionDecision, Arc<dyn JsEngine>) {
-        let decision = self.decide_for(origin, url, None, None, true);
+        let decision = self.decide_for(origin, url, None, None, None, true);
         let engine = self.engine_for(decision.backend);
         (decision, engine)
     }
@@ -1478,6 +2038,7 @@ impl BackendSelector {
         url: &str,
         code: Option<&str>,
         hints: Option<&SelectionHints>,
+        profile: Option<&PageProfile>,
         record: bool,
     ) -> SelectionDecision {
         let mk = |backend, reason| SelectionDecision {
@@ -1489,6 +2050,9 @@ impl BackendSelector {
             // (policy- and availability-gated), so a host that hits a hard
             // failure can ask the decision itself instead of re-deriving it.
             fallback_backend: self.fallback_target_for(backend),
+            // KYVELIX-WKA110: the default budget; the hint-aware path replaces
+            // it with the policy derived from the heavy-JS verdict.
+            budget: BudgetPolicy::DEFAULT,
         };
         // 1. Check forced backend
         if let Some(forced) = self.config.force_backend {
@@ -1639,22 +2203,71 @@ impl BackendSelector {
             }
         }
 
-        // 6d. KYVELIX-W728A: heavy-JS hints → JSC (the JIT speed backend).
-        //     Only consulted by the hint-aware entry points (`hints` is
-        //     `Some`). Explicit config (force/map) and the WASM/Node/Bun
-        //     origin + code hints above all outrank it; a `memory` workload
-        //     profile returned at step 3, so it pins QuickJS here too.
-        //     Availability-gated: a build without `backend-jsc` warns once
-        //     and falls through to the default (QuickJS in extraction mode).
+        // 6d. KYVELIX-W728A / KYVELIX-WKA110: heavy-JS hints → JSC (the JIT
+        //     speed backend), refined by the [`PageProfile`] escalation
+        //     evidence. Only consulted by the hint-aware entry points
+        //     (`hints` is `Some`). Explicit config (force/map) and the
+        //     WASM/Node/Bun origin + code hints above all outrank it; a
+        //     `memory` workload profile returned at step 3, so it pins QuickJS
+        //     here too.
+        //
+        //     WKA110 precedence inside this step: measurement (payload or
+        //     tier-0 text mirrors) *demotes* a weight-rule escalation to the
+        //     lean default; a thin document with a big first-party bundle
+        //     *boosts* to JSC even under the weight rule. Both JSC arms are
+        //     availability-gated (a build without `backend-jsc` warns once and
+        //     falls through to the default).
         if let Some(h) = hints {
-            if self.heavy_js.is_heavy(h) {
-                if let Some(jsc) = self.hint_backend(BackendKind::Jsc) {
-                    let decision = mk(jsc, SelectionReason::HeavyJs);
+            let profile_copy = profile.copied().unwrap_or_else(PageProfile::unknown);
+            let verdict = self
+                .heavy_js_model
+                .verdict(&self.heavy_js, h, &profile_copy);
+            match verdict {
+                HeavyJsVerdict::HeavyWeight | HeavyJsVerdict::ThinHeavy => {
+                    if let Some(jsc) = self.hint_backend(BackendKind::Jsc) {
+                        let reason = if verdict == HeavyJsVerdict::ThinHeavy {
+                            SelectionReason::ThinHeavyJs
+                        } else {
+                            SelectionReason::HeavyJs
+                        };
+                        let mut decision = mk(jsc, reason);
+                        decision.budget = self.heavy_js_model.budget(verdict, Some(&profile_copy));
+                        debug!(
+                            "heavy-JS verdict {} for {} -> {} (budget {} ms)",
+                            verdict.as_str(),
+                            url,
+                            jsc.as_str(),
+                            decision.budget.nav_deadline_ms
+                        );
+                        if record {
+                            self.record_decision(origin, &decision);
+                        }
+                        return decision;
+                    }
+                }
+                HeavyJsVerdict::DemotedPayload | HeavyJsVerdict::DemotedSufficientText => {
+                    // The weight rule fired, but the document predicts a
+                    // tier-0/payload skip: keep the lean engine and record
+                    // *why* JSC was not paid for.
+                    let backend = if extraction_mode_enabled() && !extraction_jsc_opt_in() {
+                        BackendKind::QuickJS
+                    } else {
+                        self.default_backend()
+                    };
+                    let mut decision = mk(backend, SelectionReason::HeavyJsDemoted);
+                    decision.budget = self.heavy_js_model.budget(verdict, Some(&profile_copy));
+                    debug!(
+                        "heavy-JS verdict {} for {} -> demoted to {} (page JS likely skipped)",
+                        verdict.as_str(),
+                        url,
+                        backend.as_str()
+                    );
                     if record {
                         self.record_decision(origin, &decision);
                     }
                     return decision;
                 }
+                HeavyJsVerdict::NotHeavy => {}
             }
         }
 
@@ -2131,6 +2744,14 @@ impl SelectorConfigBuilder {
     /// deployment starts from.
     pub fn heavy_js_thresholds(mut self, thresholds: HeavyJsThresholds) -> Self {
         self.config.heavy_js = thresholds;
+        self
+    }
+
+    /// KYVELIX-WKA110: set the weight+profile hint model (payload/text
+    /// demotion, thin-heavy boost, budget policy). `KYVELIX_HEAVY_JS_MODEL*`
+    /// env overrides are merged on top when the selector is built.
+    pub fn heavy_js_model(mut self, model: HeavyJsModel) -> Self {
+        self.config.heavy_js_model = model;
         self
     }
 
@@ -3594,5 +4215,593 @@ mod tests {
         let d = selector.for_url_decision("https://react.dev/");
         assert_eq!(d.backend, selector.default_backend());
         assert_eq!(d.reason, SelectionReason::Default);
+    }
+
+    // ---- KYVELIX-WKA110: weight + profile model (payload/text demotion) ----
+
+    /// The model under test: the measured WKA110 thresholds.
+    fn wka110() -> HeavyJsModel {
+        HeavyJsModel::measured_defaults()
+    }
+
+    fn hints_of(
+        script_count: u64,
+        script_bytes: u64,
+        inline_js_bytes: u64,
+        has_module: bool,
+        is_spa_shell: bool,
+    ) -> SelectionHints {
+        SelectionHints {
+            script_count,
+            script_bytes,
+            inline_js_bytes,
+            has_module,
+            is_spa_shell,
+        }
+    }
+
+    /// One measured document from the WKA110 workload
+    /// (`wka110-report.md` §1): the served-HTML facts the host scan produced,
+    /// the verdict the model must reach, whether the page *actually* skipped
+    /// page JS on the pin, and whether JSC is measurably faster there.
+    struct Row {
+        url: &'static str,
+        s: SelectionHints,
+        p: PageProfile,
+        expect: HeavyJsVerdict,
+        skip: bool,
+        jsc_helps: bool,
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn row(
+        url: &'static str,
+        (sc, sb, inl, module, shell): (u64, u64, u64, bool, bool),
+        (vis, doc, pay, fp): (u64, u64, u64, u64),
+        expect: HeavyJsVerdict,
+        skip: bool,
+        jsc_helps: bool,
+    ) -> Row {
+        Row {
+            url,
+            s: hints_of(sc, sb, inl, module, shell),
+            p: PageProfile {
+                document_bytes: doc,
+                visible_text_bytes: vis,
+                hydration_payload_bytes: pay,
+                first_party_script_bytes: fp,
+                third_party_script_bytes: 0,
+                async_defer_scripts: 0,
+                executable_scripts: 0,
+                data_scripts: 0,
+            },
+            expect,
+            skip,
+            jsc_helps,
+        }
+    }
+
+    /// The measured workload, fetched 2026-12-26 with the Chrome-131 UA and
+    /// scanned by the same single-pass algorithm as
+    /// `crates/cdp/src/dispatch.rs::js_hints_from_html` (extended with the
+    /// [`PageProfile`] fields). `skip` = the pin's recorded tier decision
+    /// (wka98 §2 / docs/site-policy.md §2). theguardian.com is absent on
+    /// purpose: it answers 403 from this host, so no document could be
+    /// measured — its documented shape is covered by
+    /// `wka110_thin_heavy_shape_from_the_gate_numbers`.
+    #[rustfmt::skip]
+    fn wka110_rows() -> Vec<Row> {
+        vec![
+            // 13-site benchmark set (wka98 §2)
+            row("example.com", (1, 34816, 0, false, false), (132, 577, 0, 34816),
+                HeavyJsVerdict::NotHeavy, false, false),
+            row("news.ycombinator.com", (1, 34816, 0, false, false), (3198, 33282, 0, 34816),
+                HeavyJsVerdict::NotHeavy, true, false),
+            row("en.wikipedia.org/wiki/Main_Page", (5, 40960, 6144, false, false),
+                (13681, 261259, 0, 40960), HeavyJsVerdict::NotHeavy, true, false),
+            row("github.com", (13, 324608, 150528, true, false), (6760, 532077, 0, 140288),
+                HeavyJsVerdict::HeavyWeight, false, true),
+            row("vercel.com", (171, 1835008, 372736, false, false), (3156, 622145, 352256, 1835008),
+                HeavyJsVerdict::DemotedPayload, true, false),
+            row("nextjs.org", (96, 1113088, 138240, false, false), (3697, 267856, 134144, 1113088),
+                HeavyJsVerdict::DemotedPayload, true, false),
+            row("react.dev", (15, 387072, 4096, false, false), (6726, 252513, 0, 352256),
+                HeavyJsVerdict::DemotedSufficientText, true, false),
+            row("usa.gov", (15, 214016, 5120, false, false), (3879, 47985, 0, 214016),
+                HeavyJsVerdict::DemotedSufficientText, true, false),
+            row("bbc.com/news", (58, 1840128, 99328, true, false), (7694, 373939, 0, 98304),
+                HeavyJsVerdict::DemotedSufficientText, true, false),
+            row("developer.mozilla.org", (6, 174080, 0, true, false), (4997, 117687, 0, 174080),
+                HeavyJsVerdict::NotHeavy, true, false),
+            row("kernel.org", (2, 69632, 0, false, false), (1274, 19375, 0, 34816),
+                HeavyJsVerdict::NotHeavy, true, false),
+            row("go.dev", (12, 348160, 0, false, false), (6090, 63607, 0, 348160),
+                HeavyJsVerdict::DemotedSufficientText, true, false),
+            row("lite.cnn.com", (3, 36864, 36864, false, false), (6909, 256883, 0, 36864),
+                HeavyJsVerdict::NotHeavy, true, false),
+            // escalated extras (docs/site-policy.md §2)
+            row("discuss.python.org", (15, 543744, 230400, true, false), (179, 271728, 0, 251904),
+                HeavyJsVerdict::HeavyWeight, false, false),
+            row("youtube.com", (39, 1088512, 879616, false, false), (114, 914843, 16384, 1088512),
+                HeavyJsVerdict::DemotedPayload, false, false),
+            row("aliexpress.com", (22, 363520, 154624, false, false), (3921, 460372, 0, 189440),
+                HeavyJsVerdict::HeavyWeight, false, true),
+            row("etsy.com", (2, 34816, 0, false, false), (36, 779, 0, 0),
+                HeavyJsVerdict::NotHeavy, false, false),
+        ]
+    }
+
+    /// WKA110 measurement → guardrail table. Before: 6 of 7 JSC selections on
+    /// the benchmark set were pages that skipped page JS (FP). After: 0. The
+    /// two escalated pages where JSC measurably wins (github 371 vs 521 ms,
+    /// aliexpress 11.1 vs 19.2 s — W730A/W743A) keep the JIT, so the quality
+    /// false-negative count stays 0 in both models.
+    #[test]
+    fn wka110_measured_workload_fp_fn_table() {
+        let m = wka110();
+        let w = HeavyJsThresholds::default();
+        let rows = wka110_rows();
+        let (mut old_fp, mut new_fp) = (0, 0);
+        let (mut fn_old, mut fn_new) = (0, 0);
+        let mut skipped = 0;
+        for r in &rows {
+            let old_jit = w.is_heavy(&r.s);
+            let v = m.verdict(&w, &r.s, &r.p);
+            assert_eq!(v, r.expect, "{}: verdict {:?} for {:?}", r.url, v, r.p);
+            if r.skip {
+                skipped += 1;
+                // Guardrail: a page the tier-0/payload gate will skip must
+                // never pay the JIT engine.
+                assert!(!v.selects_jit(), "{} must not select JSC", r.url);
+                assert!(!old_jit || v.is_demoted(), "{}: demotion expected", r.url);
+            }
+            if r.jsc_helps {
+                // Guardrail: the pages where JSC measurably wins keep it.
+                assert!(v.selects_jit(), "{} must keep JSC", r.url);
+            }
+            if old_jit && r.skip {
+                old_fp += 1;
+            }
+            if v.selects_jit() && r.skip {
+                new_fp += 1;
+            }
+            if !old_jit && r.jsc_helps {
+                fn_old += 1;
+            }
+            if !v.selects_jit() && r.jsc_helps {
+                fn_new += 1;
+            }
+        }
+        assert_eq!(rows.len(), 17);
+        assert_eq!(
+            skipped, 11,
+            "11 of the 17 measured documents skipped page JS"
+        );
+        assert_eq!(old_fp, 6, "W728A weight rule: 6 wasted JSC selections");
+        assert_eq!(new_fp, 0, "WKA110 model: 0 wasted JSC selections");
+        assert_eq!(fn_old, 0);
+        assert_eq!(fn_new, 0, "no JSC-helped page is demoted");
+    }
+
+    /// Guardrail: a [`PageProfile::unknown`] profile reproduces the W728A
+    /// decision exactly (weight rule only) on every measured document, and the
+    /// two hint-aware entry points agree.
+    #[test]
+    fn wka110_unknown_profile_reproduces_w728a() {
+        let m = wka110();
+        let w = HeavyJsThresholds::default();
+        let selector = BackendSelector::new(SelectorConfig::default()).unwrap();
+        for r in &wka110_rows() {
+            let old = m.verdict(&w, &r.s, &PageProfile::unknown());
+            let expect = if w.is_heavy(&r.s) {
+                HeavyJsVerdict::HeavyWeight
+            } else {
+                HeavyJsVerdict::NotHeavy
+            };
+            assert_eq!(old, expect, "{}", r.url);
+            let a = selector.for_url_decision_with_hints("https://x.test/", &r.s);
+            let b = selector.for_url_decision_with_profile(
+                "https://x.test/",
+                &r.s,
+                &PageProfile::unknown(),
+            );
+            assert_eq!(a.backend, b.backend, "{}", r.url);
+            assert_eq!(a.reason, b.reason, "{}", r.url);
+            assert_eq!(a.budget, b.budget, "{}", r.url);
+        }
+    }
+
+    /// The theguardian shape (unmeasurable this wave: 403 from this host):
+    /// 18,190 visible chars — over the char floor but **under** the 0.015
+    /// ratio floor on a 1.65 MB document — plus a big first-party bundle. The
+    /// weight rule sees a light page (few scripts), so this is the false
+    /// negative the thin-heavy boost exists for.
+    #[test]
+    fn wka110_thin_heavy_shape_from_the_gate_numbers() {
+        let m = wka110();
+        let w = HeavyJsThresholds::default();
+        let guardian = PageProfile {
+            document_bytes: 1_650_000,
+            visible_text_bytes: 18_190,
+            hydration_payload_bytes: 0,
+            first_party_script_bytes: 120 * 1024,
+            third_party_script_bytes: 200 * 1024,
+            async_defer_scripts: 4,
+            executable_scripts: 12,
+            data_scripts: 0,
+        };
+        let light_hints = hints_of(6, 210 * 1024 - 1, 0, true, false);
+        assert!(!w.is_heavy(&light_hints));
+        assert_eq!(guardian.text_ratio_per_mille(), 11);
+        assert_eq!(
+            m.verdict(&w, &light_hints, &guardian),
+            HeavyJsVerdict::ThinHeavy
+        );
+        // Same document, but the chart/JSON payload present ⇒ demoted instead.
+        let mut with_payload = guardian;
+        with_payload.hydration_payload_bytes = 64 * 1024;
+        assert_eq!(
+            m.verdict(&w, &light_hints, &with_payload),
+            HeavyJsVerdict::NotHeavy,
+            "a payload-shape document does not need the thin-heavy boost"
+        );
+        // Thin page with only third-party bundles: never boosted.
+        let mut third_party_only = guardian;
+        third_party_only.first_party_script_bytes = 8 * 1024;
+        assert_eq!(
+            m.verdict(&w, &light_hints, &third_party_only),
+            HeavyJsVerdict::NotHeavy
+        );
+        // A page with no script at all is never boosted.
+        assert_eq!(
+            m.verdict(&w, &SelectionHints::default(), &guardian),
+            HeavyJsVerdict::NotHeavy
+        );
+    }
+
+    /// Threshold matrix: every arm of [`HeavyJsModel::verdict`], including the
+    /// exact boundaries (payload −1 / text −1 byte / ratio −1 per-mille).
+    #[test]
+    fn wka110_verdict_threshold_matrix() {
+        let m = wka110();
+        let w = HeavyJsThresholds::default();
+        let heavy = hints_of(48, 900 * 1024, 0, false, false);
+        assert!(w.is_heavy(&heavy));
+
+        // 1. weight, no profile evidence → HeavyWeight (W728A).
+        assert_eq!(
+            m.verdict(&w, &heavy, &PageProfile::unknown()),
+            HeavyJsVerdict::HeavyWeight
+        );
+        // 2. weight + payload at/over the threshold → DemotedPayload.
+        let payload = PageProfile {
+            document_bytes: 500_000,
+            visible_text_bytes: 10,
+            hydration_payload_bytes: m.payload_demote_bytes,
+            ..PageProfile::unknown()
+        };
+        assert_eq!(
+            m.verdict(&w, &heavy, &payload),
+            HeavyJsVerdict::DemotedPayload
+        );
+        // 3. payload one byte under → not demoted (still heavy).
+        let under = PageProfile {
+            hydration_payload_bytes: m.payload_demote_bytes - 1,
+            ..payload
+        };
+        assert_eq!(m.verdict(&w, &heavy, &under), HeavyJsVerdict::HeavyWeight);
+        // 4. weight + sufficient text (chars floor exactly met) → text demote.
+        let text = PageProfile {
+            document_bytes: 100_000,
+            visible_text_bytes: 10_000, // 100 per-mille ≫ 15
+            hydration_payload_bytes: 0,
+            ..PageProfile::unknown()
+        };
+        assert_eq!(
+            m.verdict(&w, &heavy, &text),
+            HeavyJsVerdict::DemotedSufficientText
+        );
+        // 5. chars over the floor but ratio under it → NOT sufficient
+        //    (this is the theguardian/tier-0-ratio shape).
+        let thin_ratio = PageProfile {
+            document_bytes: 1_000_000,
+            visible_text_bytes: 14_999,
+            ..text
+        };
+        assert_eq!(thin_ratio.text_ratio_per_mille(), 14);
+        assert_eq!(
+            m.verdict(&w, &heavy, &thin_ratio),
+            HeavyJsVerdict::HeavyWeight
+        );
+        // 6. chars under the floor → NOT sufficient even at a big ratio.
+        let few_chars = PageProfile {
+            document_bytes: 1_000,
+            visible_text_bytes: m.min_sufficient_text_bytes - 1,
+            ..text
+        };
+        assert_eq!(
+            m.verdict(&w, &heavy, &few_chars),
+            HeavyJsVerdict::HeavyWeight
+        );
+        // 7. payload wins over sufficient text (payload is the stronger skip
+        //    signal: vercel/nextjs carry little visible text but 131–344 KiB).
+        let both = PageProfile {
+            hydration_payload_bytes: 200 * 1024,
+            ..text
+        };
+        assert_eq!(m.verdict(&w, &heavy, &both), HeavyJsVerdict::DemotedPayload);
+        // 8. thin + first-party exactly at the threshold → ThinHeavy.
+        let thin = PageProfile {
+            document_bytes: 200_000,
+            visible_text_bytes: 10,
+            hydration_payload_bytes: 0,
+            first_party_script_bytes: m.thin_first_party_script_bytes,
+            ..PageProfile::unknown()
+        };
+        let light = hints_of(3, 400 * 1024, 0, true, false);
+        assert!(!w.is_heavy(&light));
+        assert_eq!(m.verdict(&w, &light, &thin), HeavyJsVerdict::ThinHeavy);
+        // 9. one byte under the first-party threshold → NotHeavy.
+        let under_thin = PageProfile {
+            first_party_script_bytes: m.thin_first_party_script_bytes - 1,
+            ..thin
+        };
+        assert_eq!(m.verdict(&w, &light, &under_thin), HeavyJsVerdict::NotHeavy);
+        // 10. master switch off → the weight rule alone (W728A).
+        let off = HeavyJsModel {
+            enabled: false,
+            ..m
+        };
+        assert_eq!(
+            off.verdict(&w, &heavy, &both),
+            HeavyJsVerdict::HeavyWeight,
+            "disabled model never demotes"
+        );
+        assert_eq!(off.verdict(&w, &light, &thin), HeavyJsVerdict::NotHeavy);
+    }
+
+    /// The budget policy published on every decision (`wka110-report.md` §4).
+    #[test]
+    fn wka110_budget_policy_matrix() {
+        let m = wka110();
+        let profile = PageProfile {
+            first_party_script_bytes: 250 * 1024,
+            ..PageProfile::unknown()
+        };
+        let heavy = m.budget(HeavyJsVerdict::HeavyWeight, Some(&profile));
+        assert_eq!(heavy.nav_deadline_ms, 90_000);
+        assert_eq!(heavy.plateau_floor_chars, 1_000);
+        assert_eq!(heavy.script_budget_bytes, 250 * 1024);
+        assert_eq!(heavy.source, BudgetSource::HeavyJs);
+
+        let thin = m.budget(HeavyJsVerdict::ThinHeavy, Some(&profile));
+        assert_eq!(thin.nav_deadline_ms, 45_000);
+        assert_eq!(thin.source, BudgetSource::ThinHeavy);
+
+        for v in [
+            HeavyJsVerdict::DemotedPayload,
+            HeavyJsVerdict::DemotedSufficientText,
+        ] {
+            let skip = m.budget(v, Some(&profile));
+            assert_eq!(skip.nav_deadline_ms, 0, "skip-likely arms no JS deadline");
+            assert_eq!(skip.script_budget_bytes, 0);
+            assert_eq!(skip.source, BudgetSource::SkipLikely);
+        }
+
+        let default = m.budget(HeavyJsVerdict::NotHeavy, Some(&profile));
+        assert_eq!(default, BudgetPolicy::DEFAULT);
+        assert_eq!(default.nav_deadline_ms, DEFAULT_ESCALATION_DEADLINE_MS);
+        // No profile ⇒ no script budget, but the deadline still applies.
+        let heavy_no_profile = m.budget(HeavyJsVerdict::HeavyWeight, None);
+        assert_eq!(heavy_no_profile.script_budget_bytes, 0);
+        assert_eq!(heavy_no_profile.nav_deadline_ms, 90_000);
+    }
+
+    /// Precedence matrix: explicit override > URL hints > payload/text
+    /// demotion > heavy-JS > thin-heavy > default. (The code detectors are
+    /// only reachable on the code-aware entry points, which take no hints —
+    /// unchanged by WKA110.)
+    #[test]
+    fn wka110_precedence_matrix() {
+        let heavy = hints_of(48, 900 * 1024, 0, false, false);
+        let demoting = PageProfile {
+            document_bytes: 500_000,
+            visible_text_bytes: 20_000,
+            ..PageProfile::unknown()
+        };
+        let model = wka110();
+        let w = HeavyJsThresholds::default();
+        // The model alone: demotion beats the weight rule.
+        assert_eq!(
+            model.verdict(&w, &heavy, &demoting),
+            HeavyJsVerdict::DemotedSufficientText
+        );
+
+        // 1. force_backend wins over every hint (and over demotion).
+        let forced = BackendSelector::new(
+            SelectorConfigBuilder::new()
+                .force_backend(BackendKind::Jsc)
+                .build(),
+        )
+        .unwrap();
+        let d = forced.for_url_decision_with_profile("https://usa.gov/", &heavy, &demoting);
+        assert_eq!(d.backend, BackendKind::Jsc);
+        assert_eq!(d.reason, SelectionReason::Forced);
+        // …and an explicit force to QuickJS also survives a heavy document.
+        let forced_qjs = BackendSelector::new(
+            SelectorConfigBuilder::new()
+                .force_backend(BackendKind::QuickJS)
+                .build(),
+        )
+        .unwrap();
+        let d = forced_qjs.for_url_decision_with_profile(
+            "https://github.com/",
+            &heavy,
+            &PageProfile::unknown(),
+        );
+        assert_eq!(d.backend, BackendKind::QuickJS);
+        assert_eq!(d.reason, SelectionReason::Forced);
+
+        // 2. --backend-map wins over the hints.
+        let mapped = BackendSelector::new(
+            SelectorConfigBuilder::new()
+                .backend_map(map(&[("*.pinned.test", "quickjs")]))
+                .build(),
+        )
+        .unwrap();
+        let d = mapped.for_url_decision_with_profile(
+            "https://a.pinned.test/",
+            &heavy,
+            &PageProfile::unknown(),
+        );
+        assert_eq!(d.backend, BackendKind::QuickJS);
+        assert_eq!(d.reason, SelectionReason::BackendMap);
+
+        // 3. workload profile wins over the hints (memory pins QuickJS even
+        //    for a heavy document with no demotion evidence).
+        let mem = BackendSelector::new(
+            SelectorConfigBuilder::new()
+                .workload_profile(WorkloadProfile::Memory)
+                .build(),
+        )
+        .unwrap();
+        let d = mem.for_url_decision_with_profile(
+            "https://github.com/",
+            &heavy,
+            &PageProfile::unknown(),
+        );
+        assert_eq!(d.backend, BackendKind::QuickJS);
+        assert_eq!(d.reason, SelectionReason::WorkloadProfile);
+
+        // 4. WASM origin hint outranks heavy-JS / demotion.
+        let wasm = BackendSelector::new(
+            SelectorConfigBuilder::new()
+                .wasm_heavy_origins(vec!["wasm-site.com".to_string()])
+                .build(),
+        )
+        .unwrap();
+        let d = wasm.for_url_decision_with_profile(
+            "https://wasm-site.com/app",
+            &heavy,
+            &PageProfile::unknown(),
+        );
+        if wasm.available(BackendKind::V8) {
+            assert_eq!(d.reason, SelectionReason::WasmHeavyOrigin);
+        }
+
+        // 5. Demotion (default engine) vs heavy-JS (JSC) on the same hints.
+        let selector = BackendSelector::new(SelectorConfig::default()).unwrap();
+        let jsc = selector.available(BackendKind::Jsc);
+        let demoted = selector.for_url_decision_with_profile("https://usa.gov/", &heavy, &demoting);
+        assert_eq!(demoted.reason, SelectionReason::HeavyJsDemoted);
+        assert!(
+            demoted.backend == BackendKind::QuickJS
+                || demoted.backend == selector.default_backend(),
+            "demotion lands on the lean/default engine, got {:?}",
+            demoted.backend
+        );
+        assert_eq!(demoted.budget.source, BudgetSource::SkipLikely);
+        let kept = selector.for_url_decision_with_profile(
+            "https://github.com/",
+            &heavy,
+            &PageProfile::unknown(),
+        );
+        if jsc {
+            assert_eq!(kept.backend, BackendKind::Jsc);
+            assert_eq!(kept.reason, SelectionReason::HeavyJs);
+            assert_eq!(kept.budget.nav_deadline_ms, 90_000);
+        } else {
+            assert_eq!(kept.backend, selector.default_backend());
+        }
+
+        // 6. Thin-heavy boost reaches JSC on a light-weight document.
+        let thin = PageProfile {
+            document_bytes: 200_000,
+            visible_text_bytes: 10,
+            first_party_script_bytes: 200 * 1024,
+            ..PageProfile::unknown()
+        };
+        let light = hints_of(3, 100 * 1024, 0, true, false);
+        let d = selector.for_url_decision_with_profile("https://app.test/", &light, &thin);
+        if jsc {
+            assert_eq!(d.backend, BackendKind::Jsc);
+            assert_eq!(d.reason, SelectionReason::ThinHeavyJs);
+            assert_eq!(d.budget.nav_deadline_ms, 45_000);
+        }
+
+        // 7. Nothing fires → the plain default.
+        let d = selector.for_url_decision_with_profile(
+            "https://example.com/",
+            &hints_of(1, 4 * 1024, 2 * 1024, false, false),
+            &PageProfile::unknown(),
+        );
+        assert_eq!(d.backend, selector.default_backend());
+        assert!(matches!(
+            d.reason,
+            SelectionReason::Default | SelectionReason::ExtractionMode
+        ));
+        assert_eq!(d.budget, BudgetPolicy::DEFAULT);
+    }
+
+    /// Env overrides for the model: only "off" spellings disable it, numbers
+    /// parse, garbage is ignored (a malformed env can never silently demote).
+    #[test]
+    fn wka110_model_env_overrides_parse() {
+        for off in ["0", "false", "FALSE", "off", "no"] {
+            let m = HeavyJsModel::measured_defaults().with_str_overrides(
+                Some(off),
+                None,
+                None,
+                None,
+                None,
+                None,
+            );
+            assert!(!m.enabled, "{off} should disable");
+        }
+        assert!(
+            HeavyJsModel::measured_defaults()
+                .with_str_overrides(Some("1"), None, None, None, None, None)
+                .enabled
+        );
+        let m = HeavyJsModel::measured_defaults().with_str_overrides(
+            None,
+            Some("4096"),
+            Some("500"),
+            Some("40"),
+            Some("131072"),
+            Some("120000"),
+        );
+        assert_eq!(m.payload_demote_bytes, 4096);
+        assert_eq!(m.min_sufficient_text_bytes, 500);
+        assert_eq!(m.min_sufficient_ratio_per_mille, 40);
+        assert_eq!(m.thin_first_party_script_bytes, 131_072);
+        assert_eq!(m.heavy_nav_deadline_ms, 120_000);
+        let g = HeavyJsModel::measured_defaults().with_str_overrides(
+            None,
+            Some("nope"),
+            Some(""),
+            Some("x"),
+            None,
+            None,
+        );
+        assert_eq!(g.payload_demote_bytes, HeavyJsModel::DEFAULT_PAYLOAD_BYTES);
+        assert_eq!(
+            g.min_sufficient_text_bytes,
+            HeavyJsModel::DEFAULT_TEXT_BYTES
+        );
+        assert_eq!(
+            g.min_sufficient_ratio_per_mille,
+            HeavyJsModel::DEFAULT_TEXT_RATIO_PER_MILLE
+        );
+        // The defaults are the measured thresholds documented in the report.
+        let d = HeavyJsModel::measured_defaults();
+        assert_eq!(d.payload_demote_bytes, 2048);
+        assert_eq!(d.min_sufficient_text_bytes, 200);
+        assert_eq!(d.min_sufficient_ratio_per_mille, 15);
+        assert_eq!(d.thin_first_party_script_bytes, 65_536);
+        assert_eq!(d.heavy_nav_deadline_ms, 90_000);
+        assert_eq!(d.thin_nav_deadline_ms, 45_000);
+        assert_eq!(d.plateau_floor_chars, 1_000);
+        assert_eq!(PageProfile::unknown().text_ratio_per_mille(), 0);
     }
 }
