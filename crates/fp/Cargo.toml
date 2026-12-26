@@ -34,7 +34,15 @@ backend-jsc = ["probe-engine", "jsrt/backend-jsc"]
 [[example]]
 name = "w474a_profile"
 required-features = ["probe-engine"]
-
 [[example]]
 name = "w474a_probe"
 required-features = ["probe-engine"]
+
+# KYVELIX-WKA56: the fingerprint-report linter as a SHIPPED binary. The M6
+# fp-gate shells out to it, and it used to be example-only, which meant the
+# gate could not run from a release artifact without a cargo build (WKA50 §3).
+# Packaging/CI must copy `kyvelix-fp-lint` next to the engine bin (see
+# wka56-report.md §4 for the exact scripts/package_release.sh + workflow lines).
+[[bin]]
+name = "kyvelix-fp-lint"
+path = "src/fp_lint_main.rs"

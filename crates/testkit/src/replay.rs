@@ -407,11 +407,16 @@ pub async fn drive_run(
     poll: Duration,
     settle: Duration,
 ) -> Result<RunSample> {
-    if std::net::TcpListener::bind(("127.0.0.1", cdp_port)).is_ok() {
-        // free — drop the probe listener immediately
-    } else {
-        anyhow::bail!("CDP port {} is already bound", cdp_port);
-    }
+    // KYVELIX-WKA62: reuse-aware, bounded wait instead of a plain std bind
+    // (a TIME_WAIT residue from the previous mode's engine is not a conflict).
+    crate::port_guard::wait_listenable(cdp_port, crate::port_guard::release_budget())
+        .await
+        .map_err(|e| {
+            let who = crate::port_guard::find_listener(cdp_port)
+                .map(|h| h.describe())
+                .unwrap_or_else(|| "an unidentified process".to_string());
+            anyhow::anyhow!("CDP port {} unusable ({}): {}", cdp_port, e, who)
+        })?;
     let server = FixtureServer::start(&fixtures_dir.join(fixture.key))?;
     let url = server.url();
     let (envs, unset) = mode.env();
