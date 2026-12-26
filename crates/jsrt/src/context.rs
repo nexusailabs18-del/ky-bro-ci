@@ -255,6 +255,69 @@ impl Context {
         self.eval_value(code, filename)
     }
 
+    /// KYVELIX-WKA55: sliced evaluation with a native plateau probe.
+    ///
+    /// Runs `code` under a ≤`control.slice()`-ms probe cadence with a hard
+    /// `ceiling` (in addition to the W716A script budget, which is never
+    /// loosened). The probe is polled from the runtime interrupt handler while
+    /// the engine is suspended, so it must not run page JS. See [`crate::slice`]
+    /// for the contract.
+    ///
+    /// KYVELIX-WKA64: this works on a **borrowed host-fn facade** too. cdp
+    /// reaches the engine for page bundles through the `__kyvelix_eval_script`
+    /// host fn, whose `&mut dyn JsContextHandle` is a facade with
+    /// `inner == None`; the facade has no `Arc<RuntimeInner>` of its own, so it
+    /// resolves the runtime it actually runs on through the weak registry and
+    /// arms the probe there — the same handler the trampoline polls. Before
+    /// WKA64 this branch silently ran an unsliced eval, which is why the probe
+    /// never fired on the cdp path (`plateau_probes == 0`).
+    pub fn eval_sliced(
+        &self,
+        code: &str,
+        filename: &str,
+        ceiling: Option<std::time::Duration>,
+        control: &crate::slice::SliceControl,
+    ) -> crate::slice::SliceOutcome<JsValue, ExceptionInfo> {
+        use crate::slice::{SliceOutcome, SliceVerdict};
+        // KYVELIX-WKA64: an owned context carries its runtime; a borrowed
+        // host-fn facade (`inner == None`) resolves it through the registry
+        // (keyed by the raw `JSRuntime` the facade is running on).
+        let inner = self
+            .inner
+            .clone()
+            .or_else(|| crate::runtime::runtime_inner_for(self.rt.as_ptr()));
+        let Some(inner) = inner else {
+            // Genuinely detached facade (its owning runtime is gone): no
+            // interrupt channel exists — plain eval, documented fallback.
+            return match self.eval_value_ref(code, filename) {
+                Ok(v) => SliceOutcome::Completed(v),
+                Err(e) => SliceOutcome::Exception(e),
+            };
+        };
+        // The probe is installed for the OUTERMOST sliced eval on this runtime
+        // only (QuickJS polls one handler per runtime — see
+        // `RuntimeInner::arm_slice`); the guard restores the caller's handler
+        // and the previous deadline on drop.
+        let arm = inner.arm_slice(control, ceiling);
+        let r = self.eval_value_ref(code, filename);
+        drop(arm);
+        match control.verdict() {
+            Some(SliceVerdict::Plateau) => SliceOutcome::PlateauStopped,
+            Some(SliceVerdict::Deadline) => SliceOutcome::DeadlineStopped,
+            _ => match r {
+                Ok(v) => SliceOutcome::Completed(v),
+                Err(e) => {
+                    // A cut with no probe verdict is the hard ceiling firing.
+                    if e.name == "InternalError" && e.message == "interrupted" {
+                        SliceOutcome::DeadlineStopped
+                    } else {
+                        SliceOutcome::Exception(e)
+                    }
+                }
+            },
+        }
+    }
+
     /// KYVELIX-W716A: arm the watchdog budget for a page-driven engine call
     /// (script eval or microtask drain) without extending a stricter deadline
     /// an outer caller already armed.
