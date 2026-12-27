@@ -30,6 +30,27 @@ fn main() {
         .flag_if_supported("-Wno-maybe-uninitialized")
         .flag_if_supported("-Wno-unused-but-set-variable");
 
+    // WKA40 (reproducible builds): rewrite the absolute source/build paths the
+    // C compiler bakes into `__FILE__` / `__BASE_FILE__` / debug info, so two
+    // builds of the same tree in different directories produce identical
+    // object code. `flag_if_supported` keeps this a no-op on MSVC, which does
+    // not understand the GCC/Clang `-f*-prefix-map` family.
+    let tree_root = std::env::var("CARGO_MANIFEST_DIR")
+        .map(PathBuf::from)
+        .ok()
+        .and_then(|p| p.parent().and_then(|p| p.parent()).map(|p| p.to_path_buf()))
+        .map(|p| p.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let out_dir = std::env::var("OUT_DIR").unwrap_or_default();
+    for (from, to) in [(&tree_root, "/kyvelix"), (&out_dir, "/kyvelix-build")] {
+        if from.is_empty() {
+            continue;
+        }
+        for flag in ["-ffile-prefix-map", "-fmacro-prefix-map", "-fdebug-prefix-map"] {
+            build.flag_if_supported(format!("{flag}={from}={to}"));
+        }
+    }
+
     // Dispatch (computed-goto) is used by default in quickjs-ng; keep it.
     build.compile("qjs");
 
