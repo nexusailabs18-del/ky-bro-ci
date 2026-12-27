@@ -1,9 +1,17 @@
 use clap::Parser;
 use std::path::PathBuf;
 
+use crate::scrape::ScrapeCommand;
+
 #[derive(Parser, Debug, Clone)]
 #[command(name = "kyvelix", version, about = "KYVELIX Browser Engine")]
 pub struct Cli {
+    /// KYVELIX-WKA39: optional operator subcommand. With no subcommand the
+    /// binary boots the CDP engine exactly as before; `kyvelix scrape …`
+    /// runs the first-class scrape loop and never starts the server.
+    #[command(subcommand)]
+    pub command: Option<ScrapeCommand>,
+
     #[arg(long, short = 'p', default_value = "9222")]
     pub remote_debugging_port: u16,
 

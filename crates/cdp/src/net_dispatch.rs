@@ -158,7 +158,13 @@ pub async fn dispatch(
                 if http_only {
                     set_cookie.push_str("; HttpOnly");
                 }
-                if let Some(exp) = expires {
+                // KYVELIX-WKA125 P1-20: only a REAL absolute expiry becomes an
+                // `Expires=` attribute. Chromium's wire convention is `-1` for a
+                // session cookie, and `0`/negative must never be turned into a
+                // 1969 date (the jar would drop the cookie as already expired,
+                // and the pre-epoch SystemTime add can panic) — no attribute =
+                // session cookie, which is the correct meaning.
+                if let Some(exp) = expires.filter(|e| *e >= 1.0) {
                     set_cookie.push_str(&format!("; Expires={}", httpdate::fmt_http_date(std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs_f64(exp))));
                 }
                 set_cookie.push_str(&format!("; SameSite={}", same_site));
@@ -215,6 +221,13 @@ pub async fn dispatch(
                         "path": c.path,
                         "secure": c.secure,
                         "httpOnly": c.http_only,
+                        // KYVELIX-WKA125 P1-20: export the ABSOLUTE expiry (epoch
+                        // seconds) so `Network.setCookies` can rebuild the same
+                        // `Expires=` and a persistent cookie survives a restart.
+                        // `null` = session cookie (no expiry), which is exactly
+                        // what `setCookies`' `as_f64()` reads back as "no
+                        // Expires attribute".
+                        "expires": c.expires,
                         "session": c.expires.is_none(),
                         "sameSite": match c.same_site {
                             Some(kyvelix_net::cookies::SameSite::Lax) => "Lax",
