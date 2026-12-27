@@ -581,10 +581,15 @@ fn serializer_lands_after_the_sec_fetch_group() {
     let text = String::from_utf8(bytes).expect("utf8");
     let pairs = head_pairs(&text);
     let order: Vec<&str> = pairs.iter().map(|(n, _)| n.as_str()).collect();
+    // KYVELIX-WKA29: `Connection: keep-alive` is Chrome's SECOND wire header on
+    // every request kind — navigation, redirect follow-up, subresource and form
+    // POST (crates/net/tests/fixtures/request-will-be-sent/wire-order.json, and
+    // the live capture in crates/net/tests/identity/reference/
+    // chrome131-identity.json, `h1.header_order`).
     assert_eq!(
         order,
-        vec!["Host", "Accept", "Sec-Fetch-Dest", "Referer", "Accept-Encoding"],
-        "Chrome's wire order: Host, Accept, sec-fetch group, Referer, Accept-Encoding"
+        vec!["Host", "Connection", "Accept", "Sec-Fetch-Dest", "Referer", "Accept-Encoding"],
+        "Chrome's wire order: Host, Connection, Accept, sec-fetch group, Referer, Accept-Encoding"
     );
 }
 
