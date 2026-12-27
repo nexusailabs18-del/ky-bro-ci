@@ -27,6 +27,7 @@ pub mod logical;
 pub mod prop_intern;
 pub mod scrape;
 pub mod shorthand;
+pub mod visplan;
 pub mod ua;
 mod vis_import;
 mod vis_media;

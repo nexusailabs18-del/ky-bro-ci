@@ -138,6 +138,26 @@ fn test_corrupted_persona_fails_specific_rules() {
     persona.user_agent = "Mozilla/5.0 HeadlessChrome/131.0.0.0".to_string();
     let violations = lint(&persona);
     assert!(violations.iter().any(|v| v.rule_id == "HL-03"), "Should fail HL-03");
+
+    // KYVELIX-WKA56: the high-entropy UA-CH surface.
+    // The frozen reduced-UA OS token must never be reported as the real
+    // release (the pre-WKA56 macOS persona did exactly that).
+    persona = Persona::from_profile(PersonaProfile::Chrome131MacOS, 0x123456789ABCDEF0);
+    persona.ua_client_hints.platform_version = "10_15_7".to_string();
+    let violations = lint(&persona);
+    assert!(violations.iter().any(|v| v.rule_id == "UA-11"), "Should fail UA-11");
+
+    // An empty platformVersion is a missing high-entropy surface.
+    persona = Persona::from_profile(PersonaProfile::Chrome131Win11, 0x123456789ABCDEF0);
+    persona.ua_client_hints.platform_version = String::new();
+    let violations = lint(&persona);
+    assert!(violations.iter().any(|v| v.rule_id == "UA-09"), "Should fail UA-09");
+
+    // x86 with a non-64 pointer width is not a Chrome build.
+    persona = Persona::from_profile(PersonaProfile::Chrome131Win11, 0x123456789ABCDEF0);
+    persona.ua_client_hints.bitness = "32".to_string();
+    let violations = lint(&persona);
+    assert!(violations.iter().any(|v| v.rule_id == "UA-10"), "Should fail UA-10");
 }
 
 #[test]
@@ -317,7 +337,7 @@ fn test_ua_client_hints_structure() {
         assert!(!b.brand.contains('"'), "brand must be unquoted: {}", b.brand);
         assert!(!b.version.contains('"'), "version must be unquoted: {}", b.version);
     }
-    assert_eq!(hints.full_version, "131.0.6778.33");
+    assert_eq!(hints.full_version, "131.0.6778.204");
     assert_eq!(hints.platform, "Windows");
     assert_eq!(hints.architecture, "x86");
     assert_eq!(hints.bitness, "64");
