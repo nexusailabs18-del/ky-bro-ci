@@ -2,955 +2,955 @@
   {
     "test": "css/cssom/CSSKeyframeRule.html",
     "status": "Pass",
-    "duration_ms": 489,
+    "duration_ms": 535,
     "message": null
   },
   {
     "test": "css/cssom/StyleSheet-properties.html",
     "status": "Pass",
-    "duration_ms": 565,
+    "duration_ms": 625,
     "message": null
   },
   {
     "test": "css/cssom/style-set-cssText.html",
     "status": "Pass",
-    "duration_ms": 445,
+    "duration_ms": 577,
     "message": null
   },
   {
     "test": "css/cssom/getComputedStyle-insets-relative.html",
     "status": "Pass",
-    "duration_ms": 6161,
+    "duration_ms": 6993,
     "message": null
   },
   {
     "test": "css/cssom/getComputedStyle-insets-static.html",
     "status": "Pass",
-    "duration_ms": 5409,
+    "duration_ms": 6214,
     "message": null
   },
   {
     "test": "css/cssom/getComputedStyle-inset-inline-containing-block-vertical.html",
     "status": "Pass",
-    "duration_ms": 517,
+    "duration_ms": 616,
     "message": null
   },
   {
     "test": "css/cssom/CSSKeyframesRule-indexed-getter.html",
     "status": "Pass",
-    "duration_ms": 404,
+    "duration_ms": 557,
     "message": null
   },
   {
     "test": "css/cssom/cssstyledeclaration-registered-custom-properties.html",
     "status": "Pass",
-    "duration_ms": 551,
+    "duration_ms": 584,
     "message": null
   },
   {
     "test": "css/cssom/stylesheet-cross-origin-redirect-quirks.sub.html",
     "status": "Pass",
-    "duration_ms": 821,
+    "duration_ms": 804,
     "message": null
   },
   {
     "test": "css/cssom/getComputedStyle-insets-nobox.html",
     "status": "Pass",
-    "duration_ms": 6863,
+    "duration_ms": 5251,
     "message": null
   },
   {
     "test": "css/cssom/getComputedStyle-layout-dependent-replaced-into-ib-split.html",
     "status": "Pass",
-    "duration_ms": 660,
+    "duration_ms": 584,
     "message": null
   },
   {
     "test": "css/cssom/cssstyledeclaration-setter-attr.html",
     "status": "Pass",
-    "duration_ms": 568,
+    "duration_ms": 480,
     "message": null
   },
   {
     "test": "css/cssom/computed-style-005.html",
     "status": "Pass",
-    "duration_ms": 803,
+    "duration_ms": 527,
     "message": null
   },
   {
     "test": "css/cssom/getComputedStyle-pseudo-checkmark.html",
     "status": "Pass",
-    "duration_ms": 741,
+    "duration_ms": 570,
     "message": null
   },
   {
     "test": "css/cssom/rule-restrictions.html",
     "status": "Pass",
-    "duration_ms": 612,
+    "duration_ms": 485,
     "message": null
   },
   {
     "test": "css/cssom/MediaList-parsing.html",
     "status": "Pass",
-    "duration_ms": 634,
+    "duration_ms": 467,
     "message": null
   },
   {
     "test": "css/cssom/getComputedStyle-sticky-pos-percent.html",
     "status": "Pass",
-    "duration_ms": 649,
+    "duration_ms": 562,
     "message": null
   },
   {
     "test": "css/cssom/CSSStyleRule-set-selectorText.html",
     "status": "KnownFail",
-    "duration_ms": 1160,
+    "duration_ms": 1072,
     "message": "testharness: CSSStyleRule: Invalid CSS selector: -: assert_equals: expected \".style0\" but got \"-\""
   },
   {
     "test": "css/cssom/insertRule-syntax-error-01.html",
     "status": "Pass",
-    "duration_ms": 489,
+    "duration_ms": 545,
     "message": null
   },
   {
     "test": "css/cssom/cssstyledeclaration-mutationrecord-003.html",
     "status": "Pass",
-    "duration_ms": 523,
+    "duration_ms": 468,
     "message": null
   },
   {
     "test": "css/cssom/CSSFontFaceRule.html",
     "status": "Pass",
-    "duration_ms": 465,
+    "duration_ms": 475,
     "message": null
   },
   {
     "test": "css/cssom/getComputedStyle-insets-absolute-roundtrip.html",
     "status": "Pass",
-    "duration_ms": 569,
+    "duration_ms": 635,
     "message": null
   },
   {
     "test": "css/cssom/style-color-values.html",
     "status": "Pass",
-    "duration_ms": 569,
+    "duration_ms": 598,
     "message": null
   },
   {
     "test": "css/cssom/preferred-stylesheet-order.html",
     "status": "Pass",
-    "duration_ms": 474,
+    "duration_ms": 526,
     "message": null
   },
   {
     "test": "css/cssom/getComputedStyle-mutations.html",
     "status": "Pass",
-    "duration_ms": 634,
+    "duration_ms": 614,
     "message": null
   },
   {
     "test": "css/cssom/getComputedStyle-margins-roundtrip.html",
     "status": "Pass",
-    "duration_ms": 557,
+    "duration_ms": 554,
     "message": null
   },
   {
     "test": "css/cssom/serialize-values.html",
     "status": "Pass",
-    "duration_ms": 865,
+    "duration_ms": 677,
     "message": null
   },
   {
     "test": "css/cssom/cssom-fontfacerule.html",
     "status": "Pass",
-    "duration_ms": 584,
+    "duration_ms": 535,
     "message": null
   },
   {
     "test": "css/cssom/caretPositionFromPoint-audioVideo.html",
     "status": "Pass",
-    "duration_ms": 533,
+    "duration_ms": 551,
     "message": null
   },
   {
     "test": "css/cssom/ttwf-cssom-doc-ext-load-count.html",
     "status": "Pass",
-    "duration_ms": 488,
+    "duration_ms": 571,
     "message": null
   },
   {
     "test": "css/cssom/CSSStyleSheet-constructable-baseURL.html",
     "status": "Pass",
-    "duration_ms": 691,
+    "duration_ms": 583,
     "message": null
   },
   {
     "test": "css/cssom/getComputedStyle-pointerEvents.html",
     "status": "Pass",
-    "duration_ms": 700,
+    "duration_ms": 564,
     "message": null
   },
   {
     "test": "css/cssom/CSSStyleSheet-constructable-replace-thenable.html",
     "status": "Pass",
-    "duration_ms": 501,
+    "duration_ms": 551,
     "message": null
   },
   {
     "test": "css/cssom/insertRule-namespace-after-import.html",
     "status": "Pass",
-    "duration_ms": 590,
+    "duration_ms": 570,
     "message": null
   },
   {
     "test": "css/cssom/computed-style-002.html",
     "status": "Pass",
-    "duration_ms": 719,
+    "duration_ms": 699,
     "message": null
   },
   {
     "test": "css/cssom/historical.html",
     "status": "Pass",
-    "duration_ms": 596,
+    "duration_ms": 575,
     "message": null
   },
   {
     "test": "css/cssom/getComputedStyle-insets-sticky.html",
     "status": "Pass",
-    "duration_ms": 7256,
+    "duration_ms": 7179,
     "message": null
   },
   {
     "test": "css/cssom/CSSKeyframeRule-keyText.html",
     "status": "Pass",
-    "duration_ms": 594,
+    "duration_ms": 483,
     "message": null
   },
   {
     "test": "css/cssom/serialize-namespaced-type-selectors.html",
     "status": "Pass",
-    "duration_ms": 809,
+    "duration_ms": 765,
     "message": null
   },
   {
     "test": "css/cssom/cssom-fontfacerule-constructors.html",
     "status": "Pass",
-    "duration_ms": 631,
+    "duration_ms": 531,
     "message": null
   },
   {
     "test": "css/cssom/css-style-attr-decl-block.html",
     "status": "Pass",
-    "duration_ms": 642,
+    "duration_ms": 684,
     "message": null
   },
   {
     "test": "css/cssom/font-variant-shorthand-serialization.html",
     "status": "Pass",
-    "duration_ms": 530,
+    "duration_ms": 488,
     "message": null
   },
   {
     "test": "css/cssom/overflow-serialization.html",
     "status": "Pass",
-    "duration_ms": 551,
+    "duration_ms": 643,
     "message": null
   },
   {
     "test": "css/cssom/getComputedStyle-insets-sticky-container-for-abspos.html",
     "status": "Pass",
-    "duration_ms": 6568,
+    "duration_ms": 9072,
     "message": null
   },
   {
     "test": "css/cssom/getComputedStyle-insets-fixed.html",
     "status": "Pass",
-    "duration_ms": 8517,
+    "duration_ms": 8137,
     "message": null
   },
   {
     "test": "css/cssom/medialist-interfaces-001.html",
     "status": "Pass",
-    "duration_ms": 544,
+    "duration_ms": 455,
     "message": null
   },
   {
     "test": "css/cssom/cssstyledeclaration-setter-form-controls.html",
     "status": "Pass",
-    "duration_ms": 836,
+    "duration_ms": 615,
     "message": null
   },
   {
     "test": "css/cssom/getComputedStyle-shadow-host.html",
     "status": "Pass",
-    "duration_ms": 624,
+    "duration_ms": 494,
     "message": null
   },
   {
     "test": "css/cssom/style-color.html",
     "status": "Pass",
-    "duration_ms": 488,
+    "duration_ms": 602,
     "message": null
   },
   {
     "test": "css/cssom/style-global-variable.html",
     "status": "Pass",
-    "duration_ms": 580,
+    "duration_ms": 533,
     "message": null
   },
   {
     "test": "css/cssom/getComputedStyle-visibility-override.html",
     "status": "Pass",
-    "duration_ms": 605,
+    "duration_ms": 500,
     "message": null
   },
   {
     "test": "css/cssom/cssstyledeclaration-custom-properties.html",
     "status": "Pass",
-    "duration_ms": 671,
+    "duration_ms": 498,
     "message": null
   },
   {
     "test": "css/cssom/stylesheet-title.html",
     "status": "Pass",
-    "duration_ms": 620,
+    "duration_ms": 538,
     "message": null
   },
   {
     "test": "css/cssom/CSSImportRule-layer-false-positive.html",
     "status": "Pass",
-    "duration_ms": 1049,
+    "duration_ms": 876,
     "message": null
   },
   {
     "test": "css/cssom/system-color-inherit.html",
     "status": "Pass",
-    "duration_ms": 727,
+    "duration_ms": 655,
     "message": null
   },
   {
     "test": "css/cssom/cssstyledeclaration-setter-logical.html",
     "status": "Pass",
-    "duration_ms": 547,
+    "duration_ms": 533,
     "message": null
   },
   {
     "test": "css/cssom/adoptedstylesheets-observablearray.html",
     "status": "KnownFail",
-    "duration_ms": 1316,
+    "duration_ms": 1138,
     "message": "testharness: document.adoptedStyleSheets should allow mutation in-place: assert_throws_js: function \"() => { document.adoptedStyleSheets.push(\"foo\"); }\" threw object \"NotAllowedError: Failed to set adoptedStyleSheets: the value is not a constructed CSSStyleSheet from this document.\" (\"NotAllowedError\") expected instance of function \"function TypeError() { [native code] }\" (\"TypeError\")"
   },
   {
     "test": "css/cssom/font-shorthand-serialization.html",
     "status": "Pass",
-    "duration_ms": 657,
+    "duration_ms": 503,
     "message": null
   },
   {
     "test": "css/cssom/cssstyledeclaration-all-shorthand.html",
     "status": "Pass",
-    "duration_ms": 564,
+    "duration_ms": 527,
     "message": null
   },
   {
     "test": "css/cssom/cssom-cssText-serialize.html",
     "status": "Pass",
-    "duration_ms": 600,
+    "duration_ms": 674,
     "message": null
   },
   {
     "test": "css/cssom/StyleSheetList-constructable-with-style-recalc.html",
     "status": "Pass",
-    "duration_ms": 611,
+    "duration_ms": 540,
     "message": null
   },
   {
     "test": "css/cssom/MutationObserver-style.html",
     "status": "Pass",
-    "duration_ms": 494,
+    "duration_ms": 437,
     "message": null
   },
   {
     "test": "css/cssom/cssom-pagerule.html",
     "status": "Pass",
-    "duration_ms": 546,
+    "duration_ms": 441,
     "message": null
   },
   {
     "test": "css/cssom/style-backgroundcolor-oklch.html",
     "status": "Pass",
-    "duration_ms": 452,
+    "duration_ms": 450,
     "message": null
   },
   {
     "test": "css/cssom/computed-style-003.html",
     "status": "Pass",
-    "duration_ms": 815,
+    "duration_ms": 589,
     "message": null
   },
   {
     "test": "css/cssom/getComputedStyle-resolved-colors.html",
     "status": "Pass",
-    "duration_ms": 861,
+    "duration_ms": 612,
     "message": null
   },
   {
     "test": "css/cssom/cssstyledeclaration-csstext-all-shorthand.html",
     "status": "Pass",
-    "duration_ms": 571,
+    "duration_ms": 526,
     "message": null
   },
   {
     "test": "css/cssom/MediaList.html",
     "status": "Pass",
-    "duration_ms": 527,
+    "duration_ms": 461,
     "message": null
   },
   {
     "test": "css/cssom/style-set-property.html",
     "status": "Pass",
-    "duration_ms": 559,
+    "duration_ms": 480,
     "message": null
   },
   {
     "test": "css/cssom/CSSStyleSheet-template-adoption.html",
     "status": "Pass",
-    "duration_ms": 656,
+    "duration_ms": 716,
     "message": null
   },
   {
     "test": "css/cssom/grouping-rule-no-nested-declarations.html",
     "status": "Pass",
-    "duration_ms": 574,
+    "duration_ms": 546,
     "message": null
   },
   {
     "test": "css/cssom/CSSRuleList.html",
     "status": "Pass",
-    "duration_ms": 559,
+    "duration_ms": 485,
     "message": null
   },
   {
     "test": "css/cssom/getComputedStyle-visibility-nominal-case.html",
     "status": "Pass",
-    "duration_ms": 627,
+    "duration_ms": 535,
     "message": null
   },
   {
     "test": "css/cssom/idlharness.html",
     "status": "KnownFail",
-    "duration_ms": 1825,
+    "duration_ms": 1848,
     "message": "testharness: MediaList interface: existence and properties of interface object: assert_throws_js: interface object didn't throw TypeError when called as a constructor function \"function() {\n                new interface_object();\n            }\" did not throw"
   },
   {
     "test": "css/cssom/selectorSerialize.html",
     "status": "Pass",
-    "duration_ms": 666,
+    "duration_ms": 566,
     "message": null
   },
   {
     "test": "css/cssom/css-rule-selector-text.html",
     "status": "Pass",
-    "duration_ms": 577,
+    "duration_ms": 611,
     "message": null
   },
   {
     "test": "css/cssom/cssom-getPropertyValue-common-checks.html",
     "status": "Pass",
-    "duration_ms": 544,
+    "duration_ms": 570,
     "message": null
   },
   {
     "test": "css/cssom/cssstyledeclaration-mutationrecord-005.html",
     "status": "Pass",
-    "duration_ms": 576,
+    "duration_ms": 496,
     "message": null
   },
   {
     "test": "css/cssom/CSS-escape-numeric-id.html",
     "status": "Pass",
-    "duration_ms": 499,
+    "duration_ms": 472,
     "message": null
   },
   {
     "test": "css/cssom/insertRule-font-face.html",
     "status": "Pass",
-    "duration_ms": 549,
+    "duration_ms": 531,
     "message": null
   },
   {
     "test": "css/cssom/computed-style-004.html",
     "status": "Pass",
-    "duration_ms": 869,
+    "duration_ms": 963,
     "message": null
   },
   {
     "test": "css/cssom/getComputedStyle-root-variables.html",
     "status": "Pass",
-    "duration_ms": 610,
+    "duration_ms": 535,
     "message": null
   },
   {
     "test": "css/cssom/medialist-appendmedium-parse-single-and-dedup.html",
     "status": "Pass",
-    "duration_ms": 593,
+    "duration_ms": 532,
     "message": null
   },
   {
     "test": "css/cssom/caretRangeFromPoint-textarea-transform.tentative.html",
     "status": "Pass",
-    "duration_ms": 657,
+    "duration_ms": 507,
     "message": null
   },
   {
     "test": "css/cssom/CSSStyleSheet-insertRule-computed.html",
     "status": "Pass",
-    "duration_ms": 711,
+    "duration_ms": 485,
     "message": null
   },
   {
     "test": "css/cssom/css-style-attribute-modifications.html",
     "status": "Pass",
-    "duration_ms": 592,
+    "duration_ms": 535,
     "message": null
   },
   {
     "test": "css/cssom/shorthand-values.html",
     "status": "KnownFail",
-    "duration_ms": 1265,
+    "duration_ms": 1072,
     "message": "testharness: The serialization of border: 1px; border-top: 1px; should be canonical.: assert_equals: expected \"border: 1px;\" but got \"border: 1px; border-top: 1px;\""
   },
   {
     "test": "css/cssom/style-font-shorthand.html",
     "status": "Pass",
-    "duration_ms": 577,
+    "duration_ms": 448,
     "message": null
   },
   {
     "test": "css/cssom/getComputedStyle-pseudo-picker.html",
     "status": "Pass",
-    "duration_ms": 628,
+    "duration_ms": 621,
     "message": null
   },
   {
     "test": "css/cssom/CSSFontFeatureValuesRule.html",
     "status": "Pass",
-    "duration_ms": 540,
+    "duration_ms": 491,
     "message": null
   },
   {
     "test": "css/cssom/getComputedStyle-pseudo-picker-icon.html",
     "status": "Pass",
-    "duration_ms": 625,
+    "duration_ms": 520,
     "message": null
   },
   {
     "test": "css/cssom/getComputedStyle-insets-relpos-inline-002.html",
     "status": "Pass",
-    "duration_ms": 566,
+    "duration_ms": 455,
     "message": null
   },
   {
     "test": "css/cssom/CSSStyleSheet-replace-parse-errors.html",
     "status": "Pass",
-    "duration_ms": 538,
+    "duration_ms": 435,
     "message": null
   },
   {
     "test": "css/cssom/variable-names.html",
     "status": "Pass",
-    "duration_ms": 500,
+    "duration_ms": 452,
     "message": null
   },
   {
     "test": "css/cssom/insertRule-import-no-index.html",
     "status": "Pass",
-    "duration_ms": 568,
+    "duration_ms": 463,
     "message": null
   },
   {
     "test": "css/cssom/shadow-dom-style-sheet.html",
     "status": "Pass",
-    "duration_ms": 592,
+    "duration_ms": 456,
     "message": null
   },
   {
     "test": "css/cssom/CSSStyleSheet.html",
     "status": "Pass",
-    "duration_ms": 583,
+    "duration_ms": 500,
     "message": null
   },
   {
     "test": "css/cssom/CSSCounterStyleRule.html",
     "status": "Pass",
-    "duration_ms": 445,
+    "duration_ms": 509,
     "message": null
   },
   {
     "test": "css/cssom/getComputedStyle-shadow-inherit.html",
     "status": "Pass",
-    "duration_ms": 690,
+    "duration_ms": 581,
     "message": null
   },
   {
     "test": "css/cssom/setproperty-custom-property-override-important.html",
     "status": "Pass",
-    "duration_ms": 593,
+    "duration_ms": 484,
     "message": null
   },
   {
     "test": "css/cssom/HTMLLinkElement-disabled-004.html",
     "status": "Pass",
-    "duration_ms": 708,
+    "duration_ms": 541,
     "message": null
   },
   {
     "test": "css/cssom/CSSKeyframeRule-keyText-edge-cases.html",
     "status": "Pass",
-    "duration_ms": 756,
+    "duration_ms": 556,
     "message": null
   },
   {
     "test": "css/cssom/getComputedStyle-getter-v-properties.tentative.html",
     "status": "Pass",
-    "duration_ms": 617,
+    "duration_ms": 542,
     "message": null
   },
   {
     "test": "css/cssom/caretRangeFromPoint.tentative.html",
     "status": "Pass",
-    "duration_ms": 556,
+    "duration_ms": 503,
     "message": null
   },
   {
     "test": "css/cssom/cssstyledeclaration-mutationrecord-002.html",
     "status": "Pass",
-    "duration_ms": 533,
+    "duration_ms": 440,
     "message": null
   },
   {
     "test": "css/cssom/caretPositionFromPoint-textarea.html",
     "status": "Pass",
-    "duration_ms": 520,
+    "duration_ms": 544,
     "message": null
   },
   {
     "test": "css/cssom/getComputedStyle-display-none-shadow-invalidation.html",
     "status": "Pass",
-    "duration_ms": 720,
+    "duration_ms": 741,
     "message": null
   },
   {
     "test": "css/cssom/CSSKeyframesRule-deleteRule-detach.html",
     "status": "Pass",
-    "duration_ms": 546,
+    "duration_ms": 496,
     "message": null
   },
   {
     "test": "css/cssom/getComputedStyle-property-order.html",
     "status": "Pass",
-    "duration_ms": 481,
+    "duration_ms": 455,
     "message": null
   },
   {
     "test": "css/cssom/css-style-reparse.html",
     "status": "Pass",
-    "duration_ms": 824,
+    "duration_ms": 687,
     "message": null
   },
   {
     "test": "css/cssom/getComputedStyle-calc.html",
     "status": "Pass",
-    "duration_ms": 708,
+    "duration_ms": 539,
     "message": null
   },
   {
     "test": "css/cssom/HTMLLinkElement-disabled-003.html",
     "status": "Pass",
-    "duration_ms": 664,
+    "duration_ms": 452,
     "message": null
   },
   {
     "test": "css/cssom/getComputedStyle-dynamic-subdoc.html",
     "status": "Pass",
-    "duration_ms": 872,
+    "duration_ms": 655,
     "message": null
   },
   {
     "test": "css/cssom/CSSConditionRule-conditionText.html",
     "status": "Pass",
-    "duration_ms": 637,
+    "duration_ms": 509,
     "message": null
   },
   {
     "test": "css/cssom/inline-style-001.html",
     "status": "Pass",
-    "duration_ms": 746,
+    "duration_ms": 532,
     "message": null
   },
   {
     "test": "css/cssom/getComputedStyle-width-scroll.tentative.html",
     "status": "Pass",
-    "duration_ms": 515,
+    "duration_ms": 584,
     "message": null
   },
   {
     "test": "css/cssom/getComputedStyle-pseudo-class.html",
     "status": "Pass",
-    "duration_ms": 531,
+    "duration_ms": 502,
     "message": null
   },
   {
     "test": "css/cssom/resolved-border-width.html",
     "status": "Pass",
-    "duration_ms": 536,
+    "duration_ms": 534,
     "message": null
   },
   {
     "test": "css/cssom/preferred-stylesheet-reversed-order.html",
     "status": "Pass",
-    "duration_ms": 529,
+    "duration_ms": 489,
     "message": null
   },
   {
     "test": "css/cssom/font-family-serialization-001.html",
     "status": "Pass",
-    "duration_ms": 1256,
+    "duration_ms": 1157,
     "message": null
   },
   {
     "test": "css/cssom/CSSStyleSheet-replace-detach-old-rules.html",
     "status": "Pass",
-    "duration_ms": 537,
+    "duration_ms": 457,
     "message": null
   },
   {
     "test": "css/cssom/CSSKeyframesRule-appendRule-invalid.html",
     "status": "Pass",
-    "duration_ms": 471,
+    "duration_ms": 475,
     "message": null
   },
   {
     "test": "css/cssom/getComputedStyle-layout-dependent-removed-ib-sibling.html",
     "status": "Pass",
-    "duration_ms": 715,
+    "duration_ms": 587,
     "message": null
   },
   {
     "test": "css/cssom/style-background-shorthand-overwrite.html",
     "status": "Pass",
-    "duration_ms": 586,
+    "duration_ms": 540,
     "message": null
   },
   {
     "test": "css/cssom/serialize-media-rule.html",
     "status": "Pass",
-    "duration_ms": 577,
+    "duration_ms": 439,
     "message": null
   },
   {
     "test": "css/cssom/CSSStyleDeclaration-indexed-properties.html",
     "status": "Pass",
-    "duration_ms": 529,
+    "duration_ms": 425,
     "message": null
   },
   {
     "test": "css/cssom/style-cssText-mutations.html",
     "status": "Pass",
-    "duration_ms": 584,
+    "duration_ms": 426,
     "message": null
   },
   {
     "test": "css/cssom/caretPositionFromPoint-with-transformation.html",
     "status": "Pass",
-    "duration_ms": 1150,
+    "duration_ms": 1059,
     "message": null
   },
   {
     "test": "css/cssom/invalid-pseudo-elements.html",
     "status": "Pass",
-    "duration_ms": 529,
+    "duration_ms": 470,
     "message": null
   },
   {
     "test": "css/cssom/cssstyledeclaration-properties.html",
     "status": "Pass",
-    "duration_ms": 602,
+    "duration_ms": 453,
     "message": null
   },
   {
     "test": "css/cssom/at-namespace.html",
     "status": "Pass",
-    "duration_ms": 645,
+    "duration_ms": 533,
     "message": null
   },
   {
     "test": "css/cssom/serialize-whitespace.html",
     "status": "Pass",
-    "duration_ms": 668,
+    "duration_ms": 487,
     "message": null
   },
   {
     "test": "css/cssom/style-backgroundcolor-table-row.html",
     "status": "Pass",
-    "duration_ms": 594,
+    "duration_ms": 427,
     "message": null
   },
   {
     "test": "css/cssom/insertRule-no-index.html",
     "status": "Pass",
-    "duration_ms": 593,
+    "duration_ms": 504,
     "message": null
   },
   {
     "test": "css/cssom/style-border-shorthand-var.html",
     "status": "Pass",
-    "duration_ms": 558,
+    "duration_ms": 469,
     "message": null
   },
   {
     "test": "css/cssom/CSSGroupingRule-insertRule.html",
     "status": "Pass",
-    "duration_ms": 604,
+    "duration_ms": 508,
     "message": null
   },
   {
     "test": "css/cssom/border-shorthand-serialization.html",
     "status": "Pass",
-    "duration_ms": 513,
+    "duration_ms": 482,
     "message": null
   },
   {
     "test": "css/cssom/getComputedStyle-detached-subtree.html",
     "status": "Pass",
-    "duration_ms": 681,
+    "duration_ms": 601,
     "message": null
   },
   {
     "test": "css/cssom/style-sheet-interfaces-001.html",
     "status": "Pass",
-    "duration_ms": 718,
+    "duration_ms": 531,
     "message": null
   },
   {
     "test": "css/cssom/mediaquery-sort-dedup.html",
     "status": "Pass",
-    "duration_ms": 609,
+    "duration_ms": 413,
     "message": null
   },
   {
     "test": "css/cssom/adoptedstylesheets-cascade-order.html",
     "status": "Pass",
-    "duration_ms": 1111,
+    "duration_ms": 786,
     "message": null
   },
   {
     "test": "css/cssom/style-set-custom-property.html",
     "status": "Pass",
-    "duration_ms": 599,
+    "duration_ms": 493,
     "message": null
   },
   {
     "test": "css/cssom/getComputedStyle-root.html",
     "status": "Pass",
-    "duration_ms": 683,
+    "duration_ms": 509,
     "message": null
   },
   {
     "test": "css/cssom/HTMLLinkElement-disabled-001.html",
     "status": "Pass",
-    "duration_ms": 626,
+    "duration_ms": 511,
     "message": null
   },
   {
     "test": "css/cssom/HTMLLinkElement-disabled-005.html",
     "status": "Pass",
-    "duration_ms": 493,
+    "duration_ms": 531,
     "message": null
   },
   {
     "test": "css/cssom/getComputedStyle-resolved-min-max-clamping.html",
     "status": "Pass",
-    "duration_ms": 1184,
+    "duration_ms": 786,
     "message": null
   },
   {
     "test": "css/cssom/CSSStyleSheet-constructable.html",
     "status": "Fail",
-    "duration_ms": 50710,
+    "duration_ms": 50384,
     "message": "testharness: Stylesheet constructed on iframe cannot be used in the main Document: assert_equals: expected \"rgb(255, 0, 0)\" but got \"rgb(0, 0, 0)\""
   },
   {
     "test": "css/cssom/ttwf-cssom-doc-ext-load-tree-order.html",
     "status": "Pass",
-    "duration_ms": 510,
+    "duration_ms": 646,
     "message": null
   },
   {
     "test": "css/cssom/caretRangeFromPoint-replace-document.tentative.html",
     "status": "Pass",
-    "duration_ms": 486,
+    "duration_ms": 571,
     "message": null
   },
   {
     "test": "css/cssom/style-background-repeat.html",
     "status": "Pass",
-    "duration_ms": 538,
+    "duration_ms": 560,
     "message": null
   },
   {
     "test": "css/cssom/getComputedStyle-insets-grid.html",
     "status": "Pass",
-    "duration_ms": 742,
+    "duration_ms": 729,
     "message": null
   },
   {
     "test": "css/cssom/style-sheet-interfaces-002.html",
     "status": "Pass",
-    "duration_ms": 499,
+    "duration_ms": 571,
     "message": null
   },
   {
     "test": "css/cssom/CSSStyleSheet-constructable-replace-on-regular-sheet.html",
     "status": "Pass",
-    "duration_ms": 582,
+    "duration_ms": 598,
     "message": null
   },
   {
     "test": "css/cssom/serialize-custom-props.html",
     "status": "Pass",
-    "duration_ms": 677,
+    "duration_ms": 733,
     "message": null
   },
   {
     "test": "css/cssom/setproperty-null-undefined.html",
     "status": "Pass",
-    "duration_ms": 434,
+    "duration_ms": 528,
     "message": null
   },
   {
     "test": "css/cssom/style-backgroundimage-lineargradient.html",
     "status": "Pass",
-    "duration_ms": 410,
+    "duration_ms": 519,
     "message": null
   },
   {
     "test": "css/cssom/getComputedStyle-insets-relpos-inline.html",
     "status": "KnownFail",
-    "duration_ms": 1158,
+    "duration_ms": 1291,
     "message": "testharness: OOF with left fixed right auto in relpos inline container: assert_equals: expected \"140px\" but got \"1920px\""
   },
   {
     "test": "css/cssom/medialist-interfaces-004.html",
     "status": "Pass",
-    "duration_ms": 514,
+    "duration_ms": 475,
     "message": null
   },
   {
     "test": "css/cssom/getComputedStyle-resolved-min-size-auto.html",
     "status": "Pass",
-    "duration_ms": 1747,
+    "duration_ms": 1454,
     "message": null
   },
   {
@@ -962,499 +962,499 @@
   {
     "test": "css/cssom/functional-values-comma.html",
     "status": "Pass",
-    "duration_ms": 471,
+    "duration_ms": 485,
     "message": null
   },
   {
     "test": "css/cssom/CSSStyleSheet-constructable-replace-cssRules.html",
     "status": "Pass",
-    "duration_ms": 595,
+    "duration_ms": 635,
     "message": null
   },
   {
     "test": "css/cssom/import-namespace-invalid-prelude.html",
     "status": "Pass",
-    "duration_ms": 574,
+    "duration_ms": 490,
     "message": null
   },
   {
     "test": "css/cssom/HTMLLinkElement-load-event-002.html",
     "status": "Pass",
-    "duration_ms": 575,
+    "duration_ms": 477,
     "message": null
   },
   {
     "test": "css/cssom/escape.html",
     "status": "Pass",
-    "duration_ms": 455,
+    "duration_ms": 481,
     "message": null
   },
   {
     "test": "css/cssom/HTMLLinkElement-disabled-002.html",
     "status": "Pass",
-    "duration_ms": 489,
+    "duration_ms": 474,
     "message": null
   },
   {
     "test": "css/cssom/CSS-supports.html",
     "status": "Pass",
-    "duration_ms": 511,
+    "duration_ms": 554,
     "message": null
   },
   {
     "test": "css/cssom/CSSStyleSheet-constructable-disabled-regular-sheet-insertion.html",
     "status": "Pass",
-    "duration_ms": 526,
+    "duration_ms": 495,
     "message": null
   },
   {
     "test": "css/cssom/CSSImportRule-media-identity.html",
     "status": "Pass",
-    "duration_ms": 533,
+    "duration_ms": 454,
     "message": null
   },
   {
     "test": "css/cssom/getComputedStyle-style-element-updates.html",
     "status": "Pass",
-    "duration_ms": 619,
+    "duration_ms": 538,
     "message": null
   },
   {
     "test": "css/cssom/style-background-position.html",
     "status": "Pass",
-    "duration_ms": 500,
+    "duration_ms": 454,
     "message": null
   },
   {
     "test": "css/cssom/cssstyledeclaration-removeProperty-all.html",
     "status": "Pass",
-    "duration_ms": 507,
+    "duration_ms": 475,
     "message": null
   },
   {
     "test": "css/cssom/adoptedstylesheets-modify-array-and-sheet.html",
     "status": "Pass",
-    "duration_ms": 518,
+    "duration_ms": 566,
     "message": null
   },
   {
     "test": "css/cssom/cssstyledeclaration-csstext.html",
     "status": "Pass",
-    "duration_ms": 583,
+    "duration_ms": 641,
     "message": null
   },
   {
     "test": "css/cssom/StyleSheetList-constructable-shadow-with-style-recalc.html",
     "status": "Pass",
-    "duration_ms": 543,
+    "duration_ms": 462,
     "message": null
   },
   {
     "test": "css/cssom/stylesheets-in-non-rendered-document.html",
     "status": "Pass",
-    "duration_ms": 671,
+    "duration_ms": 407,
     "message": null
   },
   {
     "test": "css/cssom/cssom-setProperty-shorthand.html",
     "status": "Pass",
-    "duration_ms": 602,
+    "duration_ms": 435,
     "message": null
   },
   {
     "test": "css/cssom/getComputedStyle-pseudo-with-argument.html",
     "status": "Pass",
-    "duration_ms": 910,
+    "duration_ms": 616,
     "message": null
   },
   {
     "test": "css/cssom/flex-serialization.html",
     "status": "KnownFail",
-    "duration_ms": 1076,
+    "duration_ms": 920,
     "message": "testharness: Single value flex with non-CSS-wide value should serialize correctly.: assert_in_array: value \"flex: 0;\" not in array [\"flex: 0px;\", \"flex: 0 1 0px;\"]"
   },
   {
     "test": "css/cssom/medialist-mutation-after-owner-gc.html",
     "status": "Pass",
-    "duration_ms": 548,
+    "duration_ms": 529,
     "message": null
   },
   {
     "test": "css/cssom/StyleSheetList-constructable-shadow.html",
     "status": "Pass",
-    "duration_ms": 666,
+    "duration_ms": 461,
     "message": null
   },
   {
     "test": "css/cssom/style-element-inline-important.html",
     "status": "Pass",
-    "duration_ms": 588,
+    "duration_ms": 443,
     "message": null
   },
   {
     "test": "css/cssom/getComputedStyle-pseudo-shadow.html",
     "status": "Pass",
-    "duration_ms": 577,
+    "duration_ms": 463,
     "message": null
   },
   {
     "test": "css/cssom/page-descriptors.html",
     "status": "Pass",
-    "duration_ms": 556,
+    "duration_ms": 423,
     "message": null
   },
   {
     "test": "css/cssom/cssstyledeclaration-mutability.html",
     "status": "Pass",
-    "duration_ms": 564,
+    "duration_ms": 487,
     "message": null
   },
   {
     "test": "css/cssom/insertRule-charset-no-index.html",
     "status": "Pass",
-    "duration_ms": 705,
+    "duration_ms": 494,
     "message": null
   },
   {
     "test": "css/cssom/StyleSheetList.html",
     "status": "Pass",
-    "duration_ms": 627,
+    "duration_ms": 450,
     "message": null
   },
   {
     "test": "css/cssom/CSSStyleRule.html",
     "status": "Pass",
-    "duration_ms": 757,
+    "duration_ms": 432,
     "message": null
   },
   {
     "test": "css/cssom/adoptedstylesheets-observablearray-removal.html",
     "status": "Pass",
-    "duration_ms": 1149,
+    "duration_ms": 837,
     "message": null
   },
   {
     "test": "css/cssom/serialize-variable-reference.html",
     "status": "Pass",
-    "duration_ms": 568,
+    "duration_ms": 434,
     "message": null
   },
   {
     "test": "css/cssom/CSSStyleRule-selectorText-setter.html",
     "status": "Pass",
-    "duration_ms": 597,
+    "duration_ms": 500,
     "message": null
   },
   {
     "test": "css/cssom/style-attr-stray-braces.tentative.html",
     "status": "Pass",
-    "duration_ms": 570,
+    "duration_ms": 450,
     "message": null
   },
   {
     "test": "css/cssom/HTMLLinkElement-load-event.html",
     "status": "Fail",
-    "duration_ms": 1091,
+    "duration_ms": 964,
     "message": "testharness: Link element load event doesn't block the parser.: assert_equals: Should expose both sheets to the OM before running second script expected 2 but got 1"
   },
   {
     "test": "css/cssom/style-background-position-longhands.html",
     "status": "Pass",
-    "duration_ms": 649,
+    "duration_ms": 529,
     "message": null
   },
   {
     "test": "css/cssom/CSS-namespace-object-class-string.html",
     "status": "Pass",
-    "duration_ms": 647,
+    "duration_ms": 463,
     "message": null
   },
   {
     "test": "css/cssom/cssom-ruleTypeAndOrder.html",
     "status": "Pass",
-    "duration_ms": 693,
+    "duration_ms": 574,
     "message": null
   },
   {
     "test": "css/cssom/cssimportrule-parent.html",
     "status": "Pass",
-    "duration_ms": 657,
+    "duration_ms": 496,
     "message": null
   },
   {
     "test": "css/cssom/CSSGroupingRule-cssRules.html",
     "status": "Pass",
-    "duration_ms": 695,
+    "duration_ms": 533,
     "message": null
   },
   {
     "test": "css/cssom/getComputedStyle-visibility-unset.html",
     "status": "Pass",
-    "duration_ms": 868,
+    "duration_ms": 513,
     "message": null
   },
   {
     "test": "css/cssom/medialist-deletemedium-parse-and-remove-all.html",
     "status": "Pass",
-    "duration_ms": 665,
+    "duration_ms": 462,
     "message": null
   },
   {
     "test": "css/cssom/style-element-insertion-removal-computed.html",
     "status": "Pass",
-    "duration_ms": 778,
+    "duration_ms": 506,
     "message": null
   },
   {
     "test": "css/cssom/CSSStyleRule-set-selectorText-namespace.html",
     "status": "KnownFail",
-    "duration_ms": 1260,
+    "duration_ms": 1007,
     "message": "testharness: CSSStyleRule: selectorText value: |.style1| isMatch: false: assert_equals: expected \"rgb(255, 0, 255)\" but got \"rgba(0, 0, 0, 0)\""
   },
   {
     "test": "css/cssom/computed-style-001.html",
     "status": "Pass",
-    "duration_ms": 741,
+    "duration_ms": 500,
     "message": null
   },
   {
     "test": "css/cssom/style-set-custom-property-priority.html",
     "status": "Pass",
-    "duration_ms": 944,
+    "duration_ms": 666,
     "message": null
   },
   {
     "test": "css/cssom/style-attr-update-across-documents.html",
     "status": "Pass",
-    "duration_ms": 807,
+    "duration_ms": 624,
     "message": null
   },
   {
     "test": "css/cssom/style-width-calc-vh-vw.html",
     "status": "Pass",
-    "duration_ms": 665,
+    "duration_ms": 449,
     "message": null
   },
   {
     "test": "css/cssom/cssstyledeclaration-mutationrecord-001.html",
     "status": "Pass",
-    "duration_ms": 700,
+    "duration_ms": 471,
     "message": null
   },
   {
     "test": "css/cssom/serialization-CSSDeclaration-with-important.html",
     "status": "Pass",
-    "duration_ms": 772,
+    "duration_ms": 574,
     "message": null
   },
   {
     "test": "css/cssom/cssstyledeclaration-csstext-important.html",
     "status": "Pass",
-    "duration_ms": 716,
+    "duration_ms": 502,
     "message": null
   },
   {
     "test": "css/cssom/getComputedStyle-display-none-003.html",
     "status": "Pass",
-    "duration_ms": 848,
+    "duration_ms": 690,
     "message": null
   },
   {
     "test": "css/cssom/system-color-lowercase.html",
     "status": "Pass",
-    "duration_ms": 1092,
+    "duration_ms": 690,
     "message": null
   },
   {
     "test": "css/cssom/StyleSheetList-constructable.html",
     "status": "Pass",
-    "duration_ms": 730,
+    "duration_ms": 559,
     "message": null
   },
   {
     "test": "css/cssom/cssstyledeclaration-cssfontrule.tentative.html",
     "status": "Pass",
-    "duration_ms": 741,
+    "duration_ms": 479,
     "message": null
   },
   {
     "test": "css/cssom/getComputedStyle-basic.html",
     "status": "Pass",
-    "duration_ms": 696,
+    "duration_ms": 544,
     "message": null
   },
   {
     "test": "css/cssom/computed-style-set-property.html",
     "status": "Pass",
-    "duration_ms": 778,
+    "duration_ms": 548,
     "message": null
   },
   {
     "test": "css/cssom/insertRule-across-context.html",
     "status": "Pass",
-    "duration_ms": 829,
+    "duration_ms": 628,
     "message": null
   },
   {
     "test": "css/cssom/getComputedStyle-animations-replaced-into-ib-split.html",
     "status": "Pass",
-    "duration_ms": 1017,
+    "duration_ms": 565,
     "message": null
   },
   {
     "test": "css/cssom/CSSContainerRule.tentative.html",
     "status": "Pass",
-    "duration_ms": 706,
+    "duration_ms": 497,
     "message": null
   },
   {
     "test": "css/cssom/cssstyledeclaration-mutationrecord-004.html",
     "status": "Pass",
-    "duration_ms": 672,
+    "duration_ms": 549,
     "message": null
   },
   {
     "test": "css/cssom/HTMLLinkElement-disabled-006.html",
     "status": "Pass",
-    "duration_ms": 640,
+    "duration_ms": 510,
     "message": null
   },
   {
     "test": "css/cssom/getComputedStyle-live.html",
     "status": "Pass",
-    "duration_ms": 739,
+    "duration_ms": 543,
     "message": null
   },
   {
     "test": "css/cssom/cssimportrule.html",
     "status": "Pass",
-    "duration_ms": 828,
+    "duration_ms": 600,
     "message": null
   },
   {
     "test": "css/cssom/getComputedStyle-display-none-001.html",
     "status": "Pass",
-    "duration_ms": 956,
+    "duration_ms": 726,
     "message": null
   },
   {
     "test": "css/cssom/getComputedStyle-important.html",
     "status": "Pass",
-    "duration_ms": 710,
+    "duration_ms": 607,
     "message": null
   },
   {
     "test": "css/cssom/getComputedStyle-display-none-002.html",
     "status": "Pass",
-    "duration_ms": 659,
+    "duration_ms": 602,
     "message": null
   },
   {
     "test": "css/cssom/serialize-variable-reference-whitespace.html",
     "status": "Pass",
-    "duration_ms": 644,
+    "duration_ms": 505,
     "message": null
   },
   {
     "test": "css/cssom/CSSStyleSheet-constructable-invalidation.html",
     "status": "Pass",
-    "duration_ms": 869,
+    "duration_ms": 698,
     "message": null
   },
   {
     "test": "css/cssom/getComputedStyle-logical-enumeration.html",
     "status": "Pass",
-    "duration_ms": 600,
+    "duration_ms": 487,
     "message": null
   },
   {
     "test": "css/cssom/CSSStyleSheet-constructable-cssRules.html",
     "status": "Pass",
-    "duration_ms": 685,
+    "duration_ms": 545,
     "message": null
   },
   {
     "test": "css/cssom/getComputedStyle-insets-absolute.html",
     "status": "Pass",
-    "duration_ms": 10037,
+    "duration_ms": 9175,
     "message": null
   },
   {
     "test": "css/cssom/nested-import-namespace-invalid.html",
     "status": "Pass",
-    "duration_ms": 511,
+    "duration_ms": 569,
     "message": null
   },
   {
     "test": "css/cssom/caretPositionFromPoint-in-flex-container.html",
     "status": "Pass",
-    "duration_ms": 606,
+    "duration_ms": 571,
     "message": null
   },
   {
     "test": "css/cssom/ttwf-cssom-document-extension.html",
     "status": "Pass",
-    "duration_ms": 563,
+    "duration_ms": 594,
     "message": null
   },
   {
     "test": "css/cssom/cssimportrule-sheet-identity.html",
     "status": "Fail",
-    "duration_ms": 30731,
-    "message": "domContentEventFired not received — page state: {\"readyState\":\"complete\",\"href\":\"http://localhost:9444/css/cssom/cssimportrule-sheet-identity.html\",\"harness\":\"object\",\"tests\":1,\"scripts\":3,\"title\":\"CSSImportRule has different sheets even if referencing the same URL\",\"htmlLen\":1094,\"tags\":\"HTML,HEAD,TITLE,LINK,SCRIPT,SCRIPT,LINK,LINK,LINK,SCRIPT,BODY\",\"html\":\"<html><head><title>CSSImportRule has different sheets even if referencing the same URL</title>\\n<link rel=\\\"author\\\" title=\\\"Emilio Cobos Álvarez\\\" href=\\\"mailto:emilio@crisal.io\\\">\\n<script src=\\\"/resources/testharness.js\\\"></script>\\n<script src=\\\"/resources/testharnessreport.js\\\"></script>\\n<link rel=\\\"help\\\" href=\\\"https://drafts.csswg.org/cssom/#the-cssimportrule-interface\\\">\\n<link rel=\\\"stylesheet\\\" href=\\\"support/import-rule.css\\\">\\n<link rel=\\\"stylesheet\\\" href=\\\"support/import-rule.css\\\">\\n<script>\\nlet t = async_test(\\\"CSSImportRule has different sheets even if referencing the same URL\\\");\\nwindow.onload = t.step_func_done(function() {\\n  let sheet1 = document.styleSheets[0];\\n  let sheet2 = document.styleSheets[1];\\n\\n  assert_not_equals(sheet1, sheet2);\\n\\n  let childSheet1 = sheet1.cssRules[0].styleSheet;\\n  let childSheet2 = sheet2.cssRules[0].styleSheet;\\n\\n  assert_not_equals(childSheet1, null);\\n  assert_not_equals(childSheet2, null);\\n  assert_not_equals(childSheet1, childSheet2, \\\"@import pointing to the same URL shouldn't point to the same StyleSheet object\\\");\\n});\\n</script>\\n</head><body></body></html>\"} — engine stderr: [W716A] script-eval budget exceeded — engine call interrupted (load-document (1583 B)); override with KYVELIX_JOB_PUMP_BUDGET_MS / KYVELIX_SCRIPT_BUDGET_MS (0 = off)"
+    "duration_ms": 30571,
+    "message": "domContentEventFired not received — page state: {\"readyState\":\"complete\",\"href\":\"http://localhost:9474/css/cssom/cssimportrule-sheet-identity.html\",\"harness\":\"object\",\"tests\":1,\"scripts\":3,\"title\":\"CSSImportRule has different sheets even if referencing the same URL\",\"htmlLen\":1094,\"tags\":\"HTML,HEAD,TITLE,LINK,SCRIPT,SCRIPT,LINK,LINK,LINK,SCRIPT,BODY\",\"html\":\"<html><head><title>CSSImportRule has different sheets even if referencing the same URL</title>\\n<link rel=\\\"author\\\" title=\\\"Emilio Cobos Álvarez\\\" href=\\\"mailto:emilio@crisal.io\\\">\\n<script src=\\\"/resources/testharness.js\\\"></script>\\n<script src=\\\"/resources/testharnessreport.js\\\"></script>\\n<link rel=\\\"help\\\" href=\\\"https://drafts.csswg.org/cssom/#the-cssimportrule-interface\\\">\\n<link rel=\\\"stylesheet\\\" href=\\\"support/import-rule.css\\\">\\n<link rel=\\\"stylesheet\\\" href=\\\"support/import-rule.css\\\">\\n<script>\\nlet t = async_test(\\\"CSSImportRule has different sheets even if referencing the same URL\\\");\\nwindow.onload = t.step_func_done(function() {\\n  let sheet1 = document.styleSheets[0];\\n  let sheet2 = document.styleSheets[1];\\n\\n  assert_not_equals(sheet1, sheet2);\\n\\n  let childSheet1 = sheet1.cssRules[0].styleSheet;\\n  let childSheet2 = sheet2.cssRules[0].styleSheet;\\n\\n  assert_not_equals(childSheet1, null);\\n  assert_not_equals(childSheet2, null);\\n  assert_not_equals(childSheet1, childSheet2, \\\"@import pointing to the same URL shouldn't point to the same StyleSheet object\\\");\\n});\\n</script>\\n</head><body></body></html>\"} — engine stderr: [W716A] script-eval budget exceeded — engine call interrupted (load-document (1583 B)); override with KYVELIX_JOB_PUMP_BUDGET_MS / KYVELIX_SCRIPT_BUDGET_MS (0 = off)"
   },
   {
     "test": "css/cssom/selectorText-modification-restyle-002.html",
     "status": "Pass",
-    "duration_ms": 645,
+    "duration_ms": 546,
     "message": null
   },
   {
     "test": "css/cssom/CSSStyleSheet-modify-after-removal.html",
     "status": "Pass",
-    "duration_ms": 758,
+    "duration_ms": 718,
     "message": null
   },
   {
     "test": "css/cssom/getComputedStyle-pseudo.html",
     "status": "Pass",
-    "duration_ms": 2051,
+    "duration_ms": 1766,
     "message": null
   },
   {
     "test": "css/cssom/CSSStyleSheet-constructable-duplicate.html",
     "status": "Pass",
-    "duration_ms": 861,
+    "duration_ms": 581,
     "message": null
   },
   {
     "test": "css/cssom/serialize-all-longhands.html",
     "status": "Pass",
-    "duration_ms": 707,
+    "duration_ms": 466,
     "message": null
   },
   {
     "test": "css/cssom/CSSGroupingRule-insertRule-computed.html",
     "status": "Pass",
-    "duration_ms": 642,
+    "duration_ms": 497,
     "message": null
   },
   {
     "test": "css/cssom/CSSImportRule-insertRule-styleSheet-parentStyleSheet.html",
     "status": "Pass",
-    "duration_ms": 612,
+    "duration_ms": 452,
     "message": null
   },
   {
     "test": "css/cssom/css-style-declaration-modifications.html",
     "status": "Pass",
-    "duration_ms": 621,
+    "duration_ms": 493,
     "message": null
   },
   {
     "test": "css/cssom/CSSStyleSheet-constructable-replaceSync-detached.html",
     "status": "Pass",
-    "duration_ms": 462,
+    "duration_ms": 446,
     "message": null
   },
   {
@@ -1466,151 +1466,151 @@
   {
     "test": "css/cssom/CSSKeyframesRule-appendRule-multiple.html",
     "status": "Pass",
-    "duration_ms": 539,
+    "duration_ms": 477,
     "message": null
   },
   {
     "test": "css/cssom/delete-namespace-rule-when-child-rule-exists.html",
     "status": "Pass",
-    "duration_ms": 479,
+    "duration_ms": 509,
     "message": null
   },
   {
     "test": "css/cssom/set-selector-text-attachment.html",
     "status": "Pass",
-    "duration_ms": 570,
+    "duration_ms": 565,
     "message": null
   },
   {
     "test": "css/cssom/CSSImportRule-layer-media.html",
     "status": "Pass",
-    "duration_ms": 826,
+    "duration_ms": 748,
     "message": null
   },
   {
     "test": "css/cssom/CSSStyleDeclaration-iterator.html",
     "status": "Pass",
-    "duration_ms": 576,
+    "duration_ms": 574,
     "message": null
   },
   {
     "test": "css/cssom/stylesheet-same-origin.sub.html",
     "status": "Fail",
-    "duration_ms": 31231,
-    "message": "domContentEventFired not received — page state: {\"readyState\":\"complete\",\"href\":\"http://localhost:9444/css/cssom/stylesheet-same-origin.sub.html\",\"harness\":\"object\",\"tests\":0,\"scripts\":3,\"title\":\"CSSOM - CSSStylesheet should support origins\",\"htmlLen\":4311,\"tags\":\"HTML,HEAD,META,TITLE,LINK,SCRIPT,SCRIPT,LINK,LINK,LINK,LINK,LINK,LINK,LINK,SCRIPT,BODY\",\"html\":\"<html><head>\\n    <meta charset=\\\"utf-8\\\">\\n    <title>CSSOM - CSSStylesheet should support origins</title>\\n    <link rel=\\\"help\\\" href=\\\"https://drafts.csswg.org/cssom/#the-cssstylesheet-interface\\\">\\n    <script src=\\\"/resources/testharness.js\\\"></script>\\n    <script src=\\\"/resources/testharnessreport.js\\\"></script>\\n\\n    <link id=\\\"crossorigin\\\" href=\\\"http://www1.localhost:9445/css/cssom/stylesheet-same-origin.css\\\" rel=\\\"stylesheet\\\">\\n    <link id=\\\"crossorigin-clone\\\" href=\\\"http://www1.localhost:9445/css/cssom/stylesheet-same-origin.css\\\" rel=\\\"stylesheet\\\">\\n    <link id=\\\"sameorigin\\\" href=\\\"stylesheet-same-origin.css\\\" rel=\\\"stylesheet\\\">\\n    <link id=\\\"sameorigindata\\\" href=\\\"data:text/css,.green-text{color:rgb(0, 255, 0)}\\\" rel=\\\"stylesheet\\\">\\n    <link id=\\\"redirect-sameorigin-to-crossorigin\\\" href=\\\"/common/redirect.py?location=http://www1.localhost:9445/css/cssom/stylesheet-same-origin.css\\\" rel=\\\"stylesheet\\\">\\n    <link id=\\\"redirect-crossorigin-to-sameorigin\\\" href=\\\"http://www1.localhost:9445/common/redirect.py?location=http://localhost:9444/css/cssom/stylesheet-same-origin.css\\\" rel=\\\"stylesheet\\\">\\n    <link id=\\\"loaderror\\\" href=\\\"support/malformed-http-response.asis\\\" rel=\\\"stylesheet\\\">\\n\\n    <script>\\n        var crossorigin = document.getElementById(\\\"crossorigin\\\").sheet;\\n        var crossoriginClone = document.getElementById(\\\"crossorigin-clone\\\").sheet;\\n        var redirectSameOriginToCrossOrigin = document.getElementById(\\\"redirect-sameorigin-to-crossorigin\\\").sheet;\\n        var redirectCrossOriginToSameOrigin = document.getElementById(\\\"redirect-crossorigin-to-sameorigin\\\").sheet;\\n        var loadError = document.getElementById(\\\"loaderror\\\").sheet;\\n        var sameorigin = document.getElementById(\\\"sameorigin\\\").sheet;\\n        var sameorigindata = document.getElementById(\\\"sameorigindata\\\").sheet;\\n\\n        function doOriginCleanCheck(sheet, name) {\\n            assert_equals(sheet.cssRules.length, 1, name + \\\" stylesheet.cssRules should be accessible.\\\");\\n            sheet.insertRule(\\\"#test { margin: 10px; }\\\", 1);\\n            assert_equals(sheet.cssRules.length, 2, name + \\\" stylesheet.insertRule should be accessible.\\\");\\n            sheet.deleteRule(0);\\n            assert_equals(sheet.cssRules.length, 1, name + \\\" stylesheet.deleteRule should be accessible.\\\");\\n        }\\n\\n        function doOriginDirtyCheck(sheet) {\\n            assert_throws_dom(\\\"SecurityError\\\",\\n                function () {\\n                    sheet.cssRules;\\n                },\\n                'stylesheet.cssRules should throw SecurityError.');\\n            assert_throws_dom(\\\"SecurityError\\\",\\n                function () {\\n                    sheet.insertRule(\\\"#test { margin: 10px; }\\\", 1);\\n                },\\n                'stylesheet.insertRule should throw SecurityError.');\\n\\n            assert_throws_dom(\\\"SecurityError\\\",\\n                function () {\\n                    sheet.deleteRule(0);\\n                },\\n                'stylesheet.deleteRule should throw SecurityError.');\\n        }\\n\\n        test(function() {\\n            doOriginDirtyCheck(crossorigin);\\n        }, \\\"Origin-clean check in cross-origin CSSOM Stylesheets\\\");\\n\\n        test(function() {\\n            doOriginDirtyCheck(redirectSameOriginToCrossOrigin);\\n        }, \\\"Origin-clean check in cross-origin CSSOM Stylesheets (redirect from same-origin to cross-origin)\\\");\\n\\n        test(function() {\\n            doOriginDirtyCheck(redirectCrossOriginToSameOrigin);\\n        }, \\\"Origin-clean check in cross-origin CSSOM Stylesheets (redirect from cross-origin to same-origin)\\\");\\n\\n       test(function() {\\n            doOriginDirtyCheck(loadError);\\n        }, \\\"Origin-clean check in loading error CSSOM Stylesheets\\\");\\n\\n        test(function() {\\n            doOriginCleanCheck(sameorigin, \\\"Same-origin\\\");\\n        }, \\\"Origin-clean check in same-origin CSSOM Stylesheets\\\");\\n\\n        test(function() {\\n            doOriginCleanCheck(sameorigindata, \\\"data:css\\\");\\n        }, \\\"Origin-clean check in data:css CSSOM Stylesheets\\\");\\n\\n        test(function() {\\n            doOriginDirtyCheck(crossoriginClone, \\\"cross-origin clone\\\");\\n            crossoriginClone.media.appendMedium(\\\"screen\\\");\\n            doOriginDirtyCheck(crossoriginClone, \\\"cross-origin clone after mutation\\\");\\n        }, \\\"Origin-clean check in copied cross-origin CSSOM Stylesheets\\\");\\n    </script></head><body></body></html>\"}"
+    "duration_ms": 31014,
+    "message": "domContentEventFired not received — page state: {\"readyState\":\"complete\",\"href\":\"http://localhost:9474/css/cssom/stylesheet-same-origin.sub.html\",\"harness\":\"object\",\"tests\":0,\"scripts\":3,\"title\":\"CSSOM - CSSStylesheet should support origins\",\"htmlLen\":4311,\"tags\":\"HTML,HEAD,META,TITLE,LINK,SCRIPT,SCRIPT,LINK,LINK,LINK,LINK,LINK,LINK,LINK,SCRIPT,BODY\",\"html\":\"<html><head>\\n    <meta charset=\\\"utf-8\\\">\\n    <title>CSSOM - CSSStylesheet should support origins</title>\\n    <link rel=\\\"help\\\" href=\\\"https://drafts.csswg.org/cssom/#the-cssstylesheet-interface\\\">\\n    <script src=\\\"/resources/testharness.js\\\"></script>\\n    <script src=\\\"/resources/testharnessreport.js\\\"></script>\\n\\n    <link id=\\\"crossorigin\\\" href=\\\"http://www1.localhost:9475/css/cssom/stylesheet-same-origin.css\\\" rel=\\\"stylesheet\\\">\\n    <link id=\\\"crossorigin-clone\\\" href=\\\"http://www1.localhost:9475/css/cssom/stylesheet-same-origin.css\\\" rel=\\\"stylesheet\\\">\\n    <link id=\\\"sameorigin\\\" href=\\\"stylesheet-same-origin.css\\\" rel=\\\"stylesheet\\\">\\n    <link id=\\\"sameorigindata\\\" href=\\\"data:text/css,.green-text{color:rgb(0, 255, 0)}\\\" rel=\\\"stylesheet\\\">\\n    <link id=\\\"redirect-sameorigin-to-crossorigin\\\" href=\\\"/common/redirect.py?location=http://www1.localhost:9475/css/cssom/stylesheet-same-origin.css\\\" rel=\\\"stylesheet\\\">\\n    <link id=\\\"redirect-crossorigin-to-sameorigin\\\" href=\\\"http://www1.localhost:9475/common/redirect.py?location=http://localhost:9474/css/cssom/stylesheet-same-origin.css\\\" rel=\\\"stylesheet\\\">\\n    <link id=\\\"loaderror\\\" href=\\\"support/malformed-http-response.asis\\\" rel=\\\"stylesheet\\\">\\n\\n    <script>\\n        var crossorigin = document.getElementById(\\\"crossorigin\\\").sheet;\\n        var crossoriginClone = document.getElementById(\\\"crossorigin-clone\\\").sheet;\\n        var redirectSameOriginToCrossOrigin = document.getElementById(\\\"redirect-sameorigin-to-crossorigin\\\").sheet;\\n        var redirectCrossOriginToSameOrigin = document.getElementById(\\\"redirect-crossorigin-to-sameorigin\\\").sheet;\\n        var loadError = document.getElementById(\\\"loaderror\\\").sheet;\\n        var sameorigin = document.getElementById(\\\"sameorigin\\\").sheet;\\n        var sameorigindata = document.getElementById(\\\"sameorigindata\\\").sheet;\\n\\n        function doOriginCleanCheck(sheet, name) {\\n            assert_equals(sheet.cssRules.length, 1, name + \\\" stylesheet.cssRules should be accessible.\\\");\\n            sheet.insertRule(\\\"#test { margin: 10px; }\\\", 1);\\n            assert_equals(sheet.cssRules.length, 2, name + \\\" stylesheet.insertRule should be accessible.\\\");\\n            sheet.deleteRule(0);\\n            assert_equals(sheet.cssRules.length, 1, name + \\\" stylesheet.deleteRule should be accessible.\\\");\\n        }\\n\\n        function doOriginDirtyCheck(sheet) {\\n            assert_throws_dom(\\\"SecurityError\\\",\\n                function () {\\n                    sheet.cssRules;\\n                },\\n                'stylesheet.cssRules should throw SecurityError.');\\n            assert_throws_dom(\\\"SecurityError\\\",\\n                function () {\\n                    sheet.insertRule(\\\"#test { margin: 10px; }\\\", 1);\\n                },\\n                'stylesheet.insertRule should throw SecurityError.');\\n\\n            assert_throws_dom(\\\"SecurityError\\\",\\n                function () {\\n                    sheet.deleteRule(0);\\n                },\\n                'stylesheet.deleteRule should throw SecurityError.');\\n        }\\n\\n        test(function() {\\n            doOriginDirtyCheck(crossorigin);\\n        }, \\\"Origin-clean check in cross-origin CSSOM Stylesheets\\\");\\n\\n        test(function() {\\n            doOriginDirtyCheck(redirectSameOriginToCrossOrigin);\\n        }, \\\"Origin-clean check in cross-origin CSSOM Stylesheets (redirect from same-origin to cross-origin)\\\");\\n\\n        test(function() {\\n            doOriginDirtyCheck(redirectCrossOriginToSameOrigin);\\n        }, \\\"Origin-clean check in cross-origin CSSOM Stylesheets (redirect from cross-origin to same-origin)\\\");\\n\\n       test(function() {\\n            doOriginDirtyCheck(loadError);\\n        }, \\\"Origin-clean check in loading error CSSOM Stylesheets\\\");\\n\\n        test(function() {\\n            doOriginCleanCheck(sameorigin, \\\"Same-origin\\\");\\n        }, \\\"Origin-clean check in same-origin CSSOM Stylesheets\\\");\\n\\n        test(function() {\\n            doOriginCleanCheck(sameorigindata, \\\"data:css\\\");\\n        }, \\\"Origin-clean check in data:css CSSOM Stylesheets\\\");\\n\\n        test(function() {\\n            doOriginDirtyCheck(crossoriginClone, \\\"cross-origin clone\\\");\\n            crossoriginClone.media.appendMedium(\\\"screen\\\");\\n            doOriginDirtyCheck(crossoriginClone, \\\"cross-origin clone after mutation\\\");\\n        }, \\\"Origin-clean check in copied cross-origin CSSOM Stylesheets\\\");\\n    </script></head><body></body></html>\"}"
   },
   {
     "test": "css/cssom/HTMLLinkElement-disabled-007.html",
     "status": "Pass",
-    "duration_ms": 523,
+    "duration_ms": 590,
     "message": null
   },
   {
     "test": "css/cssom/caretPositionFromPoint.html",
     "status": "Pass",
-    "duration_ms": 607,
+    "duration_ms": 601,
     "message": null
   },
   {
     "test": "css/cssom/cssstyledeclaration-csstext-final-delimiter.html",
     "status": "Pass",
-    "duration_ms": 482,
+    "duration_ms": 491,
     "message": null
   },
   {
     "test": "css/cssom/cssstyledeclaration-setter-declarations.html",
     "status": "Pass",
-    "duration_ms": 566,
+    "duration_ms": 541,
     "message": null
   },
   {
     "test": "css/cssom/base-uri.html",
     "status": "Pass",
-    "duration_ms": 675,
+    "duration_ms": 576,
     "message": null
   },
   {
     "test": "css/cssom/getComputedStyle-math-function-percentage.html",
     "status": "Pass",
-    "duration_ms": 692,
+    "duration_ms": 743,
     "message": null
   },
   {
     "test": "css/cssom/getComputedStyle-line-height.html",
     "status": "Pass",
-    "duration_ms": 591,
+    "duration_ms": 499,
     "message": null
   },
   {
     "test": "css/cssom/cssstyledeclaration-nested.html",
     "status": "Pass",
-    "duration_ms": 475,
+    "duration_ms": 496,
     "message": null
   },
   {
     "test": "css/cssom/getComputedStyle-insets-relpos-block-in-inline.html",
     "status": "Pass",
-    "duration_ms": 516,
+    "duration_ms": 601,
     "message": null
   },
   {
     "test": "css/cssom/medialist-interfaces-002.html",
     "status": "Pass",
-    "duration_ms": 447,
+    "duration_ms": 572,
     "message": null
   },
   {
     "test": "css/cssom/cssom-cssstyledeclaration-set.html",
     "status": "Pass",
-    "duration_ms": 472,
+    "duration_ms": 576,
     "message": null
   },
   {
     "test": "css/cssom/insertRule-namespace-no-index.html",
     "status": "Pass",
-    "duration_ms": 457,
+    "duration_ms": 532,
     "message": null
   },
   {
     "test": "css/cssom/cssstyledeclaration-csstext-setter.window.js",
     "status": "Pass",
-    "duration_ms": 461,
+    "duration_ms": 558,
     "message": null
   },
   {
     "test": "css/cssom/link-element-stylesheet-title.html",
     "status": "Fail",
-    "duration_ms": 30458,
-    "message": "domContentEventFired not received — page state: {\"readyState\":\"complete\",\"href\":\"http://localhost:9444/css/cssom/link-element-stylesheet-title.html\",\"harness\":\"object\",\"tests\":2,\"scripts\":3,\"title\":\"Link Element StyleSheet's title attribute\",\"htmlLen\":1787,\"tags\":\"HTML,HEAD,META,TITLE,LINK,LINK,SCRIPT,SCRIPT,LINK,LINK,LINK,LINK,SCRIPT,BODY\",\"html\":\"<html><head><meta charset=\\\"utf-8\\\">\\n<title>Link Element StyleSheet's title attribute</title>\\n<link rel=\\\"author\\\" title=\\\"Takuya Kurimoto\\\" href=\\\"mailto:takuya004869@gmail.com\\\">\\n<link rel=\\\"help\\\" href=\\\"https://drafts.csswg.org/cssom/#dom-stylesheet-title\\\">\\n<script src=\\\"/resources/testharness.js\\\"></script>\\n<script src=\\\"/resources/testharnessreport.js\\\"></script>\\n\\n<link id=\\\"set_title\\\" rel=\\\"stylesheet\\\" href=\\\"null.css\\\" type=\\\"text/css\\\">\\n<link id=\\\"set_title\\\" rel=\\\"stylesheet\\\" title=\\\"\\\" href=\\\"empty.css\\\" type=\\\"text/css\\\">\\n<link id=\\\"set_title\\\" rel=\\\"stylesheet\\\" title=\\\"title\\\" href=\\\"set.css\\\" type=\\\"text/css\\\">\\n<link id=\\\"change_title_to_empty_string\\\" rel=\\\"stylesheet\\\" title=\\\"\\\" href=\\\"set.css\\\" type=\\\"text/css\\\">\\n\\n<script>\\ntest(function() {\\n  const sheetCount = 3;\\n  const sheets = Array.from(document.styleSheets).filter(sheet => sheet.ownerNode.id == 'set_title');\\n  const linkStylesheets = Array.from(document.querySelectorAll('#set_title'));\\n  assert_equals(sheets.length, sheetCount);\\n  assert_equals(linkStylesheets.length, sheetCount);\\n  for (let i = 0; i < sheets.length; ++i) {\\n    let titleAttr = linkStylesheets[i].getAttribute(\\\"title\\\");\\n    if (titleAttr === null || titleAttr === \\\"\\\")\\n      assert_equals(sheets[i].title, null, \\\"Empty title returns null\\\");\\n    else\\n      assert_equals(sheets[i].title, titleAttr, \\\"Selected title is properly reflected\\\");\\n  }\\n}, \\\"StyleSheet.title\\\");\\n\\ntest(() => {\\n  const linkStylesheet = document.getElementById('change_title_to_empty_string');\\n  linkStylesheet.setAttribute(\\\"title\\\", \\\"\\\")\\n  const sheet = Array.from(document.styleSheets).find(sheet => sheet.ownerNode.id == 'change_title_to_empty_string');\\n  assert_equals(sheet.title, null);\\n}, \\\"Executing setAttribute('title', '') results in the title being set to null\\\");\\n\\n</script>\\n</head><body></body></html>\"} — engine stderr: [W716A] script-eval budget exceeded — engine call interrupted (load-document (2338 B)); override with KYVELIX_JOB_PUMP_BUDGET_MS / KYVELIX_SCRIPT_BUDGET_MS (0 = off)"
+    "duration_ms": 31058,
+    "message": "domContentEventFired not received — page state: {\"readyState\":\"complete\",\"href\":\"http://localhost:9474/css/cssom/link-element-stylesheet-title.html\",\"harness\":\"object\",\"tests\":1,\"scripts\":3,\"title\":\"Link Element StyleSheet's title attribute\",\"htmlLen\":1791,\"tags\":\"HTML,HEAD,META,TITLE,LINK,LINK,SCRIPT,SCRIPT,LINK,LINK,LINK,LINK,SCRIPT,BODY\",\"html\":\"<html><head><meta charset=\\\"utf-8\\\">\\n<title>Link Element StyleSheet's title attribute</title>\\n<link rel=\\\"author\\\" title=\\\"Takuya Kurimoto\\\" href=\\\"mailto:takuya004869@gmail.com\\\">\\n<link rel=\\\"help\\\" href=\\\"https://drafts.csswg.org/cssom/#dom-stylesheet-title\\\">\\n<script src=\\\"/resources/testharness.js\\\"></script>\\n<script src=\\\"/resources/testharnessreport.js\\\"></script>\\n\\n<link id=\\\"set_title\\\" rel=\\\"stylesheet\\\" href=\\\"null.css\\\" type=\\\"text/css\\\">\\n<link id=\\\"set_title\\\" rel=\\\"stylesheet\\\" title=\\\"\\\" href=\\\"empty.css\\\" type=\\\"text/css\\\">\\n<link id=\\\"set_title\\\" rel=\\\"stylesheet\\\" title=\\\"title\\\" href=\\\"set.css\\\" type=\\\"text/css\\\">\\n<link id=\\\"change_title_to_empty_string\\\" rel=\\\"stylesheet\\\" title=\\\"title\\\" href=\\\"set.css\\\" type=\\\"text/css\\\">\\n\\n<script>\\ntest(function() {\\n  const sheetCount = 3;\\n  const sheets = Array.from(document.styleSheets).filter(sheet => sheet.ownerNode.id == 'set_title');\\n  const linkStylesheets = Array.from(document.querySelectorAll('#set_title'));\\n  assert_equals(sheets.length, sheetCount);\\n  assert_equals(linkStylesheets.length, sheetCount);\\n  for (let i = 0; i < sheets.length; ++i) {\\n    let titleAttr = linkStylesheets[i].getAttribute(\\\"title\\\");\\n    if (titleAttr === null || titleAttr === \\\"\\\")\\n      assert_equals(sheets[i].title, null, \\\"Empty title returns null\\\");\\n    else\\n      assert_equals(sheets[i].title, titleAttr, \\\"Selected title is properly reflected\\\");\\n  }\\n}, \\\"StyleSheet.title\\\");\\n\\ntest(() => {\\n  const linkStylesheet = document.getElementById('change_title_to_empty_string');\\n  linkStylesheet.setAttribute(\\\"title\\\", \\\"\\\")\\n  const sheet = Array.from(document.styleSheets).find(sheet => sheet.ownerNode.id == 'change_title_to_empty_string');\\n  assert_equals(sheet.title, null);\\n}, \\\"Executing setAttribute('title', '') results in the title being set to null\\\");\\n\\n</script></head><body></body></html>\"}"
   },
   {
     "test": "css/cssom/shorthand-serialization.html",
     "status": "Pass",
-    "duration_ms": 492,
+    "duration_ms": 562,
     "message": null
   },
   {
     "test": "css/cssom/CSSRule-type.html",
     "status": "Pass",
-    "duration_ms": 469,
+    "duration_ms": 524,
     "message": null
   },
   {
     "test": "css/cssom/CSSStyleSheet-constructable-disallow-import.tentative.html",
     "status": "Pass",
-    "duration_ms": 753,
+    "duration_ms": 662,
     "message": null
   },
   {
     "test": "css/cssom/CSSKeyframesRule.html",
     "status": "Pass",
-    "duration_ms": 549,
+    "duration_ms": 475,
     "message": null
   },
   {
     "test": "css/cssom/HTMLStyleElement-load-event.html",
     "status": "Pass",
-    "duration_ms": 574,
+    "duration_ms": 490,
     "message": null
   }
 ]
