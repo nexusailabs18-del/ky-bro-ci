@@ -2725,27 +2725,82 @@ fn base64_decode_std(s: &str) -> Option<Vec<u8>> {
 /// Generated HTML wrapper for *.any.js / *.window.js tests (standard WPT
 /// pattern): a page that loads the mini testharness, then the test file as
 /// a classic script. Only the window variant is runnable (no workers).
-fn any_js_wrapper(test_path: &str) -> Vec<u8> {
-    let title = test_path.rsplit('/').next().unwrap_or(test_path);
+///
+/// KYVELIX-WKA105: the META dependencies are read through the **resolved
+/// corpus root** (`root`, i.e. `--wpt-root`), never through the process CWD.
+/// The old `format!("third_party/wpt/{}", test)` was CWD-relative, so a run
+/// launched outside the workspace root silently produced a wrapper with NO
+/// support scripts and every META-dep test "ran zero sub-tests" (WKA92: 138
+/// fake Pass→fail flips). Both failure modes below are now hard errors that
+/// the caller records as a setup error — a missing body or an unresolvable
+/// support script can never again look like a test failure.
+fn any_js_wrapper(root: &Path, test_path: &str) -> Result<Vec<u8>, String> {
+    let rel = test_path.trim_start_matches('/');
+    let title = rel.rsplit('/').next().unwrap_or(rel);
+    let body = std::fs::read_to_string(root.join(rel)).map_err(|e| {
+        format!(
+            "any.js wrapper cannot read the test body {} under the resolved corpus root {}: {}",
+            rel,
+            root.display(),
+            e
+        )
+    })?;
     // META directives: `// META: script=<path>` pulls in dependency
     // scripts before the test body (WPT multi-file tests).
     let mut metas = String::new();
-    if let Ok(body) = std::fs::read_to_string(format!("third_party/wpt/{}", test_path.trim_start_matches('/'))) {
-        for line in body.lines().take(30) {
-            let line = line.trim();
-            if let Some(rest) = line.strip_prefix("// META: script=") {
-                let dep = rest.trim();
-                if !dep.is_empty() {
-                    metas.push_str(&format!("<script src=\"{}\"></script>\n", dep));
-                }
-            }
+    // `.https.` fixtures are exempt from the hard resolution check: the
+    // fixture server speaks no TLS, their service-worker helpers are absent
+    // from the sparse corpus by design, and their dependency tags are emitted
+    // exactly as before (a 404 script, scored as a failing test). Every other
+    // test must resolve, or this is a setup error (WKA92-shaped).
+    let check_deps = !crate::wpt_paths::is_https_fixture(rel);
+    for dep in crate::wpt_paths::meta_script_deps(&body) {
+        let corpus_path = crate::wpt_paths::meta_dep_corpus_path(rel, &dep);
+        if check_deps && !crate::wpt_paths::meta_dep_resolves(root, &corpus_path) {
+            return Err(format!(
+                "any.js wrapper cannot resolve support script {:?} of {} (expected {} under the \
+                 resolved corpus root {})",
+                dep,
+                rel,
+                corpus_path,
+                root.display()
+            ));
+        }
+        metas.push_str(&format!("<script src=\"{}\"></script>\n", dep));
+    }
+    Ok(format!(
+        "<!doctype html><title>{}</title>\n<script src=\"/resources/testharness.js\"></script>\n<script src=\"/resources/testharnessreport.js\"></script>\n<script>self.GLOBAL = {{ isWindow: function() {{ return true; }}, isWorker: function() {{ return false; }}, isShadowRealm: function() {{ return false; }} }};</script>\n{}<script src=\"/{}?raw\"></script>\n",
+        title, metas, rel
+    )
+    .into_bytes())
+}
+
+/// KYVELIX-WKA105: setup errors raised while serving a request (a wrapper
+/// whose body or META dependency will not resolve under the resolved corpus
+/// root). The runner drains this after every test and aborts the run with a
+/// named, non-zero error — the WKA92 pattern (fake per-test failures with a
+/// healthy-looking summary) must be impossible.
+fn setup_errors() -> &'static std::sync::Mutex<Vec<String>> {
+    static S: std::sync::OnceLock<std::sync::Mutex<Vec<String>>> = std::sync::OnceLock::new();
+    S.get_or_init(|| std::sync::Mutex::new(Vec::new()))
+}
+
+/// Record a setup error (deduplicated, bounded to 32 entries).
+pub fn record_setup_error(msg: String) {
+    if let Ok(mut v) = setup_errors().lock() {
+        if !v.iter().any(|m| m == &msg) && v.len() < 32 {
+            v.push(msg);
         }
     }
-    format!(
-        "<!doctype html><title>{}</title>\n<script src=\"/resources/testharness.js\"></script>\n<script src=\"/resources/testharnessreport.js\"></script>\n<script>self.GLOBAL = {{ isWindow: function() {{ return true; }}, isWorker: function() {{ return false; }}, isShadowRealm: function() {{ return false; }} }};</script>\n{}<script src=\"/{}?raw\"></script>\n",
-        title, metas, test_path
-    )
-    .into_bytes()
+}
+
+/// Drain the recorded setup errors (the runner calls this per test and at the
+/// end of a run).
+pub fn take_setup_errors() -> Vec<String> {
+    match setup_errors().lock() {
+        Ok(mut v) => std::mem::take(&mut *v),
+        Err(_) => Vec::new(),
+    }
 }
 
 /// KYVELIX-AGENTA: resolve `.`/`..` path segments the way a browser's URL
@@ -3021,7 +3076,16 @@ function service_worker_test(script, desc) {
             return None;
         }
         if !query.split('&').any(|q| q == "raw") {
-            return Some((any_js_wrapper(trimmed), "text/html; charset=utf-8".to_string()));
+            // KYVELIX-WKA105: a wrapper that cannot resolve its own body or a
+            // META support script is a SETUP error (recorded + surfaced by the
+            // runner), never a silently dep-less page.
+            return match any_js_wrapper(root, trimmed) {
+                Ok(body) => Some((body, "text/html; charset=utf-8".to_string())),
+                Err(e) => {
+                    record_setup_error(e);
+                    None
+                }
+            };
         }
         let body = std::fs::read(&fs_path).ok()?;
         return Some((body, "text/javascript".to_string()));
@@ -3058,6 +3122,19 @@ function service_worker_test(script, desc) {
 /// wrappers, .py handler emulation, …) are all pure functions of the path.
 pub fn fixture_resolves(root: &Path, url_path: &str) -> bool {
     resolve(root, url_path).is_some()
+}
+
+/// KYVELIX-WKA105: the generated `.any.js` / `.window.js` wrapper body for
+/// `test_path` under the resolved corpus `root`.
+///
+/// Exposed so tooling and the CWD-invariance regression test can assert the
+/// real artifact the fixture server serves — in particular that every
+/// `// META: script=` support script is present. WKA92's silent pass→fail
+/// flips happened precisely because that artifact was never inspected.
+pub fn fixture_wrapper_for_test(root: &Path, test_path: &str) -> Option<String> {
+    any_js_wrapper(root, test_path)
+        .ok()
+        .map(|b| String::from_utf8_lossy(&b).to_string())
 }
 
 /// `/common/redirect.py?location=<url>` → the redirect target, mirroring
@@ -9629,12 +9706,38 @@ impl WptServer {
     /// whatever port a probe found free) so a test run never collides with a
     /// concurrent runner's fixed fixture port.
     pub async fn start_on_port(root: PathBuf, port: u16) -> anyhow::Result<Self> {
-        let listener = match TcpListener::bind(("127.0.0.1", port)).await {
-            Ok(l) => l,
-            Err(e) => anyhow::bail!(
-                "cannot bind the WPT fixture port {}: {} — a stale fixture server or runner is still holding it (find the PID with `ss -ltnp | grep :{}` and kill it)",
-                port, e, port
-            ),
+        // KYVELIX-WKA62: bounded retry with backoff instead of an immediate
+        // abort. tokio's bind already sets SO_REUSEADDR, so a `TIME_WAIT`
+        // residue is not the problem here — a previous *run's* fixture server
+        // that is still shutting down is. Waiting it out (budget
+        // `WPT_PORT_RELEASE_MS`, default 5 s) keeps back-to-back runs alive;
+        // a genuinely foreign listener still fails, with its PID/cmdline.
+        let budget = crate::port_guard::release_budget();
+        let started = std::time::Instant::now();
+        let mut backoff = std::time::Duration::from_millis(5);
+        let listener = loop {
+            match TcpListener::bind(("127.0.0.1", port)).await {
+                Ok(l) => break l,
+                Err(e) => {
+                    if started.elapsed() >= budget {
+                        let who = crate::port_guard::find_listener(port)
+                            .map(|h| h.describe())
+                            .unwrap_or_else(|| {
+                                "an unidentified process (no LISTEN entry)".to_string()
+                            });
+                        anyhow::bail!(
+                            "cannot bind the WPT fixture port {} after {} ms: {} — held by {} \
+                             (free it, or set KYVELIX_WPT_PORT to a free port)",
+                            port,
+                            started.elapsed().as_millis(),
+                            e,
+                            who
+                        );
+                    }
+                    tokio::time::sleep(backoff).await;
+                    backoff = (backoff * 2).min(std::time::Duration::from_millis(640));
+                }
+            }
         };
         let port = listener.local_addr()?.port();
         let (tx, rx) = tokio::sync::oneshot::channel::<()>();
@@ -10205,6 +10308,80 @@ mod tests {
         // Missing file → None.
         assert!(resolve(&dir, "/dom/events/missing.any.js").is_none());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    // KYVELIX-WKA105: the WKA92 regression. The wrapper's META dependencies are
+    // read through the RESOLVED corpus root, so a run whose CWD has nothing to
+    // do with the corpus still injects every support script. Before the fix the
+    // read was `format!("third_party/wpt/{}", test)` (CWD-relative) and this
+    // assertion failed from anywhere but the workspace root — which is exactly
+    // how 138 tests silently flipped Pass→fail.
+    fn any_js_wrapper_reads_meta_deps_from_the_resolved_root() {
+        let base = std::env::temp_dir().join(format!("wka105-wrapper-{}", std::process::id()));
+        let root = base.join("corpus");
+        std::fs::create_dir_all(root.join("sub/resources")).unwrap();
+        std::fs::create_dir_all(root.join("common")).unwrap();
+        std::fs::write(root.join("common/subset-tests-by-key.js"), "// subset").unwrap();
+        std::fs::write(root.join("sub/resources/utils.js"), "// real support util").unwrap();
+        std::fs::write(
+            root.join("sub/t.any.js"),
+            "// META: script=resources/utils.js\n// META: script=/common/subset-tests-by-key.js\ntest(function(){}, 'x');\n",
+        )
+        .unwrap();
+        // The CWD is irrelevant: `resolve` never consults it.
+        let (body, ctype) = resolve(&root, "/sub/t.any.js").expect("wrapper resolves");
+        assert_eq!(ctype, "text/html; charset=utf-8");
+        let html = String::from_utf8(body).unwrap();
+        assert!(
+            html.contains("<script src=\"resources/utils.js\"></script>"),
+            "relative META dep missing from the wrapper: {html}"
+        );
+        assert!(
+            html.contains("<script src=\"/common/subset-tests-by-key.js\"></script>"),
+            "absolute META dep missing from the wrapper: {html}"
+        );
+        assert!(html.contains("/sub/t.any.js?raw"));
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    // KYVELIX-WKA105: an unresolvable support script is a recorded SETUP error
+    // (the runner turns it into a named non-zero exit) — never a dep-less page
+    // that fails the test with "ran zero sub-tests".
+    fn unresolvable_meta_dep_is_a_setup_error_not_a_silent_page() {
+        let base = std::env::temp_dir().join(format!("wka105-absent-dep-{}", std::process::id()));
+        let root = base.join("corpus");
+        std::fs::create_dir_all(root.join("sub")).unwrap();
+        std::fs::write(
+            root.join("sub/t.any.js"),
+            "// META: script=../resources/gone.js\ntest(function(){}, 'x');\n",
+        )
+        .unwrap();
+        let _ = take_setup_errors();
+        assert!(resolve(&root, "/sub/t.any.js").is_none());
+        let errs = take_setup_errors();
+        assert_eq!(errs.len(), 1, "{errs:?}");
+        assert!(errs[0].contains("sub/t.any.js"), "{}", errs[0]);
+        assert!(errs[0].contains("gone.js"), "{}", errs[0]);
+        assert!(errs[0].contains("resolved corpus root"), "{}", errs[0]);
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    // KYVELIX-WKA105: an unreadable test body is a setup error too.
+    fn unreadable_test_body_is_a_setup_error() {
+        let _ = take_setup_errors();
+        let empty = std::env::temp_dir().join(format!("wka105-empty-{}", std::process::id()));
+        std::fs::create_dir_all(&empty).unwrap();
+        assert!(resolve(&empty, "/absent.any.js").is_none());
+        // `resolve` gates on `is_file()` first, so no setup error is raised for
+        // a plainly absent test — the wrapper-level error is reached through the
+        // direct call below (unit-level guard for the message).
+        let err = any_js_wrapper(&empty, "/absent.any.js").expect_err("body must not read");
+        assert!(err.contains("cannot read the test body"), "{err}");
+        assert!(err.contains(&empty.display().to_string()), "{err}");
+        let _ = std::fs::remove_dir_all(&empty);
     }
 
     #[test]

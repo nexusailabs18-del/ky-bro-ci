@@ -2,7 +2,7 @@
   "case": "xhr",
   "url": "http://127.0.0.1:9519/w119a/xhr.html",
   "chromeVersion": "Chrome/131.0.6778.33/@99e6d712212c16b4aaf9747203cd21f893692475",
-  "userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.6778.33 Safari/537.36",
+  "userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
   "capturedAt": "2026-11-27T08:48:27.986Z",
   "notes": "XMLHttpRequest.send() from an inline script — initiator position is the send() call site.",
   "events": [
@@ -16,7 +16,7 @@
         "headers": {
           "Accept-Language": "en-US,en;q=0.9",
           "Upgrade-Insecure-Requests": "1",
-          "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.6778.33 Safari/537.36",
+          "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
           "sec-ch-ua": "\"Chromium\";v=\"131\", \"Not_A Brand\";v=\"24\"",
           "sec-ch-ua-mobile": "?0",
           "sec-ch-ua-platform": "\"Linux\""
@@ -48,7 +48,7 @@
           "Referer": "http://127.0.0.1:9519/w119a/xhr.html",
           "Accept-Language": "en-US,en;q=0.9",
           "sec-ch-ua": "\"Chromium\";v=\"131\", \"Not_A Brand\";v=\"24\"",
-          "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.6778.33 Safari/537.36",
+          "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
           "sec-ch-ua-mobile": "?0"
         },
         "mixedContentType": "none",
