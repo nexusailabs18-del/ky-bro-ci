@@ -198,7 +198,8 @@ impl Default for PhasesConfig {
             corpus: false,
             pages: None,
             fixture_port: env_port("KYVELIX_PHASES_FIXTURE_PORT", DEFAULT_PHASES_FIXTURE_PORT),
-            wpt_root: PathBuf::from("third_party/wpt"),
+            // KYVELIX-WKA105: root-derived (binary ascent / build tree), never CWD-derived.
+            wpt_root: testkit::wpt_paths::derive_wpt_root_lossy(),
             json_out: None,
             legacy_waits: false,
             extract: None,
@@ -371,16 +372,11 @@ fn parse_args() -> Result<PhasesConfig> {
 }
 
 /// Fail fast when a stale engine still holds the CDP port.
+///
+/// KYVELIX-WKA62: delegates to the shared port guard (see `port_guard`).
 fn ensure_port_free(port: u16) -> Result<()> {
-    match std::net::TcpListener::bind(("127.0.0.1", port)) {
-        Ok(_) => Ok(()),
-        Err(_) => anyhow::bail!(
-            "port {} is already bound — a stale kyvelix engine is likely still running \
-             (find the PID with `ss -ltnp | grep :{}` and kill it)",
-            port,
-            port
-        ),
-    }
+    testkit::port_guard::ensure_listenable_blocking(port, "kyvelix-phases")
+        .map_err(|e| anyhow::anyhow!(e))
 }
 
 fn main() {
