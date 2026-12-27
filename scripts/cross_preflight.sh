@@ -44,6 +44,15 @@ case "$TRIPLE" in
   aarch64-unknown-linux-gnu)
     command -v aarch64-linux-gnu-gcc >/dev/null 2>&1 || command -v zig >/dev/null 2>&1 \
       || fail "no aarch64 C toolchain (aarch64-linux-gnu-gcc or zig cc) — vendored C deps cannot cross-compile; also needs lld for -fuse-ld=lld"
+    # WKA57: the vendored-BoringSSL symbol-prefix step rewrites a foreign-arch
+    # archive, which host binutils cannot do (WKA49: 3959 vs 4028 globals ⇒
+    # `undefined symbol: kyv_bsl_*` at link).
+    if command -v aarch64-linux-gnu-gcc >/dev/null 2>&1; then
+      for t in aarch64-linux-gnu-nm aarch64-linux-gnu-objcopy aarch64-linux-gnu-ranlib; do
+        command -v "$t" >/dev/null 2>&1 \
+          || fail "target binutils '$t' missing — the BoringSSL symbol-prefix step needs the aarch64 binutils (apt install binutils-aarch64-linux-gnu); host nm/objcopy silently leave part of the archive unprefixed and the link fails on undefined kyv_bsl_* symbols"
+      done
+    fi
     ;;
   aarch64-unknown-linux-musl)
     command -v clang >/dev/null 2>&1 || fail "clang not found (musl config linker)"

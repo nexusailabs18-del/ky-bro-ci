@@ -362,10 +362,158 @@ pub fn apply_scrape_viewport_env(persona: &Persona) -> ScrapeViewport {
     v
 }
 
+/// KYVELIX-WKA146: heuristic detector for text that carries **time-derived**
+/// values (relative timestamps such as `4h ago`, `35m ago`, `5 minutes ago`,
+/// `just now`, `yesterday`). A document whose text contains these is
+/// clock-sensitive: the same HTML rendered at two different wall-clock instants
+/// produces different text unless the clock is frozen
+/// (`KYVELIX_FROZEN_CLOCK_MS`, [`crate::prelude::ENV_FROZEN_CLOCK_MS`]).
+///
+/// Callers that own the scrape record (`cdp`/`kyvelix`, not this crate) should
+/// set `time_derived: true` on a record when
+/// `text_looks_time_derived(&record.text)` holds — ideally AND-ed with a
+/// clock-read marker (`__kyInt.__kyvelix_frozen_clock` or a page `Date.now`
+/// probe) so absolute-looking prose ("today's forecast") does not over-flag.
+/// This is deliberately a coarse, allocation-light scan: no regex dependency,
+/// one ASCII pass, and a fast reject when no cue word is present.
+pub fn text_looks_time_derived(text: &str) -> bool {
+    if text.is_empty() {
+        return false;
+    }
+    let lower = text.to_ascii_lowercase();
+    // Fast reject: the overwhelming majority of documents carry no cue at all.
+    if !(lower.contains("ago")
+        || lower.contains("just now")
+        || lower.contains("yesterday")
+        || lower.contains("today")
+        || lower.contains("tomorrow"))
+    {
+        return false;
+    }
+    if lower.contains("just now")
+        || lower.contains("yesterday")
+        || lower.contains("today")
+        || lower.contains("tomorrow")
+    {
+        return true;
+    }
+    // `<number> <unit> ago` and compact `<number><unit> ago` (`4h ago`,
+    // `35m ago`, `2d ago`).
+    let mut prev: Option<&str> = None;
+    let mut prev2: Option<&str> = None;
+    for tok in lower.split(|c: char| !c.is_ascii_alphanumeric()) {
+        if tok.is_empty() {
+            continue;
+        }
+        if tok == "ago" {
+            if let Some(p) = prev {
+                if is_time_unit(p) {
+                    if let Some(pp) = prev2 {
+                        if is_short_number(pp) {
+                            return true;
+                        }
+                    }
+                }
+                if let Some(unit) = compact_rel_unit(p) {
+                    if is_time_unit(unit) {
+                        return true;
+                    }
+                }
+            }
+        }
+        prev2 = prev;
+        prev = Some(tok);
+    }
+    false
+}
+
+/// Relative-time units as they appear in `ago` phrases (singular/plural).
+fn is_time_unit(tok: &str) -> bool {
+    matches!(
+        tok,
+        "s" | "sec"
+            | "secs"
+            | "second"
+            | "seconds"
+            | "m"
+            | "min"
+            | "mins"
+            | "minute"
+            | "minutes"
+            | "h"
+            | "hr"
+            | "hrs"
+            | "hour"
+            | "hours"
+            | "d"
+            | "day"
+            | "days"
+            | "w"
+            | "wk"
+            | "wks"
+            | "week"
+            | "weeks"
+            | "mo"
+            | "mos"
+            | "month"
+            | "months"
+            | "y"
+            | "yr"
+            | "yrs"
+            | "year"
+            | "years"
+    )
+}
+
+fn is_short_number(tok: &str) -> bool {
+    !tok.is_empty() && tok.len() <= 4 && tok.bytes().all(|b| b.is_ascii_digit())
+}
+
+/// Split a compact token like `4h` / `35m` / `2d` into its unit suffix.
+fn compact_rel_unit(tok: &str) -> Option<&str> {
+    let digits = tok.bytes().take_while(u8::is_ascii_digit).count();
+    if digits == 0 || digits == tok.len() || digits > 4 {
+        return None;
+    }
+    Some(&tok[digits..])
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::persona::PersonaProfile;
+
+    #[test]
+    fn wka146_time_derived_detector_flags_relative_times() {
+        for t in [
+            "published 4h ago",
+            "2h ago",
+            "35m ago",
+            "5 minutes ago",
+            "2 days ago",
+            "1 yr ago",
+            "posted just now",
+            "yesterday",
+        ] {
+            assert!(text_looks_time_derived(t), "should flag: {t:?}");
+        }
+        for t in [
+            "Hello world",
+            "the team went away two weeks earlier",
+            "a while ago the plan changed",
+            "today's forecast is sunny", // flagged by 'today' cue — documented over-inclusion
+        ] {
+            let flagged = text_looks_time_derived(t);
+            // The last case is the documented coarse over-inclusion.
+            if t.contains("today") {
+                assert!(flagged, "today cue is coarse by design");
+            } else {
+                assert!(!flagged, "should not flag: {t:?}");
+            }
+        }
+        assert!(!text_looks_time_derived(""));
+    }
+
 
     #[test]
     fn w413a_scrape_viewport_derivation_is_consistent_for_all_profiles() {
