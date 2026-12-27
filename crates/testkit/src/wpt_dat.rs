@@ -339,9 +339,19 @@ pub struct DatConfig {
 
 impl Default for DatConfig {
     fn default() -> Self {
+        // KYVELIX-WKA105: root-derived, never CWD-derived.
+        Self::for_root(crate::wpt_paths::derive_wpt_root_lossy())
+    }
+}
+
+impl DatConfig {
+    /// KYVELIX-WKA105: a config anchored to an ALREADY resolved corpus root
+    /// (no derivation, no CWD lookup). Used by the `--dat` mode of
+    /// `kyvelix-wpt` once it has resolved `--wpt-root`.
+    pub fn for_root(root: PathBuf) -> Self {
         Self {
-            dat_path: PathBuf::from("third_party/wpt/html/syntax/parsing/resources"),
-            baseline_path: PathBuf::from("tests/wpt/dat-baseline.json"),
+            dat_path: root.join("html/syntax/parsing/resources"),
+            baseline_path: crate::wpt_paths::default_meta_path(&root, "dat-baseline.json"),
             update_baseline: false,
             verbose: false,
             max_cases: None,
@@ -384,6 +394,9 @@ struct CdpSession {
     session_id: String,
     target_id: String,
     child: Option<std::process::Child>,
+    /// KYVELIX-WKA62: PGID of the engine (== its PID) for the deterministic
+    /// process-group reap in `Drop`.
+    pgid: Option<i32>,
 }
 
 type WsStream = tokio_tungstenite::WebSocketStream<
@@ -429,17 +442,34 @@ fn engine_spawn_arg(engine_bin: &str, port: u16) -> String {
 impl CdpSession {
     /// Spawn the engine, connect CDP, create+attach a target, inject the harness.
     async fn start(engine_bin: &str, port: u16) -> Result<Self> {
-        // Fail fast if a stale engine holds the port.
-        if std::net::TcpListener::bind(("127.0.0.1", port)).is_err() {
-            anyhow::bail!("CDP port {} already bound — stale engine?", port);
+        // KYVELIX-WKA62: reuse-aware, bounded wait instead of a plain std bind.
+        // The old probe aborted on a `TIME_WAIT` residue left by the previous
+        // `.dat` file's engine (std does not set SO_REUSEADDR; the engine's
+        // tokio listener does), so back-to-back files could not run.
+        match crate::port_guard::wait_listenable(port, crate::port_guard::release_budget()).await {
+            Ok(_) => {}
+            Err(crate::port_guard::PortBusy::InUse) => {
+                let who = crate::port_guard::find_listener(port)
+                    .map(|h| h.describe())
+                    .unwrap_or_else(|| "an unidentified process".to_string());
+                anyhow::bail!(
+                    "CDP port {} is held by {} after the release budget — free it or set \
+                     KYVELIX_WPT_CDP_PORT",
+                    port,
+                    who
+                );
+            }
+            Err(e) => anyhow::bail!("CDP port {} unusable: {}", port, e),
         }
-        let mut child = Command::new("bash")
+        let mut spawn = Command::new("bash");
+        spawn
             .arg("-c")
             .arg(engine_spawn_arg(engine_bin, port))
             .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
+            .stderr(Stdio::piped());
+        let mut child = crate::port_guard::spawn_engine_in_group(&mut spawn)
             .context("spawn kyvelix")?;
+        let pgid = Some(child.id() as i32);
         let stdout = child.stdout.take().context("no stdout")?;
         let reader = std::io::BufReader::new(stdout);
         let (tx, rx) = std::sync::mpsc::channel::<std::io::Result<String>>();
@@ -456,8 +486,7 @@ impl CdpSession {
             let remaining = match deadline.checked_duration_since(Instant::now()) {
                 Some(r) => r,
                 None => {
-                    let _ = child.kill();
-                    let _ = child.wait();
+                    crate::port_guard::reap_engine(&mut child, pgid);
                     anyhow::bail!("timeout waiting for CDP ready");
                 }
             };
@@ -471,13 +500,11 @@ impl CdpSession {
                     }
                 }
                 Ok(Err(e)) => {
-                    let _ = child.kill();
-                    let _ = child.wait();
+                    crate::port_guard::reap_engine(&mut child, pgid);
                     anyhow::bail!("engine stdout error: {}", e);
                 }
                 Err(_) => {
-                    let _ = child.kill();
-                    let _ = child.wait();
+                    crate::port_guard::reap_engine(&mut child, pgid);
                     anyhow::bail!("timeout waiting for CDP ready");
                 }
             }
@@ -497,6 +524,7 @@ impl CdpSession {
             session_id: String::new(),
             target_id: String::new(),
             child: Some(child),
+            pgid,
         };
 
         // Enable browser-level domains.
@@ -614,8 +642,8 @@ impl Drop for CdpSession {
             });
         }
         if let Some(mut child) = self.child.take() {
-            let _ = child.kill();
-            let _ = child.wait();
+            // KYVELIX-WKA62: deterministic group reap (exact PGID == PID).
+            crate::port_guard::reap_engine(&mut child, self.pgid.take());
         }
     }
 }
