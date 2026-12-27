@@ -197,14 +197,41 @@ pub struct VisDecl<'a> {
     pub important: bool,
 }
 
-/// A top-level style rule carrying `display` and/or `visibility`.
-/// `display`/`visibility` hold the last winning declaration of that property
-/// in the block (normal CSS declaration-block order).
+/// A top-level style rule carrying `display`, `visibility` and/or
+/// `content-visibility`. Each field holds the winning declaration of that
+/// property in the block (`!important` first, then declaration order).
+///
+/// KYVELIX-WKA16: `content-visibility: hidden` skips the element's *contents*
+/// in Chrome (its text is not rendered, and `innerText` does not include it),
+/// so a sheet carrying only that declaration used to look inert to the scan.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct VisRule<'a> {
     pub selectors: SmallVec<[VisSelector<'a>; 1]>,
     pub display: Option<VisDecl<'a>>,
     pub visibility: Option<VisDecl<'a>>,
+    pub content_visibility: Option<VisDecl<'a>>,
+}
+
+impl VisRule<'_> {
+    /// True when this rule removes the element's **subtree** from rendering
+    /// (`display: none` / `content-visibility: hidden`); `visibility: hidden`
+    /// only hides the element's own text and is excluded here because a
+    /// descendant may set `visibility: visible`.
+    pub fn hides_subtree(&self) -> bool {
+        self.display.as_ref().is_some_and(|d| d.value.eq_ignore_ascii_case("none"))
+            || self
+                .content_visibility
+                .as_ref()
+                .is_some_and(|d| d.value.eq_ignore_ascii_case("hidden"))
+    }
+
+    /// True when any declaration in this rule can hide text.
+    pub fn hides_text(&self) -> bool {
+        self.hides_subtree()
+            || self.visibility.as_ref().is_some_and(|d| {
+                d.value.eq_ignore_ascii_case("hidden") || d.value.eq_ignore_ascii_case("collapse")
+            })
+    }
 }
 
 /// Extract top-level style rules that declare `display` or `visibility`
@@ -465,7 +492,8 @@ fn scan_vis_block<'a>(
             i = body_end + 1;
             continue;
         }
-        let Some((body_end, display, visibility, nested)) = scan_vis_rule_body(css, body_start)
+        let Some((body_end, display, visibility, content_visibility, nested)) =
+            scan_vis_rule_body(css, body_start)
         else {
             break;
         };
@@ -473,7 +501,9 @@ fn scan_vis_block<'a>(
             res.nested_unresolved = true;
         }
         i = body_end + 1;
-        if prelude.is_empty() || (display.is_none() && visibility.is_none()) {
+        if prelude.is_empty()
+            || (display.is_none() && visibility.is_none() && content_visibility.is_none())
+        {
             continue;
         }
         let mut selectors: SmallVec<[VisSelector<'_>; 1]> = SmallVec::new();
@@ -501,6 +531,7 @@ fn scan_vis_block<'a>(
             selectors,
             display,
             visibility,
+            content_visibility,
         });
     }
 }
@@ -624,11 +655,19 @@ pub fn has_nested_rules(css: &str) -> bool {
 }
 
 /// One pass over a rule body: finds the matching close brace AND the winning
-/// `display` / `visibility` declarations (skipping nested rule blocks).
+/// `display` / `visibility` / `content-visibility` declarations (skipping
+/// nested rule blocks).
+#[allow(clippy::type_complexity)]
 fn scan_vis_rule_body<'a>(
     css: &'a str,
     body_start: usize,
-) -> Option<(usize, Option<VisDecl<'a>>, Option<VisDecl<'a>>, bool)> {
+) -> Option<(
+    usize,
+    Option<VisDecl<'a>>,
+    Option<VisDecl<'a>>,
+    Option<VisDecl<'a>>,
+    bool,
+)> {
     let b = css.as_bytes();
     let n = b.len();
     let mut depth = 1usize;
@@ -637,6 +676,7 @@ fn scan_vis_rule_body<'a>(
     let mut seg_start = body_start;
     let mut display = None;
     let mut visibility = None;
+    let mut content_visibility = None;
     let mut nested = false;
     let mut i = body_start;
     while i < n {
@@ -692,9 +732,14 @@ fn scan_vis_rule_body<'a>(
                 depth -= 1;
                 if depth == 0 {
                     if seg_start < i {
-                        parse_vis_decl(&css[seg_start..i], &mut display, &mut visibility);
+                        parse_vis_decl(
+                            &css[seg_start..i],
+                            &mut display,
+                            &mut visibility,
+                            &mut content_visibility,
+                        );
                     }
-                    return Some((i, display, visibility, nested));
+                    return Some((i, display, visibility, content_visibility, nested));
                 }
                 if depth == 1 {
                     seg_start = i + 1;
@@ -702,7 +747,12 @@ fn scan_vis_rule_body<'a>(
                 i += 1;
             }
             b';' if depth == 1 && paren == 0 => {
-                parse_vis_decl(&css[seg_start..i], &mut display, &mut visibility);
+                parse_vis_decl(
+                    &css[seg_start..i],
+                    &mut display,
+                    &mut visibility,
+                    &mut content_visibility,
+                );
                 seg_start = i + 1;
                 i += 1;
             }
@@ -786,8 +836,10 @@ fn parse_vis_decl<'a>(
     seg: &'a str,
     display: &mut Option<VisDecl<'a>>,
     visibility: &mut Option<VisDecl<'a>>,
+    content_visibility: &mut Option<VisDecl<'a>>,
 ) {
-    // W467A: fast reject — only `display`/`visibility` start with d/D/v/V.
+    // W467A: fast reject — only `display`/`visibility`/`content-visibility`
+    // start with d/D/v/V/c/C (WKA16 added content-visibility).
     let sb = seg.as_bytes();
     let mut k = 0usize;
     while k < sb.len() && sb[k].is_ascii_whitespace() {
@@ -797,7 +849,7 @@ fn parse_vis_decl<'a>(
         return;
     }
     let first = sb[k];
-    if !(first == b'd' || first == b'D' || first == b'v' || first == b'V') {
+    if !matches!(first, b'd' | b'D' | b'v' | b'V' | b'c' | b'C') {
         return;
     }
     let Some(colon) = find_vis_colon(seg) else {
@@ -806,7 +858,9 @@ fn parse_vis_decl<'a>(
     let prop = seg[..colon].trim();
     let is_display = prop.eq_ignore_ascii_case("display");
     let is_visibility = !is_display && prop.eq_ignore_ascii_case("visibility");
-    if !is_display && !is_visibility {
+    let is_content_visibility =
+        !is_display && !is_visibility && prop.eq_ignore_ascii_case("content-visibility");
+    if !is_display && !is_visibility && !is_content_visibility {
         return;
     }
     let mut value = seg[colon + 1..].trim();
@@ -824,7 +878,13 @@ fn parse_vis_decl<'a>(
         return;
     }
     let decl = VisDecl { value, important };
-    let slot = if is_display { display } else { visibility };
+    let slot = if is_display {
+        display
+    } else if is_visibility {
+        visibility
+    } else {
+        content_visibility
+    };
     // Declaration-block winner: later wins unless an earlier `!important`
     // already won against a normal declaration.
     if let Some(prev) = slot {
@@ -1276,6 +1336,28 @@ mod tests {
         let imp = rules[2].display.unwrap();
         assert_eq!(imp.value, "block");
         assert!(imp.important);
+    }
+
+    /// KYVELIX-WKA16: `content-visibility: hidden` skips the element's
+    /// contents in Chrome, so the scan must report it (it used to be dropped:
+    /// the property matched neither `display` nor `visibility`).
+    #[test]
+    fn wka16_vis_scan_content_visibility() {
+        let css = ".cv { content-visibility: hidden } \
+                   .both { display: none; content-visibility: hidden } \
+                   .x { color: red } \
+                   .y { content-visibility: auto }";
+        let rules = scan_visibility_rules(css);
+        assert_eq!(rules.len(), 3, "{rules:?}");
+        assert_eq!(rules[0].content_visibility.unwrap().value, "hidden");
+        assert!(rules[0].display.is_none() && rules[0].visibility.is_none());
+        assert!(rules[0].hides_subtree() && rules[0].hides_text());
+        assert!(rules[1].hides_subtree());
+        assert_eq!(rules[2].content_visibility.unwrap().value, "auto");
+        assert!(!rules[2].hides_subtree() && !rules[2].hides_text());
+        // `visibility: hidden` hides text but not the subtree.
+        let vis = scan_visibility_rules(".v { visibility: hidden }");
+        assert!(vis[0].hides_text() && !vis[0].hides_subtree());
     }
 
     #[test]
