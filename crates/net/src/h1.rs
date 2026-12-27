@@ -253,6 +253,21 @@ impl Request {
             raw.push_str(h);
             raw.push_str("\r\n");
         }
+        // KYVELIX-WKA29: Chrome 131 writes `Connection: keep-alive` as the
+        // SECOND header of every direct HTTP/1.1 request — on a fresh socket
+        // and on a pooled one, over both `http://` and `https://`. Captured on
+        // the wire from Chrome-for-Testing 131.0.6778.204 against the WKA29
+        // TLS fixture (`crates/net/tests/identity/reference/chrome131-identity.json`,
+        // `h1.header_order`) and already recorded positionally in
+        // `tests/fixtures/request-will-be-sent/wire-order.json`
+        // (`Host, Connection, ...`). Omitting it made our head diverge at the
+        // second header of every H1 request. A caller that sets its own
+        // `Connection` (e.g. `close`, or the WebSocket upgrade — which builds
+        // its head separately) is left untouched, and proxied absolute-form
+        // requests keep Chrome's `Proxy-Connection` shape instead.
+        if !self.absolute_form && !headers.contains("Connection") {
+            raw.push_str("Connection: keep-alive\r\n");
+        }
         if generated_cl {
             raw.push_str("Content-Length: ");
             raw.push_str(&self.body.len().to_string());
