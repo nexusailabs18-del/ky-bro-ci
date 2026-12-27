@@ -1,4 +1,5 @@
-use std::path::PathBuf;
+use std::ffi::OsStr;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use anyhow::Result;
@@ -104,6 +105,27 @@ impl BootContext {
                     .as_ref()
                     .map(|p| format!(" from {}", p.display()))
                     .unwrap_or_else(|| " from <profile-dir>/backend-map.json".to_string())
+            );
+        }
+
+        // KYVELIX-WKA153: `--profile-dir` is not a session store, and an
+        // operator must not be left believing it is one. The engine reads only
+        // `<profile-dir>/backend-map.json` from it; page cookies live in the
+        // per-target network cookie jar (`cdp`'s `NetState`) and are never
+        // written back, so a restart on the same directory restores nothing
+        // (WKA145 §6.2: 0 cookies restored, directory left empty). The durable
+        // path is `kyvelix scrape --session-dir`, whose child engine is handed
+        // `KYVELIX_STORAGE_DIR` — so the note is suppressed exactly when that
+        // variable is present (i.e. this process is a session-run child).
+        if let Some(dir) = profile_dir_without_session(
+            cli.profile_dir.as_deref(),
+            std::env::var_os(stor::STORAGE_DIR_ENV).as_deref(),
+        ) {
+            tracing::warn!(
+                "--profile-dir {} is not a session store: page cookies are NOT persisted \
+                 across restarts (WKA145 §6.2 measured 0 restored and an empty directory). \
+                 Durable per-host sessions use `kyvelix scrape --session-dir DIR`.",
+                dir.display()
             );
         }
 
@@ -253,6 +275,25 @@ fn force_backend_from(js_backend: &str) -> Option<BackendKind> {
     }
 }
 
+/// KYVELIX-WKA153: the `--profile-dir` given *without* a durable session
+/// storage root — the case that deserves a startup note.
+///
+/// Returns the directory to warn about, or `None` when there is nothing to say:
+/// no `--profile-dir` at all (default boot), or `KYVELIX_STORAGE_DIR` is set,
+/// which is exactly what `kyvelix scrape --session-dir` hands its child engine
+/// (`scrape::engine::Launch::storage_dir`) so that run *is* durable. The empty
+/// value is treated as unset, matching `stor`'s own `env_storage_dir`.
+fn profile_dir_without_session<'a>(
+    profile_dir: Option<&'a Path>,
+    storage_dir_env: Option<&OsStr>,
+) -> Option<&'a Path> {
+    let dir = profile_dir?;
+    match storage_dir_env {
+        Some(v) if !v.is_empty() => None,
+        _ => Some(dir),
+    }
+}
+
 /// KYVELIX-W244A: resolve `--profile` to a [`fp::persona::PersonaProfile`].
 ///
 /// The error message lists every valid profile so a typo is self-correcting.
@@ -272,6 +313,40 @@ fn resolve_persona_profile(name: &str) -> Result<fp::persona::PersonaProfile, St
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // KYVELIX-WKA153: `--profile-dir` is not a persistence mechanism, so the
+    // startup note must fire exactly when an operator could believe otherwise.
+    #[test]
+    fn a_profile_dir_alone_gets_the_not_a_session_note() {
+        let dir = Path::new("/var/lib/kyvelix/profile");
+        assert_eq!(profile_dir_without_session(Some(dir), None), Some(dir));
+        // An empty value is "unset" (stor treats it the same way).
+        assert_eq!(
+            profile_dir_without_session(Some(dir), Some(OsStr::new(""))),
+            Some(dir)
+        );
+    }
+
+    #[test]
+    fn the_note_is_suppressed_when_a_session_storage_root_is_present() {
+        let dir = Path::new("/var/lib/kyvelix/profile");
+        assert_eq!(
+            profile_dir_without_session(
+                Some(dir),
+                Some(OsStr::new("/srv/sessions/example.com/storage"))
+            ),
+            None
+        );
+    }
+
+    #[test]
+    fn a_default_boot_has_nothing_to_say() {
+        assert_eq!(profile_dir_without_session(None, None), None);
+        assert_eq!(
+            profile_dir_without_session(None, Some(OsStr::new("/srv/sessions/x/storage"))),
+            None
+        );
+    }
 
     #[test]
     fn auto_forces_no_backend() {

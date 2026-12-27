@@ -55,6 +55,10 @@ pub mod jobs;
 /// deterministic panic. Compiled out entirely in release builds.
 #[cfg(debug_assertions)]
 mod liveness;
+/// KYVELIX-WKA13 — the engine memory guard: one hostile page must not be
+/// able to allocate the engine (or the host) to death. Budget knob is
+/// `KYVELIX_JS_MEMORY_LIMIT_MB` (default 1024 MiB on the engine path).
+pub mod mem_guard;
 pub mod modules;
 pub mod prelude_disk;
 pub mod profile;
@@ -67,6 +71,9 @@ pub mod snapshot;
 /// `make test262`. CLI: `src/bin/jsrt-test262.rs`.
 pub mod test262;
 pub mod selector;
+/// KYVELIX-WKA55 — sliced page-JS evaluation + plateau probe hook (see the
+/// module docs for the cdp contract).
+pub mod slice;
 pub mod value;
 pub mod workers;
 /// KYVELIX-W737A — per-world QuickJS allocator (`JS_NewRuntime2` +
@@ -76,6 +83,8 @@ pub mod world_alloc;
 
 pub use context::{Context, EvalOutcome, ExceptionInfo, StackFrame};
 pub use classify::{ClassifiedError, JsErrorClassify};
+/// KYVELIX-WKA55 — plateau probe hook types.
+pub use slice::{SliceControl, SliceOutcome, SliceProbe, SliceVerdict};
 #[cfg(feature = "backend-v8")]
 pub use fallback::{ActiveBackend, FallbackEval, FallbackRuntime};
 pub use function::{eval_script_host, HostError, HostFn, HostFnJs, HostJsError};

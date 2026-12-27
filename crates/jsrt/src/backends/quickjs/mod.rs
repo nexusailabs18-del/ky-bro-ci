@@ -64,21 +64,26 @@ impl JsEngine for QuickJsEngine {
         // KYVELIX-W64-GC: resolve the engine-agnostic `None`s against the
         // engine path's defaults instead of passing `0` (which means
         // *unlimited memory* and *no stack guard* to QuickJS — an unguarded
-        // deep recursion segfaults the whole process). Memory stays
-        // unlimited by default (a cap buys no RSS reduction for
-        // well-behaved pages; see `runtime::engine_default_memory_limit`),
-        // but the stack guard and the `KYVELIX_JS_*` env overrides now
-        // behave as documented.
+        // deep recursion segfaults the whole process). KYVELIX-WKA13: the
+        // engine-path memory default is now a 1 GiB per-page budget (was
+        // unlimited) so a hostile page cannot OOM the host; override with
+        // `KYVELIX_JS_MEMORY_LIMIT_MB`.
+        let memory_limit = options
+            .memory_limit
+            .unwrap_or_else(crate::runtime::engine_default_memory_limit);
         let rt = Runtime::with_options(crate::runtime::RuntimeOptions {
-            memory_limit: options
-                .memory_limit
-                .unwrap_or_else(crate::runtime::engine_default_memory_limit),
+            memory_limit,
             max_stack_size: options
                 .max_stack_size
                 .unwrap_or_else(crate::runtime::engine_default_max_stack_size),
             can_block: false,
         })
         .map_err(|e| JsError::Engine(e.to_string()))?;
+        // KYVELIX-WKA13: name the effective engine memory budget once per
+        // runtime when `KYVELIX_MEM_GUARD_LOG=1` (silent otherwise).
+        if memory_limit > 0 {
+            crate::mem_guard::note_limit("quickjs", memory_limit);
+        }
         // KYVELIX-W83A: engine-path default ON — page scripts parsed here get
         // property-level source locs so Error.stack matches Chrome/V8
         // (fingerprint probes read error.stack line:col). `Runtime::new()`
@@ -444,6 +449,28 @@ impl QuickJsContext {
             Err(e) => Err(e.to_envelope()),
         }
     }
+
+    /// KYVELIX-WKA55: sliced evaluation with a native plateau probe.
+    pub fn eval_sliced(
+        &self,
+        code: &str,
+        filename: &str,
+        ceiling: Option<std::time::Duration>,
+        control: &crate::slice::SliceControl,
+    ) -> crate::slice::SliceOutcome<Box<dyn JsValueHandle>, JsError> {
+        self.inner
+            .eval_sliced(code, filename, ceiling, control)
+            .map(|v| Box::new(QuickJsValueHandle { inner: v }) as Box<dyn JsValueHandle>)
+            .map_err(convert_exception)
+    }
+
+    /// KYVELIX-WKA55: sliced microtask drain with a native plateau probe.
+    pub fn run_jobs_sliced(
+        &self,
+        control: &crate::slice::SliceControl,
+    ) -> Result<usize, JsError> {
+        self.inner.run_jobs_sliced(control).map_err(convert_exception)
+    }
 }
 
 /// QuickJS value handle wrapper.
@@ -533,6 +560,13 @@ impl JsValueHandle for QuickJsValueHandle {
 }
 
 impl QuickJsValueHandle {
+    /// KYVELIX-WKA55: wrap an owned `JsValue` (sliced-eval success path in
+    /// `crate::slice::eval_sliced` when the concrete context is a bare
+    /// `Context`).
+    pub fn wrap(inner: JsValue) -> Self {
+        Self { inner }
+    }
+
     /// KYVELIX-W470A: wrap an owned raw value (host-fn trampoline args).
     pub(crate) fn from_raw(ctx: std::ptr::NonNull<ffi::JSContext>, raw: ffi::JSValue) -> Self {
         Self {
