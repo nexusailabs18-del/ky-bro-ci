@@ -11387,14 +11387,16 @@ impl Dispatcher {
                 // flag was on and the page had a same-org sheet, so a page
                 // tier-0 was about to escalate still paid for every sheet
                 // (measured: 200.9 ms and one fetch for 22 visible chars on
-                // an escalating shell). The plan only *removes* text, so a
-                // document that is already insufficient on the unplanned DOM
-                // cannot become sufficient by hiding more of itself: compute
-                // that verdict from the extraction WKA27 would take anyway
-                // and refuse the fetch when it says "escalate".
+                // an escalating shell). Hiding only *removes* text, so the
+                // fetch is worth paying for only when the unplanned verdict is
+                // a reason hiding can still act on (the set below). The
+                // size/ratio/payload/marker/selector reasons cannot be
+                // repaired by hiding; `block-shape` and
+                // `unresolved:placeholder` can, because hiding removes the
+                // offending text.
                 let __wka163_fetch_candidate =
                     nf::vis_fetch_enabled() && phase_ok && !external.is_empty();
-                let __wka163_pre_ok = if __wka163_fetch_candidate {
+                let __wka163_pre_fetch_worthwhile = if __wka163_fetch_candidate {
                     let __wka163_opts = dom::NativeExtractOptions {
                         base_url: Some(final_url.to_string()),
                         ..Default::default()
@@ -11421,7 +11423,17 @@ impl Dispatcher {
                                 }
                             }
                             __wka163_pre_ext = Some(Arc::new(ext));
-                            verdict.sufficient()
+                            // Fetch only for verdicts hiding can repair, plus
+                            // the skip verdicts themselves (the fetch prunes
+                            // hidden text). Enum-matched, not string-matched,
+                            // so a reason-string edit cannot silently flip this.
+                            matches!(
+                                verdict,
+                                nf::GateVerdict::Sufficient
+                                    | nf::GateVerdict::SufficientPayload
+                                    | nf::GateVerdict::Interstitial
+                                    | nf::GateVerdict::UnresolvedPlaceholder
+                            )
                         }
                         // Fail closed: no extraction, no verdict, no fetch.
                         Err(_) => false,
@@ -11429,7 +11441,7 @@ impl Dispatcher {
                 } else {
                     false
                 };
-                let want_fetch = __wka163_fetch_candidate && __wka163_pre_ok;
+                let want_fetch = __wka163_fetch_candidate && __wka163_pre_fetch_worthwhile;
                 let within_cap = external.len() <= max;
                 // No fetch when the cascade can never be complete (a foreign
                 // sheet is unreadable) and partial application is off: the
@@ -11451,7 +11463,7 @@ impl Dispatcher {
                     Some("same-org-over-cap")
                 } else if external.is_empty() && foreign > 0 {
                     Some("foreign-only")
-                } else if __wka163_fetch_candidate && !__wka163_pre_ok {
+                } else if __wka163_fetch_candidate && !__wka163_pre_fetch_worthwhile {
                     // WKA163: the page escalates, so it must not pay for a
                     // cascade it will not use.
                     Some("tier0-escalate")
