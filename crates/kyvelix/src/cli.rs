@@ -1,9 +1,17 @@
 use clap::Parser;
 use std::path::PathBuf;
 
+use crate::scrape::ScrapeCommand;
+
 #[derive(Parser, Debug, Clone)]
 #[command(name = "kyvelix", version, about = "KYVELIX Browser Engine")]
 pub struct Cli {
+    /// KYVELIX-WKA39: optional operator subcommand. With no subcommand the
+    /// binary boots the CDP engine exactly as before; `kyvelix scrape …`
+    /// runs the first-class scrape loop and never starts the server.
+    #[command(subcommand)]
+    pub command: Option<ScrapeCommand>,
+
     #[arg(long, short = 'p', default_value = "9222")]
     pub remote_debugging_port: u16,
 
@@ -34,9 +42,19 @@ pub struct Cli {
     )]
     pub profile: String,
 
-    /// Profile directory: persisted-state root. Also the fallback location
-    /// for the per-origin JS backend map — `<profile-dir>/backend-map.json`
-    /// is loaded when `--backend-map` is omitted (KYVELIX-W72A/W251A).
+    /// Profile directory: engine-side profile root. The engine reads exactly
+    /// one thing from it — the per-origin JS backend map, loaded from
+    /// `<profile-dir>/backend-map.json` when `--backend-map` is omitted
+    /// (KYVELIX-W72A/W251A).
+    ///
+    /// KYVELIX-WKA153: this is **not** a session store. Page cookies live in
+    /// the per-target network cookie jar (`cdp`'s `NetState`) and are never
+    /// written back here, so an engine restarted on the same `--profile-dir`
+    /// starts with an empty jar — WKA145 §6.2 measured **0 cookies restored**
+    /// and a directory left **empty**. Durable per-host sessions (cookies,
+    /// `localStorage`, `sessionStorage`, IndexedDB) are
+    /// `kyvelix scrape --session-dir DIR`: its child engine is handed
+    /// `KYVELIX_STORAGE_DIR` and the CLI writes the cookie jar itself.
     #[arg(long, value_name = "DIR")]
     pub profile_dir: Option<PathBuf>,
 

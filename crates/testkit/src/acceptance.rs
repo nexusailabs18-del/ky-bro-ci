@@ -133,6 +133,8 @@ impl Structured {
             status: self.status.clamp(0, u16::MAX as i64) as u16,
             sample: self.sample.clone(),
             error: self.error.clone(),
+            // KYVELIX-WKA43: no cookie/script/DOM witness on this path.
+            waf: crate::waf::WafSignals::default(),
         }
     }
 
