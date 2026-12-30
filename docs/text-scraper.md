@@ -315,9 +315,14 @@ only **4/13** sites fetch any sheet and **2/13** change text. Two operator traps
 (a) **an EMPTY `KYVELIX_VIS_FETCH_CSS=` reads as ON** — only `0/false/no/off`
 disable it, so use `env -u KYVELIX_VIS_FETCH_CSS`; (b) sheets are currently read
 **before** the tier-0 verdict, so **tier-0-skipped pages pay too** (13/13 sites
-answer `stop_reason=tier0`, `text_source=frozen`, `live_chars=0` in both arms —
-the flag only delays the frozen reply; the ordering fix is **pending in WKA163**,
-not landed). What survives from the older campaign is its *shape*: the fetched
+answer `stop_reason=tier0`, `text_source=frozen`, `live_chars=0` in both arms).
+On those pages the fetch **changes** the frozen reply — it drops sheet-hidden
+text (`tools/vis-fixtures/tier0-hides.html`: 16,942 → **16,820** chars) — while a
+page that **escalates** pays it for nothing (22 chars in both arms, **+200.8 ms**).
+Gating the fetch on the tier-0 verdict — **not** reordering it past extraction,
+which would lose that sheet-hidden text — is **WKA163, not landed**.
+
+What survives from the older campaign is its *shape*: the fetched
 cascade moves `tier0_chars` and the **pre-ready** reply (wiki 14,502 → 9,931 ch)
 and is **inert on any post-ready extract** — because the text freeze only prefers
 tier-0 when it is *longer* (`dispatch.rs if live_chars < st.tier0_chars`); on the

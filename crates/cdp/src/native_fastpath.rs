@@ -168,11 +168,13 @@ pub fn css_can_hide(doc: &dom::Document) -> bool {
 //   test; measured on the 13-site set the change moves github from
 //   `foreign-only` to `over-cap` — its 31 distinct sheets exceed the cap — so
 //   it recovers no text on that corpus by itself. See `wka163-report.md`.)
-// * **the fetch is opt-in** (`KYVELIX_VIS_FETCH_CSS=1`): measured +335 ms on
-//   wiki (+151 %), +113 ms HN, +102 ms react.dev — above the 5 % TTE budget,
-//   so the shipped default applies only the free inline plan. Enabling it is
-//   worth it whenever Chrome-visible text is the deliverable (wiki precision
-//   0.68 → 0.98 on this artifact).
+// * **the fetch is opt-in** (`KYVELIX_VIS_FETCH_CSS=1`): the old `+335 ms`
+//   cost and `0.68 → 0.98` precision pair are **withdrawn** (WKA162; the
+//   corrected figure is in `docs/text-scraper.md` §3.2), so the shipped default
+//   still applies only the free inline plan. Enabling it is worth it when
+//   Chrome-visible text is the deliverable and the reply is served from the
+//   tier-0/frozen text; on a page that escalates the fetch buys nothing
+//   (`WORKTRACK.md` §4).
 // * **complete-or-nothing** — the CSS cascade is order-sensitive, so a
 //   *partial* sheet set can hide text that a later (unfetched) sheet
 //   re-shows. A plan is applied only when the document's whole screen

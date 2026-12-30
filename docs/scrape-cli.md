@@ -345,8 +345,12 @@ Sheets are currently read **before** the tier-0 verdict is produced, so
 `text_source=frozen`, `live_chars=0` in **both** arms, and wiki/HN/react/kernel
 all pay the fetch while skipping page JS (WKA162 §TIER-0). The flag does **not**
 disturb the tier-0 decision — lane, `stop_reason` and `text_source` are identical
-A-vs-B on **13/13** sites; it only **delays the frozen reply**. The ordering fix
-is **pending in WKA163 — do not assume it has landed**.
+A-vs-B on **13/13** sites. On a tier-0-skipped page the fetch **changes** the
+frozen reply (it drops sheet-hidden text: `tools/vis-fixtures/tier0-hides.html`
+16,942 → **16,820** chars); on a page that **escalates** it buys nothing
+(**22 chars in both arms**, **+200.8 ms**). Gating the fetch on the tier-0
+verdict — **not** reordering it past extraction — is **WKA163, not landed: do
+not assume it has landed**.
 
 **Trap: an empty value reads as ON.** `KYVELIX_VIS_FETCH_CSS=` (empty string)
 is parsed as **enabled** — only `0` / `false` / `no` / `off` disable it. To be

@@ -148,7 +148,7 @@ needs 37–54 s (load 61) for 2.4–2.9 k chars. Raising `KYVELIX_NAV_DEADLINE_M
 to **45,000** did **not** help (11 and 4 chars) — so this is a JS/DOM capability
 gap for Ember, not a deadline. `force_escalate` is **not** the answer here.
 
-### 4.4 wiki 0.678 / github 0.490 — over-inclusion, and `vis_css=1` is inert
+### 4.4 wiki 0.678 / github 0.490 — over-inclusion, and `vis_css=1` is inert on a post-ready extract
 `KYVELIX_VIS_FETCH_CSS=1` was run on **wiki, github, go.dev, usa.gov, svelte**
 (10 arms: 5 on the pin, 5 on the newest artifact `47178e3e…`). Result:
 **precision did not move** — on the pin every arm's `text` sha256 is identical
@@ -273,8 +273,10 @@ convention, not an engine feature.
    **post-ready** extract serves the unchanged text (WKA59 §2/§4; magnitude
    corrected on the pin to 0.85 → 0.88 for +235 ms — WKA162). Make tier-0
    authoritative for skipped targets, or stop advertising the knob to post-ready
-   consumers. The read-before-verdict ordering that makes **skipped** pages pay
-   is being fixed in **WKA163** (pending).
+   consumers. The read-before-verdict ordering that makes **escalating** pages pay
+   for nothing is the WKA163 defect; the fix is to gate the fetch on the tier-0
+   verdict, **not** to reorder it past extraction (that would lose the
+   sheet-hidden text on a tier-0 page) — **pending, not landed**.
 4. **Inline-boundary separation** — svelte 0.53 recall from fused words
    (`SvelteSvelteKitCLIAI`) with no stylesheet; insert a boundary at inline
    element transitions.
