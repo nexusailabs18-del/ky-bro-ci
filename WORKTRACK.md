@@ -82,22 +82,39 @@ hiding more of itself. Evidence:
 | 52783558542 | `ci/wka163-test-only` (test without the gate) | **failure, by design** — `wka163_escalating_page_fetches_zero_sheets … FAILED`, `WKA163: escalating page paid for a sheet it cannot use: {… "live_chars":10, "skipped":false, "sufficient":false …}` |
 
 The failing run is the important one: it shows the test detects the defect rather
-than passing vacuously. Merging the gate is a review decision, not a measurement
-question — and the placeholder case is now **measured by test, not argued**:
-`crates/cdp/tests/wka163_hidden_placeholder.rs` pins it. A page whose unplanned
-text is sufficient by size but carries a bare `Loading` slot with a script
-present is `unresolved:placeholder` on the unplanned DOM, so the gate refuses the
-fetch and the page **escalates with zero sheet fetches**; the same page with the
-hiding rule inline (no external sheet) applies the plan and **skips**, proving the
-rule is what flips the verdict. `st.skipped` is computed from the *planned*
-extraction (`dispatch.rs:11829`), so it cannot skip a page whose fetch the gate
-refused.
+than passing vacuously.
+
+**Rev 1 was wrong for the shape verdicts, and rev 2 fixes it.** Rev 1 refused the
+fetch for every non-sufficient verdict. Hiding only removes text, so it can never
+repair the size gates — but it *can* repair the shape gates: `block_shape`
+(`native_fastpath.rs:1430`) and the placeholder arm (`:2296`) return a verdict
+that hiding removes. On those pages the fetch converts an escalation into a skip,
+so rev 1 traded a latency win for coverage on exactly the SPA shells this work is
+about. The rev-2 rule, taken from the check order in `tier0_gate_with` (`:1462`),
+decides on the enum rather than on "insufficient":
+
+| fetch — hiding can still help | refuse — hiding cannot help |
+|---|---|
+| `Sufficient`, `SufficientPayload`, `Interstitial`, `UnresolvedPlaceholder` | `Empty`, `ThinChars`, `ThinRatio`, `PayloadShell`, `UnresolvedMarker`, `UnresolvedSelector` |
+
+`escalating-shell.html` fails at `text-thin:chars`, which is in the refuse set, so
+the measured defect stays fixed. The pair of runs below is the whole argument:
+
+| run | branch | result |
+|---|---|---|
+| 52791090172 | `ci/wka163-gate2` (rev 2) | **success** — `test / cdp` ok; all four directions pass |
+| 52791092807 | `ci/wka163-regress` (rev-2 tests on rev 1) | **failure** — `wka163_fetch_gate_reasons` FAILED at `wka163_fetch_gate.rs:344`, `planned verdict: {… "reason":"unresolved:placeholder", "skipped":false, "sufficient":false, "tier0_chars":1157 …}` |
+
+On rev 1 that page escalated with 1157 chars of text it could have used; on rev 2
+it fetches and skips. Merging rev 2 is a review decision, not a measurement
+question — the 13-site corpus still has not been re-run against either revision.
+
 
 ## 5. Open items
 
 | item | where | state |
 |---|---|---|
-| WKA163 fetch gating | `crates/cdp/src/dispatch.rs` ~11319 | open — measured, design stated in §4, no code change |
+| WKA163 fetch gating | `crates/cdp/src/dispatch.rs` ~11400 | **rev 2 written and CI-verified** on `ci/wka163-gate2` (run 52791090172); not merged, corpus not re-run |
 | github 219 hidden words | `docs/text-scraper.md` | open — sheets are same-org but exceed `KYVELIX_VIS_CSS_MAX` (2) |
 | usa.gov 34 words | `docs/text-scraper.md` | not a bug — `hidden` is set by JS, unreachable at tier-0 |
 | demo2-pipeline | `demos/README.md` | intentionally `PENDING` (scout/fanout frozen) |
