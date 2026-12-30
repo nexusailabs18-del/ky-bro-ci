@@ -63,10 +63,29 @@ Reading:
 - On a **tier-0-answered** page the fetch is not waste: it removed 122 chars of
   sheet-hidden text from the frozen reply, at the sheet's own latency.
 
+The same table reproduces on the `ec2ea31` artifact (run **52774873942**):
+16942 → 16820 at 200.90 / 201.00 ms, and 22 → 22 at 200.83 / 200.91 ms.
+
 So the fix is **not** a reorder of the fetch past the extraction (the plan feeds
 the tier-0 text). The fix is to gate the fetch on the verdict: fetch only when
-the reply will be served from the tier-0/frozen text. Not landed; needs a test
-that pins text parity across both shapes before it can ship.
+the reply will be served from the tier-0/frozen text.
+
+**That gate is written and CI-verified on `ci/wka163-gate` (commit `69c64a4`)**,
+not merged. It decides the sufficiency verdict on the *unplanned* DOM before the
+fetch and refuses the fetch when the page will escalate — sound because the plan
+only removes text, so a document already insufficient cannot become sufficient by
+hiding more of itself. Evidence:
+
+| run | branch | result |
+|---|---|---|
+| 52781333823 | `ci/wka163-gate` | **success — 22 jobs green**, including `test / cdp` → `Running tests/wka163_fetch_gate.rs … 1 passed` |
+| 52783558542 | `ci/wka163-test-only` (test without the gate) | **failure, by design** — `wka163_escalating_page_fetches_zero_sheets … FAILED`, `WKA163: escalating page paid for a sheet it cannot use: {… "live_chars":10, "skipped":false, "sufficient":false …}` |
+
+The failing run is the important one: it shows the test detects the defect rather
+than passing vacuously. Merging the gate is a review decision, not a measurement
+question — the behaviour changes for pages whose placeholder is CSS-hidden (they
+escalate with zero fetch instead of skipping), and that is argued, not yet
+measured on the 13-site corpus.
 
 ## 5. Open items
 
