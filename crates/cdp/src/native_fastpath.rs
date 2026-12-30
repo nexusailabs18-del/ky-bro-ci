@@ -639,7 +639,8 @@ pub struct VisStats {
     /// Some same-org sheets were not fetched (over the cap / fetch failed).
     pub partial: bool,
     /// Why no external sheet was fetched (`disabled`, `block-visual`,
-    /// `no-max`, `over-cap`, `budget`, `foreign-only`, `same-org-over-cap`).
+    /// `no-max`, `over-cap`, `budget`, `foreign-only`, `same-org-over-cap`,
+    /// `tier0-escalate`).
     pub skip: Option<&'static str>,
 }
 

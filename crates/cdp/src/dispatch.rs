@@ -11331,6 +11331,11 @@ impl Dispatcher {
         // decision, so page JS / native DOM / CDP attribute reads never see
         // it. Fast path: no hiding rule ⇒ nothing parsed, nothing mutated.
         let mut __wka36_applied: Option<crate::native_fastpath::VisApplied> = None;
+        // KYVELIX-WKA163: the pre-fetch tier-0 extraction taken to decide
+        // whether this navigation may fetch sheets at all (see the gate
+        // below). WKA27 reuses it when the visibility plan did not mutate
+        // the DOM, so an escalating page pays one walk, not two.
+        let mut __wka163_pre_ext: Option<Arc<dom::NativeExtractionCompact>> = None;
         // KYVELIX-WKA117 (P0-8): the sheet set the plan was built from, kept
         // for the CURRENT document so `native_extract` can rebuild the plan on
         // a later snapshot (see `vis_reapply`).
@@ -11377,7 +11382,54 @@ impl Dispatcher {
                 stats.foreign_sheets = foreign;
                 stats.foreign_hosts = foreign_hosts.join(",");
                 stats.same_org_hosts = vis_host_list(&external);
-                let want_fetch = nf::vis_fetch_enabled() && phase_ok && !external.is_empty();
+                // KYVELIX-WKA163: decide the tier-0 sufficiency gate BEFORE
+                // any sheet fetch. `want_fetch` used to be true whenever the
+                // flag was on and the page had a same-org sheet, so a page
+                // tier-0 was about to escalate still paid for every sheet
+                // (measured: 200.9 ms and one fetch for 22 visible chars on
+                // an escalating shell). The plan only *removes* text, so a
+                // document that is already insufficient on the unplanned DOM
+                // cannot become sufficient by hiding more of itself: compute
+                // that verdict from the extraction WKA27 would take anyway
+                // and refuse the fetch when it says "escalate".
+                let __wka163_fetch_candidate =
+                    nf::vis_fetch_enabled() && phase_ok && !external.is_empty();
+                let __wka163_pre_ok = if __wka163_fetch_candidate {
+                    let __wka163_opts = dom::NativeExtractOptions {
+                        base_url: Some(final_url.to_string()),
+                        ..Default::default()
+                    };
+                    match dom::extract_document_compact(&doc, &__wka163_opts) {
+                        Ok(ext) => {
+                            let sig = nf::signals_from_extraction(&ext, html);
+                            let marker = nf::require_marker();
+                            let mut verdict = nf::tier0_gate_for_text_unresolved(
+                                &sig,
+                                &ext.text,
+                                0,
+                                marker.as_deref(),
+                            );
+                            if verdict.sufficient() {
+                                if let Some(sel) = nf::require_selector() {
+                                    let hit = doc
+                                        .query_selector_all(&sel)
+                                        .map(|v| !v.is_empty())
+                                        .unwrap_or(false);
+                                    if !hit {
+                                        verdict = nf::GateVerdict::UnresolvedSelector;
+                                    }
+                                }
+                            }
+                            __wka163_pre_ext = Some(Arc::new(ext));
+                            verdict.sufficient()
+                        }
+                        // Fail closed: no extraction, no verdict, no fetch.
+                        Err(_) => false,
+                    }
+                } else {
+                    false
+                };
+                let want_fetch = __wka163_fetch_candidate && __wka163_pre_ok;
                 let within_cap = external.len() <= max;
                 // No fetch when the cascade can never be complete (a foreign
                 // sheet is unreadable) and partial application is off: the
@@ -11399,6 +11451,10 @@ impl Dispatcher {
                     Some("same-org-over-cap")
                 } else if external.is_empty() && foreign > 0 {
                     Some("foreign-only")
+                } else if __wka163_fetch_candidate && !__wka163_pre_ok {
+                    // WKA163: the page escalates, so it must not pay for a
+                    // cascade it will not use.
+                    Some("tier0-escalate")
                 } else {
                     None
                 };
@@ -11541,28 +11597,41 @@ impl Dispatcher {
                 .unwrap_or(false)
             && !crate::native_fastpath::html_may_have_scripts(html)
         {
-            let __w431_opts = dom::NativeExtractOptions {
-                base_url: Some(final_url.to_string()),
-                ..Default::default()
-            };
-            match dom::extract_document_compact(&doc, &__w431_opts) {
-                Ok(ext) => {
-                    let css_resolved = !ext.css_visibility_unresolved
-                        || !crate::native_fastpath::css_can_hide(&doc);
-                    __w431_defer = !ext.has_scripts && css_resolved;
-                    if __w431_defer {
-                        __w431_extraction = Some(Arc::new(ext));
-                    } else if __extract && std::env::var_os("KYVELIX_W431A_DEBUG").is_some() {
-                        eprintln!(
-                            "[W431A] defer declined target={} has_scripts={} css_unresolved={}",
-                            target_id, ext.has_scripts, ext.css_visibility_unresolved
-                        );
+            // KYVELIX-WKA163: reuse the pre-fetch gate's extraction when the
+            // visibility plan did not mutate the DOM; otherwise the planned
+            // snapshot must be walked (the plan changed the text).
+            let __w431_owned: Option<Arc<dom::NativeExtractionCompact>> =
+                if __wka36_applied.is_none() && __wka163_pre_ext.is_some() {
+                    __wka163_pre_ext.clone()
+                } else {
+                    let __w431_opts = dom::NativeExtractOptions {
+                        base_url: Some(final_url.to_string()),
+                        ..Default::default()
+                    };
+                    match dom::extract_document_compact(&doc, &__w431_opts) {
+                        Ok(ext) => Some(Arc::new(ext)),
+                        Err(e) => {
+                            if std::env::var_os("KYVELIX_W431A_DEBUG").is_some() {
+                                eprintln!(
+                                    "[W431A] native extraction failed target={} err={}",
+                                    target_id, e
+                                );
+                            }
+                            None
+                        }
                     }
-                }
-                Err(e) => {
-                    if std::env::var_os("KYVELIX_W431A_DEBUG").is_some() {
-                        eprintln!("[W431A] native extraction failed target={} err={}", target_id, e);
-                    }
+                };
+            if let Some(ext) = __w431_owned {
+                let css_resolved = !ext.css_visibility_unresolved
+                    || !crate::native_fastpath::css_can_hide(&doc);
+                __w431_defer = !ext.has_scripts && css_resolved;
+                if __w431_defer {
+                    __w431_extraction = Some(ext);
+                } else if __extract && std::env::var_os("KYVELIX_W431A_DEBUG").is_some() {
+                    eprintln!(
+                        "[W431A] defer declined target={} has_scripts={} css_unresolved={}",
+                        target_id, ext.has_scripts, ext.css_visibility_unresolved
+                    );
                 }
             }
         }
@@ -11621,15 +11690,22 @@ impl Dispatcher {
             let __wka27_ext: Option<Arc<dom::NativeExtractionCompact>> =
                 match __w431_extraction.clone() {
                     Some(e) => Some(e),
-                    None => {
-                        let __wka27_opts = dom::NativeExtractOptions {
-                            base_url: Some(final_url.to_string()),
-                            ..Default::default()
-                        };
-                        dom::extract_document_compact(&doc, &__wka27_opts)
-                            .ok()
-                            .map(Arc::new)
-                    }
+                    // KYVELIX-WKA163: the pre-fetch gate already walked this
+                    // document. Reuse that extraction when the visibility
+                    // plan did not mutate the DOM (an applied plan changes
+                    // the text, so the planned snapshot must be re-read).
+                    None => match __wka163_pre_ext.clone() {
+                        Some(e) if __wka36_applied.is_none() => Some(e),
+                        _ => {
+                            let __wka27_opts = dom::NativeExtractOptions {
+                                base_url: Some(final_url.to_string()),
+                                ..Default::default()
+                            };
+                            dom::extract_document_compact(&doc, &__wka27_opts)
+                                .ok()
+                                .map(Arc::new)
+                        }
+                    },
                 };
             if let Some(ext) = __wka27_ext {
                 // KYVELIX-WKA32: same-origin `<iframe>` text joins the parent
