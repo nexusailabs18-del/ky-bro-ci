@@ -1,19 +1,21 @@
-//! KYVELIX-WKA163: a page that tier-0 escalates must perform ZERO sheet
-//! fetches.
+//! KYVELIX-WKA163 (rev 2) — gate the fetch on the *reason*, not "insufficient".
 //!
-//! Before the gate, `want_fetch` was true whenever `KYVELIX_VIS_FETCH_CSS=1`
-//! and the document carried a same-org `<link rel=stylesheet>`, so a shell that
-//! tier-0 was about to escalate still paid the whole bounded fetch (measured
-//! 200.9 ms and one sheet for 22 visible chars) and then discarded the plan.
-//! The gate decides the tier-0 sufficiency verdict on the *unplanned* DOM
-//! before the fetch and refuses it when the page is going to escalate.
+//! The first gate refused the fetch whenever the unplanned verdict was not
+//! `Sufficient`. That is wrong for the shape gates: hiding can remove an
+//! interstitial phrase (`block-shape`) or a bare placeholder slot
+//! (`unresolved:placeholder`), so the fetch could have turned an escalating
+//! page into a skipping one (the demo1 SPA case). The revised gate fetches when
+//! the unplanned verdict is one hiding can repair, plus `sufficient` itself
+//! (the tier0-hides case the fetch is meant to prune), and refuses only for the
+//! reasons hiding provably cannot change.
 //!
-//! The assertion is a real HTTP hit counter on the stylesheet path. In
-//! extraction mode the page loader does not fetch `<link rel=stylesheet>`
-//! (`dispatch.rs` W376A skips stylesheet synthesis under `__extract`), so any
-//! hit on `/escalating-*.css` is the vis fetch itself.
+//! Four cases:
+//!   1. thin `text-thin:chars` page        -> 0 fetches (the measured defect)
+//!   2. hidden placeholder slot            -> 1 fetch, skipped:true
+//!   3. hidden interstitial phrase         -> 1 fetch, skipped:true
+//!   4. thin page with no sheet            -> 0 fetches, still escalates
 //!
-//! Fails on ec2ea31 (the escalating page fetches once); passes after the gate.
+//! NOT RUN in the lane (no compiler); this file is the measurement.
 
 use std::io::{Read, Write};
 use std::net::TcpListener;
@@ -110,9 +112,10 @@ fn read_head(s: &mut std::net::TcpStream) -> String {
     String::from_utf8_lossy(&buf).to_string()
 }
 
-fn escalating_page(css: &str) -> String {
-    // >4 KiB of markup/script with a few visible chars: ThinChars, escalate.
-    let pad = "<!-- padding for the small-doc gate -->".repeat(180);
+
+fn thin_escalating_page(css: &str) -> String {
+    // 22-ish visible chars + a script: ThinChars, escalate.
+    let pad = "<!-- padding for the small-doc gate -->".repeat(140);
     format!(
         "<!doctype html><html><head><meta charset=\"utf-8\"><title>Shell</title>\
 <link rel=\"stylesheet\" href=\"{css}\"></head><body>\
@@ -122,15 +125,45 @@ fn escalating_page(css: &str) -> String {
     )
 }
 
-fn tier0_page(css: &str) -> String {
-    // Enough visible text to pass the default 200-char / 0.015-ratio gate.
-    let body = "Lorem ipsum dolor sit amet, consectetur adipiscing elit. ".repeat(12);
-    let pad = "<!-- padding for the small-doc gate -->".repeat(120);
+fn placeholder_page(css: &str) -> String {
+    // Sufficient by size, but a bare `Loading` slot + script => UnresolvedPlaceholder.
+    let mut body = String::new();
+    for i in 0..10 {
+        body.push_str(&format!(
+            "<p>Paragraph {i} of the article body: ordinary prose that is real content and keeps the document above the size floor.</p>"
+        ));
+    }
+    body.push_str("<p id=\"slot\" class=\"hidden\">Loading</p>");
+    body.push_str("<script>var boot = 1;</script>");
+    let pad = "<!-- padding for the small-doc gate -->".repeat(140);
+    format!(
+        "<!doctype html><html><head><meta charset=\"utf-8\"><title>Placeholder</title>\
+<link rel=\"stylesheet\" href=\"{css}\"></head><body>{body}{pad}</body></html>"
+    )
+}
+
+fn interstitial_page(css: &str) -> String {
+    // <= 600 chars, <= 1 script, a gate phrase => Interstitial; hiding the
+    // phrase block leaves enough prose for Sufficient.
+    let mut body = String::new();
+    for i in 0..4 {
+        body.push_str(&format!(
+            "<p>Paragraph {i} of the article body: ordinary prose that is real content.</p>"
+        ));
+    }
+    body.push_str("<p class=\"hidden\">Access denied. Please verify you are human.</p>");
+    let pad = "<!-- padding for the small-doc gate -->".repeat(140);
     format!(
         "<!doctype html><html><head><meta charset=\"utf-8\"><title>Article</title>\
-<link rel=\"stylesheet\" href=\"{css}\"></head><body>\
-<p>{body}</p>\
-<p class=\"ad\">AD-MARKER removed by the fetched sheet.</p>{pad}</body></html>"
+<link rel=\"stylesheet\" href=\"{css}\"></head><body>{body}{pad}</body></html>"
+    )
+}
+
+fn thin_no_sheet_page() -> String {
+    let pad = "<!-- padding for the small-doc gate -->".repeat(140);
+    format!(
+        "<!doctype html><html><head><meta charset=\"utf-8\"><title>Thin</title></head>\
+<body><div>Loading...</div>{pad}</body></html>"
     )
 }
 
@@ -139,9 +172,10 @@ fn serve_fixtures(seen: Arc<Mutex<Vec<String>>>) -> u16 {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
     let pages = Arc::new((
-        escalating_page("/escalating-off.css"),
-        escalating_page("/escalating-on.css"),
-        tier0_page("/tier0.css"),
+        thin_escalating_page("/thin-escalating.css"),
+        placeholder_page("/placeholder.css"),
+        interstitial_page("/interstitial.css"),
+        thin_no_sheet_page(),
     ));
     std::thread::spawn(move || {
         for stream in listener.incoming() {
@@ -164,11 +198,12 @@ fn serve_fixtures(seen: Arc<Mutex<Vec<String>>>) -> u16 {
                     v.push(path.clone());
                 }
                 let (ctype, body) = match path.as_str() {
-                    "/escalating-off.html" => ("text/html; charset=utf-8", pages.0.clone()),
-                    "/escalating-on.html" => ("text/html; charset=utf-8", pages.1.clone()),
-                    "/tier0.html" => ("text/html; charset=utf-8", pages.2.clone()),
-                    "/escalating-off.css" | "/escalating-on.css" | "/tier0.css" => {
-                        ("text/css; charset=utf-8", ".ad{display:none}".to_string())
+                    "/thin-escalating.html" => ("text/html; charset=utf-8", pages.0.clone()),
+                    "/placeholder.html" => ("text/html; charset=utf-8", pages.1.clone()),
+                    "/interstitial.html" => ("text/html; charset=utf-8", pages.2.clone()),
+                    "/thin-no-sheet.html" => ("text/html; charset=utf-8", pages.3.clone()),
+                    "/thin-escalating.css" | "/placeholder.css" | "/interstitial.css" => {
+                        ("text/css; charset=utf-8", ".hidden{display:none}".to_string())
                     }
                     _ => {
                         let _ = s.write_all(
@@ -197,6 +232,12 @@ fn hits(seen: &Arc<Mutex<Vec<String>>>, path: &str) -> usize {
         .unwrap_or(0)
 }
 
+fn css_requests(seen: &Arc<Mutex<Vec<String>>>) -> usize {
+    seen.lock()
+        .map(|v| v.iter().filter(|p| p.ends_with(".css")).count())
+        .unwrap_or(0)
+}
+
 /// Poll `Kyvelix.textFirstStats` until the record for `suffix` lands.
 async fn wait_stats<S>(
     ws: &mut tokio_tungstenite::WebSocketStream<S>,
@@ -222,8 +263,20 @@ where
     panic!("no Kyvelix.textFirstStats for {suffix}");
 }
 
+async fn extract_text<S>(
+    ws: &mut tokio_tungstenite::WebSocketStream<S>,
+    session: &str,
+    id: i64,
+) -> String
+where
+    S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
+{
+    let v = call(ws, id, "Kyvelix.extract", serde_json::json!({}), Some(session)).await;
+    v["result"]["text"].as_str().unwrap_or("").to_string()
+}
+
 #[tokio::test]
-async fn wka163_escalating_page_fetches_zero_sheets() {
+async fn wka163_fetch_gate_reasons() {
     let keys = [
         "KYVELIX_EXTRACTION_MODE",
         "KYVELIX_VIS_FETCH_CSS",
@@ -233,6 +286,7 @@ async fn wka163_escalating_page_fetches_zero_sheets() {
         "KYVELIX_TIER0_MIN_RATIO",
         "KYVELIX_TIER0_REQUIRE_MARKER",
         "KYVELIX_TIER0_REQUIRE_SELECTOR",
+        "KYVELIX_TIER0_UNRESOLVED",
         "KYVELIX_VIS_CSS_MAX",
         "KYVELIX_VIS_CSS_BYTES",
         "KYVELIX_VIS_CSS_TIMEOUT_MS",
@@ -247,8 +301,7 @@ async fn wka163_escalating_page_fetches_zero_sheets() {
     }
     std::env::set_var("KYVELIX_EXTRACTION_MODE", "1");
     std::env::set_var("KYVELIX_VIS_DEBUG", "1");
-    // Keep the fixture under the 16 KiB small-doc gate while still exercising
-    // the real fetch path.
+    std::env::set_var("KYVELIX_VIS_FETCH_CSS", "1");
     std::env::set_var("KYVELIX_NATIVE_FASTPATH_MIN", "4096");
 
     let seen: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
@@ -270,42 +323,62 @@ async fn wka163_escalating_page_fetches_zero_sheets() {
     let _ = call(&mut ws, 3, "Runtime.enable", serde_json::json!({}), Some(&session)).await;
     let _ = call(&mut ws, 4, "Page.enable", serde_json::json!({}), Some(&session)).await;
 
-    // (1) Fetch OFF: the extraction-mode loader must not request the sheet.
-    std::env::remove_var("KYVELIX_VIS_FETCH_CSS");
-    let url = format!("http://127.0.0.1:{port}/escalating-off.html");
+    // (1) ThinChars: the measured defect stays fixed — 0 fetches.
+    let url = format!("http://127.0.0.1:{port}/thin-escalating.html");
     let nav = call(&mut ws, 10, "Page.navigate", serde_json::json!({ "url": url }), Some(&session)).await;
-    assert!(nav.get("error").is_none(), "navigate off: {nav}");
-    let st = wait_stats(&mut ws, &session, "/escalating-off.html").await;
-    assert_eq!(st["skipped"], serde_json::json!(false), "off arm must escalate: {st}");
+    assert!(nav.get("error").is_none(), "navigate thin: {nav}");
+    let st = wait_stats(&mut ws, &session, "/thin-escalating.html").await;
+    assert_eq!(st["reason"], serde_json::json!("text-thin:chars"), "ThinChars reason: {st}");
+    assert_eq!(st["skipped"], serde_json::json!(false), "thin page escalates: {st}");
     assert_eq!(
-        hits(&seen, "/escalating-off.css"),
+        hits(&seen, "/thin-escalating.css"),
         0,
-        "fetch off: page loader requested the sheet (test assumption broken)"
+        "(1) ThinChars is hopeless: the gate must refuse the fetch: {st}"
     );
 
-    // (2) Fetch ON, escalating page: THE FIX — zero sheet fetches.
-    std::env::set_var("KYVELIX_VIS_FETCH_CSS", "1");
-    let url = format!("http://127.0.0.1:{port}/escalating-on.html");
+    // (2) UnresolvedPlaceholder: hiding the slot can repair it -> 1 fetch, skip.
+    let url = format!("http://127.0.0.1:{port}/placeholder.html");
     let nav = call(&mut ws, 11, "Page.navigate", serde_json::json!({ "url": url }), Some(&session)).await;
-    assert!(nav.get("error").is_none(), "navigate on: {nav}");
-    let st = wait_stats(&mut ws, &session, "/escalating-on.html").await;
-    assert_eq!(st["sufficient"], serde_json::json!(false), "escalating page must not be sufficient: {st}");
-    assert_eq!(st["skipped"], serde_json::json!(false), "escalating page must escalate: {st}");
-    assert_eq!(
-        hits(&seen, "/escalating-on.css"),
-        0,
-        "WKA163: escalating page paid for a sheet it cannot use: {st}"
+    assert!(nav.get("error").is_none(), "navigate placeholder: {nav}");
+    let st = wait_stats(&mut ws, &session, "/placeholder.html").await;
+    assert_eq!(st["reason"], serde_json::json!("sufficient"), "planned verdict: {st}");
+    assert_eq!(st["skipped"], serde_json::json!(true), "placeholder page must skip after the fetch: {st}");
+    assert!(
+        hits(&seen, "/placeholder.css") >= 1,
+        "(2) the fixable placeholder must fetch its sheet: {st}"
+    );
+    let text = extract_text(&mut ws, &session, 20).await;
+    assert!(!text.contains("Loading"), "the fetched sheet hid the slot: {text}");
+
+    // (3) Interstitial: hiding the gate phrase can repair it -> 1 fetch, skip.
+    let url = format!("http://127.0.0.1:{port}/interstitial.html");
+    let nav = call(&mut ws, 12, "Page.navigate", serde_json::json!({ "url": url }), Some(&session)).await;
+    assert!(nav.get("error").is_none(), "navigate interstitial: {nav}");
+    let st = wait_stats(&mut ws, &session, "/interstitial.html").await;
+    assert_eq!(st["reason"], serde_json::json!("sufficient"), "planned verdict: {st}");
+    assert_eq!(st["skipped"], serde_json::json!(true), "interstitial page must skip after the fetch: {st}");
+    assert!(
+        hits(&seen, "/interstitial.css") >= 1,
+        "(3) the fixable interstitial must fetch its sheet: {st}"
+    );
+    let text = extract_text(&mut ws, &session, 21).await;
+    assert!(
+        !text.to_ascii_lowercase().contains("access denied"),
+        "the fetched sheet hid the interstitial phrase: {text}"
     );
 
-    // (3) Fetch ON, sufficient page: the gate must not over-block.
-    let url = format!("http://127.0.0.1:{port}/tier0.html");
-    let nav = call(&mut ws, 12, "Page.navigate", serde_json::json!({ "url": url }), Some(&session)).await;
-    assert!(nav.get("error").is_none(), "navigate tier0: {nav}");
-    let st = wait_stats(&mut ws, &session, "/tier0.html").await;
-    assert_eq!(st["skipped"], serde_json::json!(true), "tier-0 page must still skip: {st}");
-    assert!(
-        hits(&seen, "/tier0.css") >= 1,
-        "WKA163 over-blocked: sufficient page did not fetch its sheet: {st}"
+    // (4) Thin page with no sheet: no fetch to make, still escalates.
+    let css_before = css_requests(&seen);
+    let url = format!("http://127.0.0.1:{port}/thin-no-sheet.html");
+    let nav = call(&mut ws, 13, "Page.navigate", serde_json::json!({ "url": url }), Some(&session)).await;
+    assert!(nav.get("error").is_none(), "navigate no-sheet: {nav}");
+    let st = wait_stats(&mut ws, &session, "/thin-no-sheet.html").await;
+    assert_eq!(st["reason"], serde_json::json!("text-thin:chars"), "no-sheet thin reason: {st}");
+    assert_eq!(st["skipped"], serde_json::json!(false), "no-sheet thin page escalates: {st}");
+    assert_eq!(
+        css_requests(&seen),
+        css_before,
+        "(4) a page with no sheet must not cause any CSS request: {st}"
     );
 
     for (k, val) in saved {
