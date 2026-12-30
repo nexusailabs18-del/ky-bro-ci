@@ -137,7 +137,7 @@ across runs (WKA38 §3).
 | `KYVELIX_1P_SCRIPTS_ONLY` | **off** | block external scripts whose registrable domain ≠ the document's |
 | `KYVELIX_ALLOW_3P_SCRIPTS` | — | suffix allow-list; **mandatory** before enabling 1p-only (`github.githubassets.com`, `bbci.co.uk`) or you strip a site's own CDN |
 | `KYVELIX_VIS_CSS` | **on** | free inline-`<style>` visibility plan (`display:none` / `visibility:hidden` / `content-visibility:hidden`) |
-| `KYVELIX_VIS_FETCH_CSS` | **off** — by decision (WKA162) | fetch same-origin stylesheets to learn hidden text. **Cost/precision figure corrected (WKA162):** the old "wiki 14,502→9,931 ch, precision 0.68→0.97 at +335 ms" **does not reproduce on candidate `80322eba…`** — today wiki `0.85→0.88` for **+235 ms**, and default-ON would cost **+387 ms summed / +29.8 ms per affected page** for a **4.1 %** payoff ceiling (HN pays **+152 ms for 0 characters**; only **4/13** sites fetch a sheet, **2/13** change text). Two traps: an **EMPTY `KYVELIX_VIS_FETCH_CSS=` reads as ON** (only `0/false/no/off` disable — use `env -u`), and sheets are read **before** the tier-0 verdict so **skipped pages pay too** (13/13 answer `tier0` in both arms; ordering fix pending WKA163, not landed). Inert on a post-ready extract (see §3.2) |
+| `KYVELIX_VIS_FETCH_CSS` | **off** — by decision (WKA162) | fetch same-origin stylesheets to learn hidden text. **Cost/precision figure corrected (WKA162):** the old "wiki 14,502→9,931 ch, precision 0.68→0.97 at +335 ms" **does not reproduce on candidate `80322eba…`** — today wiki `0.85→0.88` for **+235 ms**, and default-ON would cost **+387 ms summed / +29.8 ms per affected page** for a **4.1 %** payoff ceiling (HN pays **+152 ms for 0 characters**; only **4/13** sites fetch a sheet, **2/13** change text). Two traps: an **EMPTY `KYVELIX_VIS_FETCH_CSS=` reads as ON** (only `0/false/no/off` disable — use `env -u`), and sheets are read **before** the tier-0 verdict, so a page that **escalates** to the live DOM pays the fetch for a text it cannot change (measured `tools/vis-fixtures/escalating-shell.html`: **22 chars in both arms**, **+200.8 ms**), while a **tier-0-skipped** page is where it earns its keep (`tier0-hides.html`: 16,942 → **16,820** chars); gating the fetch on the verdict is **WKA163, not landed**. Inert on a post-ready extract (see §3.2) |
 | `KYVELIX_VIS_CSS_MAX` / `_BYTES` / `_TIMEOUT_MS` | `2` / `512 KiB` / `1500` | sheet budgets; complete-set-or-nothing by default |
 | `KYVELIX_LAZY_REVEAL` (+`_STEPS` `_MAX_MS` `_STEP_WAIT_MS`) | **off** / `6` `2500` `250` | bounded scroll-and-re-extract pass; measured to buy **nothing** on 18/18 real pages (WKA32 §3) |
 | `KYVELIX_REVEAL_CLICKS` (+`_MAX` `_BUDGET_MS` `_WAIT_MS` `_DEBUG`) | **off** / `5` `3000` `600` | bounded **click**-reveal pass on the first extract: ≤5 clicks (hard cap **12**), 3000 ms budget, 600 ms settle, never-loses-text `max()`. Costs the page-JS path; the one knob that reaches "show more" text (WKA77 — see below) |
@@ -296,9 +296,9 @@ prototyped against the data and rejected for the same reason. There is no
 "same subtree reachable twice" source (`dom::extract` never walks shadow roots).
 
 **Residuals, named (neither is fixed).** **github 219 words** are hidden by
-`github.githubassets.com` — a **same-org CDN**, skipped only for being
-cross-*origin* (`SAME_ORG_CDN_SUFFIXES` already classifies it) ⇒ **WKA163 in
-flight, no report on disk: do not state it as fixed**. **usa.gov 34 words** sit
+`github.githubassets.com` — a **same-org CDN**, admitted since **WKA163**
+(`SAME_ORG_CDN_SUFFIXES` classifies it), but it has more sheets than the 2-sheet
+cap ⇒ **not fetched by default: do not state it as fixed**. **usa.gov 34 words** sit
 behind a **JS-set `hidden`** attribute (the HTML carries none) ⇒ **unreachable at
 tier-0 by definition: a limitation, not a bug**. vercel's excess is SSR/JS
 nav-boilerplate and does not move even with all 3 same-origin sheets applied —
@@ -565,8 +565,8 @@ Details: `docs/scrape-cli.md` §"External challenge solvers",
    usa.gov 1.08×, example/HN 1.00×**; **no dedupe shipped and none is needed**
    (repeats = 29 words over 7 sites, 0 on vercel, every one also shown by
    Chrome); the named residuals are **github 219 w** behind
-   `github.githubassets.com` (same-org CDN, cross-origin policy — **WKA163 in
-   flight, unverified**) and **usa.gov 34 w** behind a **JS-set `hidden`**
+   `github.githubassets.com` (same-org CDN admitted by **WKA163**, but more
+   sheets than the 2-sheet cap) and **usa.gov 34 w** behind a **JS-set `hidden`**
    (tier-0-unreachable ⇒ limitation). `KYVELIX_VIS_FETCH_CSS=1` recovers the
    **pre-ready** reply only (wiki `tier0_chars` 14,502 → 9,931), is inert on any
    post-ready extract, and is a no-op on the `2a7f19be` pin; **its "+335 ms /

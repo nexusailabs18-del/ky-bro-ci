@@ -1,0 +1,3 @@
+/* Same-origin sheet used by sheet.html. Removes the .hidden-block paragraph
+   from the visible cascade so a successful vis fetch prunes it. */
+.hidden-block { display: none; }

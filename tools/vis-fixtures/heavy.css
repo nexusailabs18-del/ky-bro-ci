@@ -1,0 +1,11 @@
+/* CASE: tier0-heavy
+ * A realistic external sheet whose selectors match NOTHING on the page, so
+ * fetching it changes no extracted character -- it is pure delay once tier-0
+ * has already answered the page from its static text. */
+.not-on-this-page { display: none; }
+.also-absent-1 { display: none; }
+.also-absent-2 { visibility: hidden; }
+.also-absent-3 { content-visibility: hidden; }
+#absent-id-1 { display: none; }
+#absent-id-2 { display: none; }
+@media screen and (min-width: 1px) { .absent-media { display: none; } }

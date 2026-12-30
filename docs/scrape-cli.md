@@ -324,8 +324,9 @@ the default ON pays **+387 ms summed across 13 sites / +29.8 ms per affected
 page** for a **4.1 %** payoff ceiling (6.9 % at 4× the sheet bound). The cost is
 concentrated: **HN pays +152 ms for 0 characters** and wiki `+47.5 %` TTE. Only
 **4 of 13** sites fetch any sheet and only **2 of 13** change text. It also
-leaves the worst offenders untouched — github's gap is **cross-origin**
-(`github.githubassets.com`) and vercel's is SSR/JS nav boilerplate that does not
+leaves the worst offenders untouched — github's gap is **over the 2-sheet cap**
+(its sheets are same-org on `github.githubassets.com`, admitted by WKA163) and
+vercel's is SSR/JS nav boilerplate that does not
 move even with all 3 sheets applied. If you want it for one host, use a per-site
 override (the `vis_css=1` policy row in `docs/site-policy.md`), not a global
 default.

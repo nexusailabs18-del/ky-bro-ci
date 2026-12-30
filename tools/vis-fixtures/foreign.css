@@ -1,0 +1,5 @@
+/* CASE: cross-origin
+ * Served on the "other origin" (http://127.0.0.2:18081/foreign.css). It WOULD
+ * hide `.foreign-hidden`, but a foreign sheet is never fetched, so the block
+ * stays in the extracted text (skip=foreign-only). */
+.foreign-hidden { display: none; }

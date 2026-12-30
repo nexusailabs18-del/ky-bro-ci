@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>vis-fixtures: over-cap</title>
+<!-- CASE: over-cap -- five same-origin sheets (cap1..cap5.css) against a default cap of 2. With KYVELIX_VIS_CSS_PARTIAL unset the plan is skipped (skip=same-org-over-cap) and every CAPn_HIDDEN_TOKEN stays. With KYVELIX_VIS_CSS_PARTIAL=1 only the first two sheets apply, so CAP1/CAP2 drop and CAP3..CAP5 stay. -->
+<link rel="stylesheet" href="cap1.css">
+<link rel="stylesheet" href="cap2.css">
+<link rel="stylesheet" href="cap3.css">
+<link rel="stylesheet" href="cap4.css">
+<link rel="stylesheet" href="cap5.css">
+</head>
+<body>
+<h1>over-cap visibility fixture</h1>
+<p id="zeta">OVERCAP_VISIBLE_TOKEN_ZETA is ordinary text and survives every arm.</p>
+<div class="cap1">
+  <p>CAP1_HIDDEN_TOKEN is hidden by cap1.css (.cap1{display:none}).</p>
+</div>
+<div class="cap2">
+  <p>CAP2_HIDDEN_TOKEN is hidden by cap2.css (.cap2{display:none}).</p>
+</div>
+<div class="cap3">
+  <p>CAP3_HIDDEN_TOKEN is hidden by cap3.css (.cap3{display:none}).</p>
+</div>
+<div class="cap4">
+  <p>CAP4_HIDDEN_TOKEN is hidden by cap4.css (.cap4{display:none}).</p>
+</div>
+<div class="cap5">
+  <p>CAP5_HIDDEN_TOKEN is hidden by cap5.css (.cap5{display:none}).</p>
+</div>
+<section id="filler" data-note="padding to clear the 16 KiB fastpath floor"><p>Paragraph 0021. Padding is documented in README.md: below the byte floor the external fetch phase is skipped as small-doc.</p>
+<p>Paragraph 0022. A reader can delete this section and the visibility behaviour under test is unchanged, only the size differs.</p>
+<p>Paragraph 0023. The block exists to make the external-sheet code path eligible rather than to prove anything itself.</p>
+<p>Paragraph 0024. This paragraph is inert filler that exists only to push the document past the native fastpath byte floor.</p>
+<p>Paragraph 0025. The extractor is expected to return this text unchanged; it carries no visibility signal of its own.</p>
+<p>Paragraph 0026. Neutral prose keeps the page a realistic size without adding any fixture tokens that a check might confuse.</p>
+<p>Paragraph 0027. Every sentence here is ordinary rendered content, so no stylesheet rule in the corpus targets it.</p>
+<p>Paragraph 0028. The corpus is deliberately offline; nothing on this page depends on a network resource beyond the named sheets.</p>
+<p>Paragraph 0029. Padding is documented in README.md: below the byte floor the external fetch phase is skipped as small-doc.</p>
+<p>Paragraph 0030. A reader can delete this section and the visibility behaviour under test is unchanged, only the size differs.</p>
+<p>Paragraph 0031. The block exists to make the external-sheet code path eligible rather than to prove anything itself.</p>
+<p>Paragraph 0032. This paragraph is inert filler that exists only to push the document past the native fastpath byte floor.</p>
+<p>Paragraph 0033. The extractor is expected to return this text unchanged; it carries no visibility signal of its own.</p>
+<p>Paragraph 0034. Neutral prose keeps the page a realistic size without adding any fixture tokens that a check might confuse.</p>
+<p>Paragraph 0035. Every sentence here is ordinary rendered content, so no stylesheet rule in the corpus targets it.</p>
+<p>Paragraph 0036. The corpus is deliberately offline; nothing on this page depends on a network resource beyond the named sheets.</p>
+<p>Paragraph 0037. Padding is documented in README.md: below the byte floor the external fetch phase is skipped as small-doc.</p>
+<p>Paragraph 0038. A reader can delete this section and the visibility behaviour under test is unchanged, only the size differs.</p>
+<p>Paragraph 0039. The block exists to make the external-sheet code path eligible rather than to prove anything itself.</p>
+<p>Paragraph 0040. This paragraph is inert filler that exists only to push the document past the native fastpath byte floor.</p>
+<p>Paragraph 0041. The extractor is expected to return this text unchanged; it carries no visibility signal of its own.</p>
+<p>Paragraph 0042. Neutral prose keeps the page a realistic size without adding any fixture tokens that a check might confuse.</p>
+<p>Paragraph 0043. Every sentence here is ordinary rendered content, so no stylesheet rule in the corpus targets it.</p>
+<p>Paragraph 0044. The corpus is deliberately offline; nothing on this page depends on a network resource beyond the named sheets.</p>
+<p>Paragraph 0045. Padding is documented in README.md: below the byte floor the external fetch phase is skipped as small-doc.</p>
+<p>Paragraph 0046. A reader can delete this section and the visibility behaviour under test is unchanged, only the size differs.</p>
+<p>Paragraph 0047. The block exists to make the external-sheet code path eligible rather than to prove anything itself.</p>
+<p>Paragraph 0048. This paragraph is inert filler that exists only to push the document past the native fastpath byte floor.</p>
+<p>Paragraph 0049. The extractor is expected to return this text unchanged; it carries no visibility signal of its own.</p>
+<p>Paragraph 0050. Neutral prose keeps the page a realistic size without adding any fixture tokens that a check might confuse.</p>
+<p>Paragraph 0051. Every sentence here is ordinary rendered content, so no stylesheet rule in the corpus targets it.</p>
+<p>Paragraph 0052. The corpus is deliberately offline; nothing on this page depends on a network resource beyond the named sheets.</p>
+<p>Paragraph 0053. Padding is documented in README.md: below the byte floor the external fetch phase is skipped as small-doc.</p>
+<p>Paragraph 0054. A reader can delete this section and the visibility behaviour under test is unchanged, only the size differs.</p>
+<p>Paragraph 0055. The block exists to make the external-sheet code path eligible rather than to prove anything itself.</p>
+<p>Paragraph 0056. This paragraph is inert filler that exists only to push the document past the native fastpath byte floor.</p>
+<p>Paragraph 0057. The extractor is expected to return this text unchanged; it carries no visibility signal of its own.</p>
+<p>Paragraph 0058. Neutral prose keeps the page a realistic size without adding any fixture tokens that a check might confuse.</p>
+<p>Paragraph 0059. Every sentence here is ordinary rendered content, so no stylesheet rule in the corpus targets it.</p>
+<p>Paragraph 0060. The corpus is deliberately offline; nothing on this page depends on a network resource beyond the named sheets.</p>
+<p>Paragraph 0061. Padding is documented in README.md: below the byte floor the external fetch phase is skipped as small-doc.</p>
+<p>Paragraph 0062. A reader can delete this section and the visibility behaviour under test is unchanged, only the size differs.</p>
+<p>Paragraph 0063. The block exists to make the external-sheet code path eligible rather than to prove anything itself.</p>
+<p>Paragraph 0064. This paragraph is inert filler that exists only to push the document past the native fastpath byte floor.</p>
+<p>Paragraph 0065. The extractor is expected to return this text unchanged; it carries no visibility signal of its own.</p>
+<p>Paragraph 0066. Neutral prose keeps the page a realistic size without adding any fixture tokens that a check might confuse.</p>
+<p>Paragraph 0067. Every sentence here is ordinary rendered content, so no stylesheet rule in the corpus targets it.</p>
+<p>Paragraph 0068. The corpus is deliberately offline; nothing on this page depends on a network resource beyond the named sheets.</p>
+<p>Paragraph 0069. Padding is documented in README.md: below the byte floor the external fetch phase is skipped as small-doc.</p>
+<p>Paragraph 0070. A reader can delete this section and the visibility behaviour under test is unchanged, only the size differs.</p>
+<p>Paragraph 0071. The block exists to make the external-sheet code path eligible rather than to prove anything itself.</p>
+<p>Paragraph 0072. This paragraph is inert filler that exists only to push the document past the native fastpath byte floor.</p>
+<p>Paragraph 0073. The extractor is expected to return this text unchanged; it carries no visibility signal of its own.</p>
+<p>Paragraph 0074. Neutral prose keeps the page a realistic size without adding any fixture tokens that a check might confuse.</p>
+<p>Paragraph 0075. Every sentence here is ordinary rendered content, so no stylesheet rule in the corpus targets it.</p>
+<p>Paragraph 0076. The corpus is deliberately offline; nothing on this page depends on a network resource beyond the named sheets.</p>
+<p>Paragraph 0077. Padding is documented in README.md: below the byte floor the external fetch phase is skipped as small-doc.</p>
+<p>Paragraph 0078. A reader can delete this section and the visibility behaviour under test is unchanged, only the size differs.</p>
+<p>Paragraph 0079. The block exists to make the external-sheet code path eligible rather than to prove anything itself.</p>
+<p>Paragraph 0080. This paragraph is inert filler that exists only to push the document past the native fastpath byte floor.</p>
+<p>Paragraph 0081. The extractor is expected to return this text unchanged; it carries no visibility signal of its own.</p>
+<p>Paragraph 0082. Neutral prose keeps the page a realistic size without adding any fixture tokens that a check might confuse.</p>
+<p>Paragraph 0083. Every sentence here is ordinary rendered content, so no stylesheet rule in the corpus targets it.</p>
+<p>Paragraph 0084. The corpus is deliberately offline; nothing on this page depends on a network resource beyond the named sheets.</p>
+<p>Paragraph 0085. Padding is documented in README.md: below the byte floor the external fetch phase is skipped as small-doc.</p>
+<p>Paragraph 0086. A reader can delete this section and the visibility behaviour under test is unchanged, only the size differs.</p>
+<p>Paragraph 0087. The block exists to make the external-sheet code path eligible rather than to prove anything itself.</p>
+<p>Paragraph 0088. This paragraph is inert filler that exists only to push the document past the native fastpath byte floor.</p>
+<p>Paragraph 0089. The extractor is expected to return this text unchanged; it carries no visibility signal of its own.</p>
+<p>Paragraph 0090. Neutral prose keeps the page a realistic size without adding any fixture tokens that a check might confuse.</p>
+<p>Paragraph 0091. Every sentence here is ordinary rendered content, so no stylesheet rule in the corpus targets it.</p>
+<p>Paragraph 0092. The corpus is deliberately offline; nothing on this page depends on a network resource beyond the named sheets.</p>
+<p>Paragraph 0093. Padding is documented in README.md: below the byte floor the external fetch phase is skipped as small-doc.</p>
+<p>Paragraph 0094. A reader can delete this section and the visibility behaviour under test is unchanged, only the size differs.</p>
+<p>Paragraph 0095. The block exists to make the external-sheet code path eligible rather than to prove anything itself.</p>
+<p>Paragraph 0096. This paragraph is inert filler that exists only to push the document past the native fastpath byte floor.</p>
+<p>Paragraph 0097. The extractor is expected to return this text unchanged; it carries no visibility signal of its own.</p>
+<p>Paragraph 0098. Neutral prose keeps the page a realistic size without adding any fixture tokens that a check might confuse.</p>
+<p>Paragraph 0099. Every sentence here is ordinary rendered content, so no stylesheet rule in the corpus targets it.</p>
+<p>Paragraph 0100. The corpus is deliberately offline; nothing on this page depends on a network resource beyond the named sheets.</p>
+<p>Paragraph 0101. Padding is documented in README.md: below the byte floor the external fetch phase is skipped as small-doc.</p>
+<p>Paragraph 0102. A reader can delete this section and the visibility behaviour under test is unchanged, only the size differs.</p>
+<p>Paragraph 0103. The block exists to make the external-sheet code path eligible rather than to prove anything itself.</p>
+<p>Paragraph 0104. This paragraph is inert filler that exists only to push the document past the native fastpath byte floor.</p>
+<p>Paragraph 0105. The extractor is expected to return this text unchanged; it carries no visibility signal of its own.</p>
+<p>Paragraph 0106. Neutral prose keeps the page a realistic size without adding any fixture tokens that a check might confuse.</p>
+<p>Paragraph 0107. Every sentence here is ordinary rendered content, so no stylesheet rule in the corpus targets it.</p>
+<p>Paragraph 0108. The corpus is deliberately offline; nothing on this page depends on a network resource beyond the named sheets.</p>
+<p>Paragraph 0109. Padding is documented in README.md: below the byte floor the external fetch phase is skipped as small-doc.</p>
+<p>Paragraph 0110. A reader can delete this section and the visibility behaviour under test is unchanged, only the size differs.</p>
+<p>Paragraph 0111. The block exists to make the external-sheet code path eligible rather than to prove anything itself.</p>
+<p>Paragraph 0112. This paragraph is inert filler that exists only to push the document past the native fastpath byte floor.</p>
+<p>Paragraph 0113. The extractor is expected to return this text unchanged; it carries no visibility signal of its own.</p>
+<p>Paragraph 0114. Neutral prose keeps the page a realistic size without adding any fixture tokens that a check might confuse.</p>
+<p>Paragraph 0115. Every sentence here is ordinary rendered content, so no stylesheet rule in the corpus targets it.</p>
+<p>Paragraph 0116. The corpus is deliberately offline; nothing on this page depends on a network resource beyond the named sheets.</p>
+<p>Paragraph 0117. Padding is documented in README.md: below the byte floor the external fetch phase is skipped as small-doc.</p>
+<p>Paragraph 0118. A reader can delete this section and the visibility behaviour under test is unchanged, only the size differs.</p>
+<p>Paragraph 0119. The block exists to make the external-sheet code path eligible rather than to prove anything itself.</p>
+<p>Paragraph 0120. This paragraph is inert filler that exists only to push the document past the native fastpath byte floor.</p>
+<p>Paragraph 0121. The extractor is expected to return this text unchanged; it carries no visibility signal of its own.</p>
+<p>Paragraph 0122. Neutral prose keeps the page a realistic size without adding any fixture tokens that a check might confuse.</p>
+<p>Paragraph 0123. Every sentence here is ordinary rendered content, so no stylesheet rule in the corpus targets it.</p>
+<p>Paragraph 0124. The corpus is deliberately offline; nothing on this page depends on a network resource beyond the named sheets.</p>
+<p>Paragraph 0125. Padding is documented in README.md: below the byte floor the external fetch phase is skipped as small-doc.</p>
+<p>Paragraph 0126. A reader can delete this section and the visibility behaviour under test is unchanged, only the size differs.</p>
+<p>Paragraph 0127. The block exists to make the external-sheet code path eligible rather than to prove anything itself.</p>
+<p>Paragraph 0128. This paragraph is inert filler that exists only to push the document past the native fastpath byte floor.</p>
+<p>Paragraph 0129. The extractor is expected to return this text unchanged; it carries no visibility signal of its own.</p>
+<p>Paragraph 0130. Neutral prose keeps the page a realistic size without adding any fixture tokens that a check might confuse.</p>
+<p>Paragraph 0131. Every sentence here is ordinary rendered content, so no stylesheet rule in the corpus targets it.</p>
+<p>Paragraph 0132. The corpus is deliberately offline; nothing on this page depends on a network resource beyond the named sheets.</p>
+<p>Paragraph 0133. Padding is documented in README.md: below the byte floor the external fetch phase is skipped as small-doc.</p>
+<p>Paragraph 0134. A reader can delete this section and the visibility behaviour under test is unchanged, only the size differs.</p>
+<p>Paragraph 0135. The block exists to make the external-sheet code path eligible rather than to prove anything itself.</p>
+<p>Paragraph 0136. This paragraph is inert filler that exists only to push the document past the native fastpath byte floor.</p>
+<p>Paragraph 0137. The extractor is expected to return this text unchanged; it carries no visibility signal of its own.</p>
+<p>Paragraph 0138. Neutral prose keeps the page a realistic size without adding any fixture tokens that a check might confuse.</p>
+<p>Paragraph 0139. Every sentence here is ordinary rendered content, so no stylesheet rule in the corpus targets it.</p>
+<p>Paragraph 0140. The corpus is deliberately offline; nothing on this page depends on a network resource beyond the named sheets.</p>
+<p>Paragraph 0141. Padding is documented in README.md: below the byte floor the external fetch phase is skipped as small-doc.</p>
+<p>Paragraph 0142. A reader can delete this section and the visibility behaviour under test is unchanged, only the size differs.</p>
+<p>Paragraph 0143. The block exists to make the external-sheet code path eligible rather than to prove anything itself.</p>
+<p>Paragraph 0144. This paragraph is inert filler that exists only to push the document past the native fastpath byte floor.</p>
+<p>Paragraph 0145. The extractor is expected to return this text unchanged; it carries no visibility signal of its own.</p>
+<p>Paragraph 0146. Neutral prose keeps the page a realistic size without adding any fixture tokens that a check might confuse.</p>
+<p>Paragraph 0147. Every sentence here is ordinary rendered content, so no stylesheet rule in the corpus targets it.</p>
+<p>Paragraph 0148. The corpus is deliberately offline; nothing on this page depends on a network resource beyond the named sheets.</p>
+<p>Paragraph 0149. Padding is documented in README.md: below the byte floor the external fetch phase is skipped as small-doc.</p>
+<p>Paragraph 0150. A reader can delete this section and the visibility behaviour under test is unchanged, only the size differs.</p>
+<p>Paragraph 0151. The block exists to make the external-sheet code path eligible rather than to prove anything itself.</p>
+</section>
+</body>
+</html>

@@ -1,0 +1,89 @@
+# WORKTRACK
+
+Recovered 2026-12-30 from GitHub (`git` + the Actions API) — the prior
+coordinator session left no transcript on disk, so every line below cites a
+commit, a run id, or a command whose output is in the pull request.
+
+## 1. Which tree is authoritative
+
+`main` carries the CI workflow; the source lives on `ci/**` snapshot branches.
+
+| ref | sha | note |
+|---|---|---|
+| `main` | `cdcc7fe` | 133 crate files **behind** the newest snapshot |
+| `ci/agent-20261230-144806-767421` | `ec2ea31` | the real development tree at session start |
+| `ci/coord-20261230` | this branch | `ec2ea31` + the work below |
+
+A fresh clone of `main` is therefore **not** the product. Check out a snapshot
+branch, or `git diff --stat cdcc7fe ec2ea31` to see what is missing.
+
+## 2. CI baseline
+
+| run | branch | verdict |
+|---|---|---|
+| 52773677133 | `ci/agent-20261230-144806-767421` | `check` **success**; every finished `test/*` job **success**; `build`/`repro`/`package`/`cross` skipped by design on a wave push |
+| 52112315624 | `ci/agent-20261227-130025-4096858` | success — `check` + all 22 `test/*` green |
+| 52112732422 | `ci/build-20261227-130351` | success (28m03s) — last release artifact; `sha256sum -c SHA256SUMS` → 8/8 OK |
+| 52111492880 | `ci/agent-20261227-125319-3996819` | cancelled — `check`, `test / kyvelix`, `test / cdp` failed |
+
+A push to `ci/**` runs `check` + tests only. A release artifact needs
+`workflow_dispatch` (`build_only`), a tag, or `[build]` in the head commit
+message. **Nothing is built locally**; the governor only reads artifacts.
+
+## 3. Landed in this session (each independently re-verified)
+
+| item | change | evidence |
+|---|---|---|
+| Offline visibility-plan corpus | `tools/vis-fixtures/` — 6 pages + a two-port stdlib server with `--sheet-delay-ms` | `curl -sI` 200 on every page; tokens present |
+| Repeatable measurement harness | `tools/measure/` — drives the shipped engine over CDP to read `VisStats` (the CLI swallows the child's stderr) | ran against artifact `52112732422`, tables below |
+| WKA163 measured | the ordering defect now has numbers, not adjectives | see §4 |
+| Docs corrected (WKA163 wording) | `docs/{operator-cookbook,text-scraper,site-policy,scrape-cli}.md` | the same-org CDN **is** admitted (`SAME_ORG_CDN_SUFFIXES`, `crates/jsrt/src/selector.rs:736`); the blocker is the 2-sheet cap |
+| demo status corrected | `demos/README.md` | demo1 **PASS exit 0, 12 products**; demo3 **100% (10/10)**; demo4 **5/5** — all re-run against the shipped engine, contradicting the old `BLOCKED` / `70%` rows |
+
+## 4. WKA163 — what is actually true
+
+`KYVELIX_VIS_FETCH_CSS=1` reads same-origin sheets **before** the tier-0 verdict
+(`crates/cdp/src/dispatch.rs`, the `KYVELIX-WKA36`/`WKA163` block at ~11319: the
+phase gates are decided at ~11356, the tier-0 verdict only at ~11714). Measured
+with artifact `52112732422` (Dec-27 tree) over a local server whose stylesheet
+answers after 200 ms, 2 runs per arm:
+
+| page | arm | text_len | sheets fetched | fetch_ms |
+|---|---|---|---|---|
+| `tier0-hides.html` (tier-0 answers) | off | 16942 | 0 | 0.00 |
+| `tier0-hides.html` | on | **16820** | 1 | 200.88 / 201.58 |
+| `escalating-shell.html` (escalates to live DOM) | off | 22 | 0 | 0.00 |
+| `escalating-shell.html` | on | **22** | 1 | 200.81 / 200.93 |
+
+Reading:
+
+- On a page that **escalates**, the served text comes from the live DOM, which
+  the plan cannot change — yet the sheets were fetched. **~201 ms for zero
+  characters.** This is the defect.
+- On a **tier-0-answered** page the fetch is not waste: it removed 122 chars of
+  sheet-hidden text from the frozen reply, at the sheet's own latency.
+
+So the fix is **not** a reorder of the fetch past the extraction (the plan feeds
+the tier-0 text). The fix is to gate the fetch on the verdict: fetch only when
+the reply will be served from the tier-0/frozen text. Not landed; needs a test
+that pins text parity across both shapes before it can ship.
+
+## 5. Open items
+
+| item | where | state |
+|---|---|---|
+| WKA163 fetch gating | `crates/cdp/src/dispatch.rs` ~11319 | open — measured, design stated in §4, no code change |
+| github 219 hidden words | `docs/text-scraper.md` | open — sheets are same-org but exceed `KYVELIX_VIS_CSS_MAX` (2) |
+| usa.gov 34 words | `docs/text-scraper.md` | not a bug — `hidden` is set by JS, unreachable at tier-0 |
+| demo2-pipeline | `demos/README.md` | intentionally `PENDING` (scout/fanout frozen) |
+| branch sprawl | 539 `ci/**` branches | 118 provably prunable (same tree as a newer snapshot); nothing deleted |
+
+## 6. Verifying any claim here
+
+```sh
+git log -1 --format=%H            # which tree am I on
+gh run list -R nexusailabs18-del/ky-bro-ci --limit 5
+cd tools/vis-fixtures && python3 serve.py --primary-port 18085 --alt-port 18086 --sheet-delay-ms 200 &
+tools/measure/vis-fetch-report.sh --artifact <dir with shipped kyvelix> \
+    --base-url http://127.0.0.1:18085 tier0-hides.html escalating-shell.html --runs 2
+```

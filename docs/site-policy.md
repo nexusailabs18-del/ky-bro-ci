@@ -169,9 +169,13 @@ older pair *was* measured when the reply is taken **before** the page's JS DOM i
 materialised (`a41fcbad` / `47178e3e`: 14,502 → 9,931 ch, 0.6785 → 0.9747), and
 the knob is inert on any post-ready extract — so the condition WKA52 identified
 is real, but the **magnitude is artifact- and pin-specific and must not be quoted
-as a current number**. Two further corrections from the same wave: the knob
-**costs tier-0-skipped pages too** (sheets are read before the tier-0 verdict;
-ordering fix pending **WKA163**, not landed), and an **empty
+as a current number**. Two further corrections from the same wave: the knob is
+read **before** the tier-0 verdict, so a page that **escalates** to the live DOM
+pays the fetch for a text it cannot change — measured on
+`tools/vis-fixtures/escalating-shell.html`, **22 chars in both arms** for
+**+200.8 ms** (WKA163; gating the fetch on the verdict is **not landed**), while
+a **tier-0-skipped** page is exactly where the fetch earns its keep
+(`tier0-hides.html`: 16,942 → **16,820** chars at the sheet's own latency), and an **empty
 `KYVELIX_VIS_FETCH_CSS=` reads as ON** (only `0/false/no/off` disable — use
 `env -u`). Treat `vis_css=1` as a precision switch **only** for a pre-ready /
 tier-0 consumer (fix queue §7.3), and price it before enabling it: default-ON is

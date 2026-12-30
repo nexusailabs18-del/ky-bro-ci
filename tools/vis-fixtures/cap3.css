@@ -1,0 +1,5 @@
+/* CASE: over-cap -- same-origin sheet 3 of 5. Cap defaults to 2, so with
+ * KYVELIX_VIS_CSS_PARTIAL unset the plan is skipped (skip=same-org-over-cap).
+ * With KYVELIX_VIS_CSS_PARTIAL=1 the first two sheets apply and only
+ * CAP1/CAP2 hidden tokens drop; CAP3..CAP5 stay. */
+.cap3 { display: none; }

@@ -6,9 +6,9 @@
 timezone, plugin consistency, `navigator.webdriver`, UA↔platform match,
 `window.chrome`) inside a KYVELIX page context with the default injected
 fingerprint prelude (fp crate, `Chrome131Win11` persona) and reports a
-consistency score. `fixture.html` is the canonical self-running probe page
-(kept for when navigation script-execution lands; see demo1 gap G2) — the
-same probes are currently injected via `Runtime.evaluate`.
+consistency score. `fixture.html` is the canonical self-running probe page;
+the same probes are injected here via `Runtime.evaluate` (navigation
+script-execution landed with demo1's G2 fix).
 
 ## Run
 

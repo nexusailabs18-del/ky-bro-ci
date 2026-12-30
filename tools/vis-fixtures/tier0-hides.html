@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>vis-fixtures: tier0-hides</title>
+<!-- CASE: tier0-hides (shape A) -- >=16 KiB of static text that tier-0 answers, plus one block hidden by the fetched same-origin sheet tier0-hides.css (.hide{display:none}). With KYVELIX_VIS_FETCH_CSS=1 the applied plan drops TIER0HIDES_HIDDEN_TOKEN; with the fetch off it stays. Tokens: TIER0HIDES_VISIBLE_TOKEN (visible), TIER0HIDES_HIDDEN_TOKEN (hidden). -->
+<link rel="stylesheet" href="tier0-hides.css">
+</head>
+<body>
+<h1>tier-0 answers, sheet hides one block</h1>
+<p id="visible">TIER0HIDES_VISIBLE_TOKEN is ordinary text and survives every arm.</p>
+<div class="hide">
+  <p>TIER0HIDES_HIDDEN_TOKEN is hidden by tier0-hides.css; a correct applied plan removes it, the fetch-off arm keeps it.</p>
+</div>
+<p>Paragraph 0000. The extractor reads the served text and, when the page is large enough, treats that text as the answer.</p>
+<p>Paragraph 0001. Each sentence here is ordinary rendered prose so the tier-0 sufficiency gate sees a full payload.</p>
+<p>Paragraph 0002. No stylesheet rule in this corpus targets these paragraphs; they exist to carry enough words.</p>
+<p>Paragraph 0003. A reader can shorten this body, but then the tier-0 skip would no longer be eligible.</p>
+<p>Paragraph 0004. The one visibility signal on the page is the single hidden block near the top of the body.</p>
+<p>Paragraph 0005. The extractor reads the served text and, when the page is large enough, treats that text as the answer.</p>
+<p>Paragraph 0006. Each sentence here is ordinary rendered prose so the tier-0 sufficiency gate sees a full payload.</p>
+<p>Paragraph 0007. No stylesheet rule in this corpus targets these paragraphs; they exist to carry enough words.</p>
+<p>Paragraph 0008. A reader can shorten this body, but then the tier-0 skip would no longer be eligible.</p>
+<p>Paragraph 0009. The one visibility signal on the page is the single hidden block near the top of the body.</p>
+<p>Paragraph 0010. The extractor reads the served text and, when the page is large enough, treats that text as the answer.</p>
+<p>Paragraph 0011. Each sentence here is ordinary rendered prose so the tier-0 sufficiency gate sees a full payload.</p>
+<p>Paragraph 0012. No stylesheet rule in this corpus targets these paragraphs; they exist to carry enough words.</p>
+<p>Paragraph 0013. A reader can shorten this body, but then the tier-0 skip would no longer be eligible.</p>
+<p>Paragraph 0014. The one visibility signal on the page is the single hidden block near the top of the body.</p>
+<p>Paragraph 0015. The extractor reads the served text and, when the page is large enough, treats that text as the answer.</p>
+<p>Paragraph 0016. Each sentence here is ordinary rendered prose so the tier-0 sufficiency gate sees a full payload.</p>
+<p>Paragraph 0017. No stylesheet rule in this corpus targets these paragraphs; they exist to carry enough words.</p>
+<p>Paragraph 0018. A reader can shorten this body, but then the tier-0 skip would no longer be eligible.</p>
+<p>Paragraph 0019. The one visibility signal on the page is the single hidden block near the top of the body.</p>
+<p>Paragraph 0020. The extractor reads the served text and, when the page is large enough, treats that text as the answer.</p>
+<p>Paragraph 0021. Each sentence here is ordinary rendered prose so the tier-0 sufficiency gate sees a full payload.</p>
+<p>Paragraph 0022. No stylesheet rule in this corpus targets these paragraphs; they exist to carry enough words.</p>
+<p>Paragraph 0023. A reader can shorten this body, but then the tier-0 skip would no longer be eligible.</p>
+<p>Paragraph 0024. The one visibility signal on the page is the single hidden block near the top of the body.</p>
+<p>Paragraph 0025. The extractor reads the served text and, when the page is large enough, treats that text as the answer.</p>
+<p>Paragraph 0026. Each sentence here is ordinary rendered prose so the tier-0 sufficiency gate sees a full payload.</p>
+<p>Paragraph 0027. No stylesheet rule in this corpus targets these paragraphs; they exist to carry enough words.</p>
+<p>Paragraph 0028. A reader can shorten this body, but then the tier-0 skip would no longer be eligible.</p>
+<p>Paragraph 0029. The one visibility signal on the page is the single hidden block near the top of the body.</p>
+<p>Paragraph 0030. The extractor reads the served text and, when the page is large enough, treats that text as the answer.</p>
+<p>Paragraph 0031. Each sentence here is ordinary rendered prose so the tier-0 sufficiency gate sees a full payload.</p>
+<p>Paragraph 0032. No stylesheet rule in this corpus targets these paragraphs; they exist to carry enough words.</p>
+<p>Paragraph 0033. A reader can shorten this body, but then the tier-0 skip would no longer be eligible.</p>
+<p>Paragraph 0034. The one visibility signal on the page is the single hidden block near the top of the body.</p>
+<p>Paragraph 0035. The extractor reads the served text and, when the page is large enough, treats that text as the answer.</p>
+<p>Paragraph 0036. Each sentence here is ordinary rendered prose so the tier-0 sufficiency gate sees a full payload.</p>
+<p>Paragraph 0037. No stylesheet rule in this corpus targets these paragraphs; they exist to carry enough words.</p>
+<p>Paragraph 0038. A reader can shorten this body, but then the tier-0 skip would no longer be eligible.</p>
+<p>Paragraph 0039. The one visibility signal on the page is the single hidden block near the top of the body.</p>
+<p>Paragraph 0040. The extractor reads the served text and, when the page is large enough, treats that text as the answer.</p>
+<p>Paragraph 0041. Each sentence here is ordinary rendered prose so the tier-0 sufficiency gate sees a full payload.</p>
+<p>Paragraph 0042. No stylesheet rule in this corpus targets these paragraphs; they exist to carry enough words.</p>
+<p>Paragraph 0043. A reader can shorten this body, but then the tier-0 skip would no longer be eligible.</p>
+<p>Paragraph 0044. The one visibility signal on the page is the single hidden block near the top of the body.</p>
+<p>Paragraph 0045. The extractor reads the served text and, when the page is large enough, treats that text as the answer.</p>
+<p>Paragraph 0046. Each sentence here is ordinary rendered prose so the tier-0 sufficiency gate sees a full payload.</p>
+<p>Paragraph 0047. No stylesheet rule in this corpus targets these paragraphs; they exist to carry enough words.</p>
+<p>Paragraph 0048. A reader can shorten this body, but then the tier-0 skip would no longer be eligible.</p>
+<p>Paragraph 0049. The one visibility signal on the page is the single hidden block near the top of the body.</p>
+<p>Paragraph 0050. The extractor reads the served text and, when the page is large enough, treats that text as the answer.</p>
+<p>Paragraph 0051. Each sentence here is ordinary rendered prose so the tier-0 sufficiency gate sees a full payload.</p>
+<p>Paragraph 0052. No stylesheet rule in this corpus targets these paragraphs; they exist to carry enough words.</p>
+<p>Paragraph 0053. A reader can shorten this body, but then the tier-0 skip would no longer be eligible.</p>
+<p>Paragraph 0054. The one visibility signal on the page is the single hidden block near the top of the body.</p>
+<p>Paragraph 0055. The extractor reads the served text and, when the page is large enough, treats that text as the answer.</p>
+<p>Paragraph 0056. Each sentence here is ordinary rendered prose so the tier-0 sufficiency gate sees a full payload.</p>
+<p>Paragraph 0057. No stylesheet rule in this corpus targets these paragraphs; they exist to carry enough words.</p>
+<p>Paragraph 0058. A reader can shorten this body, but then the tier-0 skip would no longer be eligible.</p>
+<p>Paragraph 0059. The one visibility signal on the page is the single hidden block near the top of the body.</p>
+<p>Paragraph 0060. The extractor reads the served text and, when the page is large enough, treats that text as the answer.</p>
+<p>Paragraph 0061. Each sentence here is ordinary rendered prose so the tier-0 sufficiency gate sees a full payload.</p>
+<p>Paragraph 0062. No stylesheet rule in this corpus targets these paragraphs; they exist to carry enough words.</p>
+<p>Paragraph 0063. A reader can shorten this body, but then the tier-0 skip would no longer be eligible.</p>
+<p>Paragraph 0064. The one visibility signal on the page is the single hidden block near the top of the body.</p>
+<p>Paragraph 0065. The extractor reads the served text and, when the page is large enough, treats that text as the answer.</p>
+<p>Paragraph 0066. Each sentence here is ordinary rendered prose so the tier-0 sufficiency gate sees a full payload.</p>
+<p>Paragraph 0067. No stylesheet rule in this corpus targets these paragraphs; they exist to carry enough words.</p>
+<p>Paragraph 0068. A reader can shorten this body, but then the tier-0 skip would no longer be eligible.</p>
+<p>Paragraph 0069. The one visibility signal on the page is the single hidden block near the top of the body.</p>
+<p>Paragraph 0070. The extractor reads the served text and, when the page is large enough, treats that text as the answer.</p>
+<p>Paragraph 0071. Each sentence here is ordinary rendered prose so the tier-0 sufficiency gate sees a full payload.</p>
+<p>Paragraph 0072. No stylesheet rule in this corpus targets these paragraphs; they exist to carry enough words.</p>
+<p>Paragraph 0073. A reader can shorten this body, but then the tier-0 skip would no longer be eligible.</p>
+<p>Paragraph 0074. The one visibility signal on the page is the single hidden block near the top of the body.</p>
+<p>Paragraph 0075. The extractor reads the served text and, when the page is large enough, treats that text as the answer.</p>
+<p>Paragraph 0076. Each sentence here is ordinary rendered prose so the tier-0 sufficiency gate sees a full payload.</p>
+<p>Paragraph 0077. No stylesheet rule in this corpus targets these paragraphs; they exist to carry enough words.</p>
+<p>Paragraph 0078. A reader can shorten this body, but then the tier-0 skip would no longer be eligible.</p>
+<p>Paragraph 0079. The one visibility signal on the page is the single hidden block near the top of the body.</p>
+<p>Paragraph 0080. The extractor reads the served text and, when the page is large enough, treats that text as the answer.</p>
+<p>Paragraph 0081. Each sentence here is ordinary rendered prose so the tier-0 sufficiency gate sees a full payload.</p>
+<p>Paragraph 0082. No stylesheet rule in this corpus targets these paragraphs; they exist to carry enough words.</p>
+<p>Paragraph 0083. A reader can shorten this body, but then the tier-0 skip would no longer be eligible.</p>
+<p>Paragraph 0084. The one visibility signal on the page is the single hidden block near the top of the body.</p>
+<p>Paragraph 0085. The extractor reads the served text and, when the page is large enough, treats that text as the answer.</p>
+<p>Paragraph 0086. Each sentence here is ordinary rendered prose so the tier-0 sufficiency gate sees a full payload.</p>
+<p>Paragraph 0087. No stylesheet rule in this corpus targets these paragraphs; they exist to carry enough words.</p>
+<p>Paragraph 0088. A reader can shorten this body, but then the tier-0 skip would no longer be eligible.</p>
+<p>Paragraph 0089. The one visibility signal on the page is the single hidden block near the top of the body.</p>
+<p>Paragraph 0090. The extractor reads the served text and, when the page is large enough, treats that text as the answer.</p>
+<p>Paragraph 0091. Each sentence here is ordinary rendered prose so the tier-0 sufficiency gate sees a full payload.</p>
+<p>Paragraph 0092. No stylesheet rule in this corpus targets these paragraphs; they exist to carry enough words.</p>
+<p>Paragraph 0093. A reader can shorten this body, but then the tier-0 skip would no longer be eligible.</p>
+<p>Paragraph 0094. The one visibility signal on the page is the single hidden block near the top of the body.</p>
+<p>Paragraph 0095. The extractor reads the served text and, when the page is large enough, treats that text as the answer.</p>
+<p>Paragraph 0096. Each sentence here is ordinary rendered prose so the tier-0 sufficiency gate sees a full payload.</p>
+<p>Paragraph 0097. No stylesheet rule in this corpus targets these paragraphs; they exist to carry enough words.</p>
+<p>Paragraph 0098. A reader can shorten this body, but then the tier-0 skip would no longer be eligible.</p>
+<p>Paragraph 0099. The one visibility signal on the page is the single hidden block near the top of the body.</p>
+<p>Paragraph 0100. The extractor reads the served text and, when the page is large enough, treats that text as the answer.</p>
+<p>Paragraph 0101. Each sentence here is ordinary rendered prose so the tier-0 sufficiency gate sees a full payload.</p>
+<p>Paragraph 0102. No stylesheet rule in this corpus targets these paragraphs; they exist to carry enough words.</p>
+<p>Paragraph 0103. A reader can shorten this body, but then the tier-0 skip would no longer be eligible.</p>
+<p>Paragraph 0104. The one visibility signal on the page is the single hidden block near the top of the body.</p>
+<p>Paragraph 0105. The extractor reads the served text and, when the page is large enough, treats that text as the answer.</p>
+<p>Paragraph 0106. Each sentence here is ordinary rendered prose so the tier-0 sufficiency gate sees a full payload.</p>
+<p>Paragraph 0107. No stylesheet rule in this corpus targets these paragraphs; they exist to carry enough words.</p>
+<p>Paragraph 0108. A reader can shorten this body, but then the tier-0 skip would no longer be eligible.</p>
+<p>Paragraph 0109. The one visibility signal on the page is the single hidden block near the top of the body.</p>
+<p>Paragraph 0110. The extractor reads the served text and, when the page is large enough, treats that text as the answer.</p>
+<p>Paragraph 0111. Each sentence here is ordinary rendered prose so the tier-0 sufficiency gate sees a full payload.</p>
+<p>Paragraph 0112. No stylesheet rule in this corpus targets these paragraphs; they exist to carry enough words.</p>
+<p>Paragraph 0113. A reader can shorten this body, but then the tier-0 skip would no longer be eligible.</p>
+<p>Paragraph 0114. The one visibility signal on the page is the single hidden block near the top of the body.</p>
+<p>Paragraph 0115. The extractor reads the served text and, when the page is large enough, treats that text as the answer.</p>
+<p>Paragraph 0116. Each sentence here is ordinary rendered prose so the tier-0 sufficiency gate sees a full payload.</p>
+<p>Paragraph 0117. No stylesheet rule in this corpus targets these paragraphs; they exist to carry enough words.</p>
+<p>Paragraph 0118. A reader can shorten this body, but then the tier-0 skip would no longer be eligible.</p>
+<p>Paragraph 0119. The one visibility signal on the page is the single hidden block near the top of the body.</p>
+<p>Paragraph 0120. The extractor reads the served text and, when the page is large enough, treats that text as the answer.</p>
+<p>Paragraph 0121. Each sentence here is ordinary rendered prose so the tier-0 sufficiency gate sees a full payload.</p>
+<p>Paragraph 0122. No stylesheet rule in this corpus targets these paragraphs; they exist to carry enough words.</p>
+<p>Paragraph 0123. A reader can shorten this body, but then the tier-0 skip would no longer be eligible.</p>
+<p>Paragraph 0124. The one visibility signal on the page is the single hidden block near the top of the body.</p>
+<p>Paragraph 0125. The extractor reads the served text and, when the page is large enough, treats that text as the answer.</p>
+<p>Paragraph 0126. Each sentence here is ordinary rendered prose so the tier-0 sufficiency gate sees a full payload.</p>
+<p>Paragraph 0127. No stylesheet rule in this corpus targets these paragraphs; they exist to carry enough words.</p>
+<p>Paragraph 0128. A reader can shorten this body, but then the tier-0 skip would no longer be eligible.</p>
+<p>Paragraph 0129. The one visibility signal on the page is the single hidden block near the top of the body.</p>
+<p>Paragraph 0130. The extractor reads the served text and, when the page is large enough, treats that text as the answer.</p>
+<p>Paragraph 0131. Each sentence here is ordinary rendered prose so the tier-0 sufficiency gate sees a full payload.</p>
+<p>Paragraph 0132. No stylesheet rule in this corpus targets these paragraphs; they exist to carry enough words.</p>
+<p>Paragraph 0133. A reader can shorten this body, but then the tier-0 skip would no longer be eligible.</p>
+<p>Paragraph 0134. The one visibility signal on the page is the single hidden block near the top of the body.</p>
+<p>Paragraph 0135. The extractor reads the served text and, when the page is large enough, treats that text as the answer.</p>
+<p>Paragraph 0136. Each sentence here is ordinary rendered prose so the tier-0 sufficiency gate sees a full payload.</p>
+<p>Paragraph 0137. No stylesheet rule in this corpus targets these paragraphs; they exist to carry enough words.</p>
+<p>Paragraph 0138. A reader can shorten this body, but then the tier-0 skip would no longer be eligible.</p>
+<p>Paragraph 0139. The one visibility signal on the page is the single hidden block near the top of the body.</p>
+<p>Paragraph 0140. The extractor reads the served text and, when the page is large enough, treats that text as the answer.</p>
+<p>Paragraph 0141. Each sentence here is ordinary rendered prose so the tier-0 sufficiency gate sees a full payload.</p>
+<p>Paragraph 0142. No stylesheet rule in this corpus targets these paragraphs; they exist to carry enough words.</p>
+<p>Paragraph 0143. A reader can shorten this body, but then the tier-0 skip would no longer be eligible.</p>
+<p>Paragraph 0144. The one visibility signal on the page is the single hidden block near the top of the body.</p>
+<p>Paragraph 0145. The extractor reads the served text and, when the page is large enough, treats that text as the answer.</p>
+<p>Paragraph 0146. Each sentence here is ordinary rendered prose so the tier-0 sufficiency gate sees a full payload.</p>
+</body>
+</html>

@@ -417,7 +417,7 @@ reference under-counts Chrome, because `content-visibility:auto` blocks report
 react 0.98×, usa.gov 1.08×, example/HN 1.00×**; and **no dedupe shipped** because
 every repeat we emit is text Chrome also shows (29 words over 7 sites, 0 on
 vercel). The named residuals are github's **219 words** behind a same-org CDN
-(**WKA163 in flight, unverified**) and usa.gov's **34 words** behind a JS-set
+(**same-org since WKA163; more sheets than the 2-sheet cap**) and usa.gov's **34 words** behind a JS-set
 `hidden` (tier-0-unreachable ⇒ limitation).
 
 `KYVELIX_VIS_FETCH_CSS=1` fetches up to 2 same-origin sheets (512 KiB, 1.5 s) and
@@ -429,8 +429,9 @@ reproduce on candidate `80322eba…` (today wiki 0.85 → 0.88 for +235 ms):**
 |---|---|---|
 | flag on, text taken **before** the page's JS DOM is materialised (pre-ready / tier-0 reply) | `tier0_chars` 14,502 → **9,931 chars** on older artifacts `a41fcbad`/`47178e3e` | measured **0.85 → 0.88** on the pin for **+235 ms**; the older 0.68 → 0.97 pair is a dated pre-ready reading, **not** a current figure |
 | flag on, **any** `readyState` poll / `kyvelix scrape` (late path) | unchanged | unchanged |
-| flag on where the whole cascade is cross-origin (github `githubassets.com`) | withheld entirely | unchanged — and github's 219 hidden words stay hidden (**WKA163 in flight, unverified**) |
-| flag on, **tier-0-skipped** page (11/13 sites answer `tier0`/`frozen`/`live_chars=0`) | **you still pay the fetch** — sheets are read *before* the tier-0 verdict, so the frozen reply is only **delayed** (ordering fix pending WKA163) | unchanged: lane / `stop_reason` / `text_source` identical A-vs-B on 13/13 |
+| flag on where the same-org cascade exceeds the 2-sheet cap (github `githubassets.com`) | withheld entirely | unchanged — and github's 219 hidden words stay hidden (**WKA163 admits the CDN as same-org, but over the cap**) |
+| flag on, **tier-0-skipped** page (11/13 sites answer `tier0`/`frozen`/`live_chars=0`) | the fetch is paid *before* the verdict but here it **earns its keep**: it removes sheet-hidden text from the frozen reply — measured on `tools/vis-fixtures/tier0-hides.html`, 16,942 → **16,820** chars at the sheet's own latency (**+200.9 ms** for a 200 ms sheet) | unchanged: lane / `stop_reason` / `text_source` identical A-vs-B on 13/13 |
+| flag on, page that **escalates** to the live DOM (tier-0 insufficient) | **pure waste** — the served text comes from the live DOM, which the plan cannot change, yet the sheets were fetched anyway: measured on `tools/vis-fixtures/escalating-shell.html`, **22 chars in both arms**, 1 sheet fetched, **+200.8 / +200.9 ms**. This is the WKA163 ordering defect; gating the fetch on the tier-0 verdict is **not landed** | unchanged |
 
 **Why it stays opt-in (WKA162):** default-ON costs **+387 ms summed / +29.8 ms
 per affected page** for a **4.1 %** payoff ceiling; **HN pays +152 ms for 0
