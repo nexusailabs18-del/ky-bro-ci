@@ -22,7 +22,7 @@ branch, or `git diff --stat cdcc7fe ec2ea31` to see what is missing.
 | run | branch | verdict |
 |---|---|---|
 | 52773677133 | `ci/agent-20261230-144806-767421` | `check` **success**; every finished `test/*` job **success**; `build`/`repro`/`package`/`cross` skipped by design on a wave push |
-| 52112315624 | `ci/agent-20261227-130025-4096858` | success — `check` + all 22 `test/*` green |
+| 52112315624 | `ci/agent-20261227-130025-4096858` | success — `check` + all 21 `test/*` green |
 | 52112732422 | `ci/build-20261227-130351` | success (28m03s) — last release artifact; `sha256sum -c SHA256SUMS` → 8/8 OK |
 | 52111492880 | `ci/agent-20261227-125319-3996819` | cancelled — `check`, `test / kyvelix`, `test / cdp` failed |
 
