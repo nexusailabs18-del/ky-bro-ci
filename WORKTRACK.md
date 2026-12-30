@@ -83,9 +83,15 @@ hiding more of itself. Evidence:
 
 The failing run is the important one: it shows the test detects the defect rather
 than passing vacuously. Merging the gate is a review decision, not a measurement
-question — the behaviour changes for pages whose placeholder is CSS-hidden (they
-escalate with zero fetch instead of skipping), and that is argued, not yet
-measured on the 13-site corpus.
+question — and the placeholder case is now **measured by test, not argued**:
+`crates/cdp/tests/wka163_hidden_placeholder.rs` pins it. A page whose unplanned
+text is sufficient by size but carries a bare `Loading` slot with a script
+present is `unresolved:placeholder` on the unplanned DOM, so the gate refuses the
+fetch and the page **escalates with zero sheet fetches**; the same page with the
+hiding rule inline (no external sheet) applies the plan and **skips**, proving the
+rule is what flips the verdict. `st.skipped` is computed from the *planned*
+extraction (`dispatch.rs:11829`), so it cannot skip a page whose fetch the gate
+refused.
 
 ## 5. Open items
 
