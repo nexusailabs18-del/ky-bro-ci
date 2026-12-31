@@ -303,9 +303,27 @@ offline, not just asserted here: `test wka163_fetch_gate_reasons` cases 6/7
 serve a page with three same-org sheets and no script, and measure
 `skip=same-org-over-cap` with **zero** CSS requests at the default cap, then
 `skip=null` with all three sheets fetched and the sheet-hidden token gone at
-`KYVELIX_VIS_CSS_MAX=3`. So the residual is a **default-cap consequence, not a
-dead end** — the cap is the lever — but a github run at a raised cap has **not**
-been measured, so 219 words stays the honest number. **usa.gov 34 words** sit
+`KYVELIX_VIS_CSS_MAX=3`. **A github run at a raised cap is measured, and it
+recovers nothing** (2026-12-31, artifact `52112732422` = commit `8010379`, live
+network, 2 runs per arm, `tools/measure/vis-fetch-report.sh`): at the 2-sheet
+default the pages skip `same-org-over-cap` with **0** sheets fetched; at
+`KYVELIX_VIS_CSS_MAX=24` + `KYVELIX_VIS_CSS_BYTES=8388608` +
+`KYVELIX_VIS_CSS_TIMEOUT_MS=6000` the **whole** same-org cascade is fetched and
+the plan applies — `github.com/features/actions` 20 sheets / 2,664,851 B /
+292–300 ms / 12 nodes pruned, `github.com/torvalds/linux` 21 / 2,619,831 B /
+312–358 ms / 28 pruned, `github.com/` 21 / 2,705,941 B / 320–340 ms / 13 pruned,
+every arm with `foreign=0`, `fetched == external` (cascade complete),
+`vis_hidden=0` — and yet the extract reply is **byte-identical** to the off arm
+on both stable pages (`/features/actions` 3,971 chars / 608 words, sha256 prefix
+`e9ce249a…`; `/torvalds/linux` 8,269 chars / 760 words, `f9b5be5c…`), with
+`tier0_chars` unmoved. So the residual is **not shown to be a default-cap
+consequence**: the cap is necessary but not sufficient, the fetched
+`githubassets.com` cascade removes **0** of the 219 words, and 219 stays the
+honest number — a **sheet-content** residual, the vercel reading rather than the
+cap reading. **"The cap is the lever" is withdrawn.** The same session's positive
+control keeps the null honest: the identical harness does move text on
+`tools/vis-fixtures/` (`same-origin.html` 16,946 → **16,815**,
+`tier0-hides.html` 16,942 → **16,820**, 2 runs each). **usa.gov 34 words** sit
 behind a **JS-set `hidden`** attribute (the HTML carries none) ⇒ **unreachable at
 tier-0 by definition: a limitation, not a bug**. vercel's excess is SSR/JS
 nav-boilerplate and does not move even with all 3 same-origin sheets applied —
