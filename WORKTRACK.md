@@ -115,12 +115,13 @@ question — the 13-site corpus still has not been re-run against either revisio
 | item | where | state |
 |---|---|---|
 | WKA163 fetch gating | `crates/cdp/src/dispatch.rs` ~11400 | **rev 3 written and CI-verified** on `ci/wka163-marker-skip` (commit `9739ef9`, run 52973659868: 22/22 test jobs + check green). rev 3 adds `UnresolvedMarker` to the fetch match (rev 2 missed it; hiding splices a straddling marker into contiguous text) and surfaces `skip` in the scrape JSON, which previously died in engine stderr. Not merged; corpus not re-run |
-| github 219 hidden words | `docs/text-scraper.md` | open — sheets are same-org but exceed `KYVELIX_VIS_CSS_MAX` (2) |
+| github 219 hidden words | `docs/text-scraper.md` | open as a residual, but **no longer prose-only** — `test wka163_fetch_gate_reasons` cases 6/7 pin the mechanism offline: `skip=same-org-over-cap` + 0 fetches at the default 2-sheet cap, `skip=null` + all 3 sheets fetched + token gone at `KYVELIX_VIS_CSS_MAX=3`. No github run at a raised cap has been measured, so the 219 stays |
 | usa.gov 34 words | `docs/text-scraper.md` | not a bug — `hidden` is set by JS, unreachable at tier-0 |
 | demo2-pipeline | `demos/README.md` | intentionally `PENDING` (scout/fanout frozen) |
 | branch sprawl | 539 `ci/**` branches | 118 provably prunable (same tree as a newer snapshot); nothing deleted |
 
 DONE WKA163 gate doc parity (rev 3 fetches for `unresolved:marker`; five docs said "not landed" and kept it in the refuse set) - commit 129b787 - CI run 52978996814
+DONE github 219 hidden words (over-cap residual pinned offline: default cap refuses with `skip=same-org-over-cap` and 0 fetches, `KYVELIX_VIS_CSS_MAX=3` fetches the whole cascade and the hidden token drops; residual itself still unfixed and unmeasured on live github) - commit 5fb5292 - CI run 52982932730
 
 ## 6. Verifying any claim here
 
