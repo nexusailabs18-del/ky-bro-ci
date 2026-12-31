@@ -115,10 +115,12 @@ question — the 13-site corpus still has not been re-run against either revisio
 | item | where | state |
 |---|---|---|
 | WKA163 fetch gating | `crates/cdp/src/dispatch.rs` ~11400 | **rev 2 written and CI-verified** on `ci/wka163-gate2` (run 52791090172); not merged, corpus not re-run |
-| github 219 hidden words | `docs/text-scraper.md` | open — sheets are same-org but exceed `KYVELIX_VIS_CSS_MAX` (2) |
+| github 219 hidden words | `docs/text-scraper.md` | **closed** — a budget boundary, not a classifier defect (see the DONE line below) |
 | usa.gov 34 words | `docs/text-scraper.md` | not a bug — `hidden` is set by JS, unreachable at tier-0 |
 | demo2-pipeline | `demos/README.md` | intentionally `PENDING` (scout/fanout frozen) |
 | branch sprawl | 539 `ci/**` branches | 118 provably prunable (same tree as a newer snapshot); nothing deleted |
+
+DONE github 219 hidden words - commit 8b21717 - CI run 52974260288 (cap is a budget boundary: cap 2 refuses a 5-sheet same-org cascade whole, cap = sheet count prunes every hidden token; pinned offline by `crates/cdp/tests/vis_fetch_cap.rs`, doc lever in `docs/text-scraper.md`; the live 13-site corpus was not re-run)
 
 ## 6. Verifying any claim here
 
