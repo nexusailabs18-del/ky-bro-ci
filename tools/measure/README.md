@@ -5,12 +5,15 @@ Repeatable, offline measurement of the claim in `docs/operator-cookbook.md` §7,
 `docs/scrape-cli.md`:
 
 > `KYVELIX_VIS_FETCH_CSS=1` reads stylesheets **before** the tier-0 verdict. The
-> revised gate refuses the fetch when hiding cannot repair the verdict
-> (`empty-text`, `text-thin:*`, `payload-dominant`, `unresolved:marker`,
-> `unresolved:selector`); it still fetches for `block-shape` /
-> `unresolved:placeholder`, and on a page tier-0 answers it changes the frozen
-> reply and earns its keep. The fix is to gate the fetch on the verdict, **not**
-> to reorder it past extraction — not landed (WKA163; `WORKTRACK.md` §4).
+> WKA163 gate refuses the fetch when hiding cannot repair the verdict
+> (`empty-text`, `text-thin:*`, `payload-dominant`, `unresolved:selector`); it
+> still fetches for `block-shape` / `unresolved:placeholder` /
+> `unresolved:marker` (rev 3: deleting a hidden inline node splices its
+> neighbours, so a straddling marker can become contiguous), and on a page tier-0
+> answers it changes the frozen reply and earns its keep. The fix is to gate the
+> fetch on the verdict, **not** to reorder it past extraction — landed (WKA163
+> rev 2 + rev 3; `crates/cdp/src/dispatch.rs`, `test wka163_fetch_gate_reasons`);
+> the 13-site live corpus has **not** been re-run.
 
 The harness runs a **shipped artifact** twice per page (`off` / `on`) and prints
 one row per arm. It does not modify the engine and does not reorder anything.
