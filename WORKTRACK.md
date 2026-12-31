@@ -122,6 +122,7 @@ question — the 13-site corpus still has not been re-run against either revisio
 
 DONE WKA163 gate doc parity (rev 3 fetches for `unresolved:marker`; five docs said "not landed" and kept it in the refuse set) - commit 129b787 - CI run 52978996814
 DONE github 219 hidden words (over-cap residual pinned offline: default cap refuses with `skip=same-org-over-cap` and 0 fetches, `KYVELIX_VIS_CSS_MAX=3` fetches the whole cascade and the hidden token drops; residual itself still unfixed and unmeasured on live github) - commit 5fb5292 - CI run 52982932730
+DONE github 219 hidden words measured on live github at a raised cap (default cap refuses with `skip=same-org-over-cap` and 0 sheets; `KYVELIX_VIS_CSS_MAX=24` + 8 MiB byte budget fetches the whole 20-21 sheet githubassets cascade -- 2.6-2.7 MB, 292-358 ms, `fetched == external`, 12-28 nodes pruned, `vis_hidden=0` -- and the reply is byte-identical to the off arm, 3,971 / 8,269 chars with `tier0_chars` unmoved, so 0 of the 219 come back; "the cap is the lever" withdrawn in `docs/text-scraper.md` and `docs/operator-cookbook.md`; positive control `same-origin.html` 16,946 -> 16,815 and `tier0-hides.html` 16,942 -> 16,820; artifact 52112732422 = commit 8010379, 2 runs/arm, 2026-12-31) - commit fbcdbbb - CI run 52987503278
 
 ## 6. Verifying any claim here
 
