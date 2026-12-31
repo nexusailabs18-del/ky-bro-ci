@@ -295,8 +295,13 @@ was **deliberately not shipped**; the adjacent-identical-block variant was
 prototyped against the data and rejected for the same reason. There is no
 "same subtree reachable twice" source (`dom::extract` never walks shadow roots).
 
-**Residuals, named (neither is fixed).** **github 219 words** are hidden by
-`github.githubassets.com` — a **same-org CDN**, admitted since **WKA163**
+**Residuals, named (neither is fixed).** **github 219 words** are **not in the
+document at all**: the repo listing ships a placeholder in each commit cell
+(`<td class="react-directory-row-commit-cell"><div class="Skeleton …">`) and the
+commit subjects are filled by a deferred client-side request *after* load, so no
+stylesheet plan can create them (measurement below). The
+`github.githubassets.com` cascade is a separate cost, **not this residual's
+cause**: it is a **same-org CDN**, admitted since **WKA163**
 (`SAME_ORG_CDN_SUFFIXES` classifies it), but it has more sheets than the 2-sheet
 cap ⇒ **not fetched by default: do not state it as fixed**. The shape is pinned
 offline, not just asserted here: `test wka163_fetch_gate_reasons` cases 6/7
@@ -316,11 +321,23 @@ every arm with `foreign=0`, `fetched == external` (cascade complete),
 `vis_hidden=0` — and yet the extract reply is **byte-identical** to the off arm
 on both stable pages (`/features/actions` 3,971 chars / 608 words, sha256 prefix
 `e9ce249a…`; `/torvalds/linux` 8,269 chars / 760 words, `f9b5be5c…`), with
-`tier0_chars` unmoved. So the residual is **not shown to be a default-cap
-consequence**: the cap is necessary but not sufficient, the fetched
-`githubassets.com` cascade removes **0** of the 219 words, and 219 stays the
-honest number — a **sheet-content** residual, the vercel reading rather than the
-cap reading. **"The cap is the lever" is withdrawn.** The same session's positive
+`tier0_chars` unmoved. So the residual is **not a cap consequence and not a
+"sheet-content" one either**: the fetched `githubassets.com` cascade removes **0**
+of the 219 words because the words are **not in the fetched HTML yet**. The
+mechanism is a deferred render, measured 2026-12-31 on `/torvalds/linux` with
+artifact `52112732422`: the served HTML carries **42**
+`react-directory-row-commit-cell` cells and **85** `Skeleton` placeholders and
+**0** occurrences of `Merge tag`, while headless Chrome's
+`document.body.innerText` on the same page contains **26** of them. Word totals
+for that page: ours (`stop_reason=tier0`) **8,269 chars / 760 words**, Chrome
+**10,118 chars / 943 words** (whitespace tokens) — the ~200-word gap is the
+post-load cells. The control page in the same session, `/features/actions`,
+shows the reverse (`tier0` **610** words vs Chrome **604**), so the gap is the
+deferred markup, not github in general. Operator consequence: the reply already
+carries the signal (`has_scripts:true`, `deferred_js_dom:true`); the tier-0
+answer is served **without** waiting for the fragment, and only a live-DOM lane
+sees those words, so 219 stays the honest number. **"The cap is the lever" is
+withdrawn.** The same session's positive
 control keeps the null honest: the identical harness does move text on
 `tools/vis-fixtures/` (`same-origin.html` 16,946 → **16,815**,
 `tier0-hides.html` 16,942 → **16,820**, 2 runs each). **usa.gov 34 words** sit
@@ -617,9 +634,11 @@ Details: `docs/scrape-cli.md` §"External challenge solvers",
    ratios are **vercel 0.84×, github 1.32×, mdn 0.90×, react 0.98×,
    usa.gov 1.08×, example/HN 1.00×**; **no dedupe shipped and none is needed**
    (repeats = 29 words over 7 sites, 0 on vercel, every one also shown by
-   Chrome); the named residuals are **github 219 w** behind
-   `github.githubassets.com` (same-org CDN admitted by **WKA163**, but more
-   sheets than the 2-sheet cap) and **usa.gov 34 w** behind a **JS-set `hidden`**
+   Chrome); the named residuals are **github 219 w**, which are **post-load text**
+   (the repo listing ships `Skeleton` placeholders in its commit cells and the
+   subjects arrive from a deferred request — measured 2026-12-31, see §3.2; the
+   same-org CDN is admitted by **WKA163**, but it is not what hides them) and
+   **usa.gov 34 w** behind a **JS-set `hidden`**
    (tier-0-unreachable ⇒ limitation). `KYVELIX_VIS_FETCH_CSS=1` recovers the
    **pre-ready** reply only (wiki `tier0_chars` 14,502 → 9,931), is inert on any
    post-ready extract, and is a no-op on the `2a7f19be` pin; **its "+335 ms /

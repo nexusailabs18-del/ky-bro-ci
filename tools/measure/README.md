@@ -118,6 +118,37 @@ engine's `[WKA36] vis` line from the stderr file it owns.
   (`text_len` falls and `HIDDEN-BLOCK-MARKER` disappears) — evidence the fetched
   sheet was applied, not merely downloaded.
 
+## Is the missing text even in the document?
+
+A residual measured against Chrome can be a CSS problem, a cap problem, or
+neither: the text may be **created after load** by a deferred request, in which
+case no stylesheet plan and no raised cap can reach it, and a live-DOM lane is
+the only reader. Three cheap checks settle it before any plan work:
+
+```bash
+# 1. our text, product path (fresh engine per arm)
+tools/measure/vis-fetch-report.sh --artifact "$ART" --base-url https://github.com \
+    --no-control https://github.com/torvalds/linux --runs 1 --out /tmp/tier0
+
+# 2. what the document actually ships: placeholders instead of text?
+curl -sSL -A "Mozilla/5.0 … Chrome/131.0 Safari/537.36" https://github.com/torvalds/linux \
+    | grep -c 'Skeleton Skeleton--text'
+
+# 3. what a browser shows after load (`document.body.innerText` over CDP)
+chromium --headless=new --no-sandbox --remote-debugging-port=9333 \
+    --user-data-dir=/tmp/prof &
+#   connect with the same Node CDP idiom as cdp_scrape.mjs, navigate, wait ~9 s,
+#   Runtime.evaluate("document.body.innerText"), then word-diff the three texts
+```
+
+If step 2 shows placeholders where step 3 has text, the gap is a **deferred
+render**: quote it as "post-load text", never as hidden-by-CSS. Measured this way
+on 2026-12-31 (`/torvalds/linux`, artifact `52112732422`): 42
+`react-directory-row-commit-cell` cells, 85 skeletons, 0 × `Merge tag` in the
+HTML; Chrome 10,118 chars / 943 words with 26 × `Merge tag`; our `tier0`
+8,269 / 760. Control page in the same session, `/features/actions`: 604 Chrome
+vs 610 ours — no gap, so the effect is the markup, not the origin.
+
 ## Limits
 
 - One navigation per fresh engine. `--runs N` repeats each (page, arm) and adds a
