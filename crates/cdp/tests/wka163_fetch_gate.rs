@@ -16,6 +16,11 @@
 //!   4. thin page with no sheet            -> 0 fetches, still escalates
 //!   5. marker split by a hidden inline node -> 1 fetch, skipped:true (A8)
 //!
+//! Plus the over-cap pair (6/7) that pins the documented github residual: at
+//! the 2-sheet default a three-same-org-sheet page is `same-org-over-cap` and
+//! fetches nothing; at `KYVELIX_VIS_CSS_MAX=3` the same page fetches its whole
+//! cascade and the sheet-hidden token drops.
+//!
 //! NOT RUN in the lane (no compiler); this file is the measurement.
 
 use std::io::{Read, Write};
@@ -190,6 +195,27 @@ fn marker_splice_page(css: &str) -> String {
     )
 }
 
+fn overcap_page() -> String {
+    // The github shape in miniature: every screen sheet is same-org (github's
+    // live sheets come from its asset CDN, which `SAME_ORG_CDN_SUFFIXES` admits
+    // the same way), but there are more of them than the 2-sheet cap. No script,
+    // so the page answers tier-0: any `.css` request below is the vis fetch,
+    // not a page load.
+    let mut body = String::new();
+    for i in 0..4 {
+        body.push_str(&format!(
+            "<p>Paragraph {i} of the article body: ordinary prose that is real content and keeps the document above the size floor.</p>"
+        ));
+    }
+    body.push_str("<p class=\"hidden\">OVERCAP_HIDDEN_TOKEN</p>");
+    let pad = "<!-- padding for the small-doc gate -->".repeat(140);
+    format!(
+        "<!doctype html><html><head><meta charset=\"utf-8\"><title>OverCap</title>\
+<link rel=\"stylesheet\" href=\"/cap1.css\"><link rel=\"stylesheet\" href=\"/cap2.css\">\
+<link rel=\"stylesheet\" href=\"/cap3.css\"></head><body>{body}{pad}</body></html>"
+    )
+}
+
 /// Serve the fixtures on loopback, recording every request path.
 fn serve_fixtures(seen: Arc<Mutex<Vec<String>>>) -> u16 {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -199,6 +225,7 @@ fn serve_fixtures(seen: Arc<Mutex<Vec<String>>>) -> u16 {
         placeholder_page("/placeholder.css"),
         interstitial_page("/interstitial.css"),
         thin_no_sheet_page(),
+        overcap_page(),
     ));
     std::thread::spawn(move || {
         for stream in listener.incoming() {
@@ -225,6 +252,12 @@ fn serve_fixtures(seen: Arc<Mutex<Vec<String>>>) -> u16 {
                     "/placeholder.html" => ("text/html; charset=utf-8", pages.1.clone()),
                     "/interstitial.html" => ("text/html; charset=utf-8", pages.2.clone()),
                     "/thin-no-sheet.html" => ("text/html; charset=utf-8", pages.3.clone()),
+                    "/overcap.html" | "/overcap3.html" => {
+                        ("text/html; charset=utf-8", pages.4.clone())
+                    },
+                    "/cap1.css" | "/cap2.css" | "/cap3.css" => {
+                        ("text/css; charset=utf-8", ".hidden{display:none}".to_string())
+                    },
                     "/marker-splice.html" => {
                         ("text/html; charset=utf-8", marker_splice_page("/marker-splice.css"))
                     }
@@ -439,6 +472,59 @@ async fn wka163_fetch_gate_reasons() {
         "(5) the un-spliced marker survived, so the sheet was not applied: {text}"
     );
     std::env::remove_var("KYVELIX_TIER0_REQUIRE_MARKER");
+
+    // (6) Over-cap, the github shape: three same-org sheets against the 2-sheet
+    // default. Complete-or-nothing refuses the fetch, so the sheet-hidden text
+    // stays in the reply and the record says why. This is the *documented*
+    // residual (github's 219 words behind an over-cap asset CDN), pinned here
+    // instead of only in prose.
+    let url = format!("http://127.0.0.1:{port}/overcap.html");
+    let css_before = css_requests(&seen);
+    let nav = call(&mut ws, 15, "Page.navigate", serde_json::json!({ "url": url }), Some(&session)).await;
+    assert!(nav.get("error").is_none(), "navigate over-cap: {nav}");
+    let st = wait_stats(&mut ws, &session, "/overcap.html").await;
+    assert_eq!(
+        st["skip"],
+        serde_json::json!("same-org-over-cap"),
+        "(6) more same-org sheets than the cap: the record must name the cap: {st}"
+    );
+    assert_eq!(
+        css_requests(&seen),
+        css_before,
+        "(6) the fetch is refused under the cap, so no sheet may be requested: {st}"
+    );
+    let text = extract_text(&mut ws, &session, 23).await;
+    assert!(
+        text.contains("OVERCAP_HIDDEN_TOKEN"),
+        "(6) with no fetch the sheet-hidden text stays in the reply: {text}"
+    );
+
+    // (7) The lever that the residual depends on is the cap itself: at
+    // `KYVELIX_VIS_CSS_MAX=3` the same page's whole cascade is readable, so the
+    // fetch happens, the plan applies and the hidden token drops. This is what
+    // makes (6) a default-setting consequence rather than a dead end. Served at
+    // its own path so the stats poll cannot return (6)'s record for this URL.
+    std::env::set_var("KYVELIX_VIS_CSS_MAX", "3");
+    let url = format!("http://127.0.0.1:{port}/overcap3.html");
+    let nav = call(&mut ws, 16, "Page.navigate", serde_json::json!({ "url": url }), Some(&session)).await;
+    assert!(nav.get("error").is_none(), "navigate over-cap at cap 3: {nav}");
+    let st = wait_stats(&mut ws, &session, "/overcap3.html").await;
+    assert!(
+        st["skip"].is_null(),
+        "(7) at a cap that covers the cascade no skip is recorded: {st}"
+    );
+    for sheet in ["/cap1.css", "/cap2.css", "/cap3.css"] {
+        assert!(
+            hits(&seen, sheet) >= 1,
+            "(7) every same-org sheet must be fetched at cap 3 ({sheet}): {st}"
+        );
+    }
+    let text = extract_text(&mut ws, &session, 24).await;
+    assert!(
+        !text.contains("OVERCAP_HIDDEN_TOKEN"),
+        "(7) the fetched cascade hides the token: {text}"
+    );
+    std::env::remove_var("KYVELIX_VIS_CSS_MAX");
 
     for (k, val) in saved {
         match val {

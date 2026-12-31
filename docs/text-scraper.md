@@ -298,7 +298,14 @@ prototyped against the data and rejected for the same reason. There is no
 **Residuals, named (neither is fixed).** **github 219 words** are hidden by
 `github.githubassets.com` — a **same-org CDN**, admitted since **WKA163**
 (`SAME_ORG_CDN_SUFFIXES` classifies it), but it has more sheets than the 2-sheet
-cap ⇒ **not fetched by default: do not state it as fixed**. **usa.gov 34 words** sit
+cap ⇒ **not fetched by default: do not state it as fixed**. The shape is pinned
+offline, not just asserted here: `test wka163_fetch_gate_reasons` cases 6/7
+serve a page with three same-org sheets and no script, and measure
+`skip=same-org-over-cap` with **zero** CSS requests at the default cap, then
+`skip=null` with all three sheets fetched and the sheet-hidden token gone at
+`KYVELIX_VIS_CSS_MAX=3`. So the residual is a **default-cap consequence, not a
+dead end** — the cap is the lever — but a github run at a raised cap has **not**
+been measured, so 219 words stays the honest number. **usa.gov 34 words** sit
 behind a **JS-set `hidden`** attribute (the HTML carries none) ⇒ **unreachable at
 tier-0 by definition: a limitation, not a bug**. vercel's excess is SSR/JS
 nav-boilerplate and does not move even with all 3 same-origin sheets applied —
