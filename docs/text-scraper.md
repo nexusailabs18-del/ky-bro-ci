@@ -298,7 +298,14 @@ prototyped against the data and rejected for the same reason. There is no
 **Residuals, named (neither is fixed).** **github 219 words** are hidden by
 `github.githubassets.com` — a **same-org CDN**, admitted since **WKA163**
 (`SAME_ORG_CDN_SUFFIXES` classifies it), but it has more sheets than the 2-sheet
-cap ⇒ **not fetched by default: do not state it as fixed**. **usa.gov 34 words** sit
+cap ⇒ **not fetched by default: do not state it as fixed**. That cap is a
+**budget boundary, not a classifier defect**: set `KYVELIX_VIS_CSS_MAX` to the
+document's distinct screen-sheet count and the same-org cascade completes and the
+hidden text is pruned — pinned offline by `crates/cdp/tests/vis_fetch_cap.rs`
+(5-sheet cascade: cap 2 ⇒ 0 CSS requests and all 5 hidden tokens survive; cap 5
+⇒ all 5 fetched and all 5 tokens gone). The fetch must also fit
+`KYVELIX_VIS_CSS_BYTES` and `_TIMEOUT_MS`, and the shipped default stays at 2
+because the cap is a per-navigation latency cost. **usa.gov 34 words** sit
 behind a **JS-set `hidden`** attribute (the HTML carries none) ⇒ **unreachable at
 tier-0 by definition: a limitation, not a bug**. vercel's excess is SSR/JS
 nav-boilerplate and does not move even with all 3 same-origin sheets applied —
