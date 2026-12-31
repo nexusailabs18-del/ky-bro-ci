@@ -114,7 +114,7 @@ question — the 13-site corpus still has not been re-run against either revisio
 
 | item | where | state |
 |---|---|---|
-| WKA163 fetch gating | `crates/cdp/src/dispatch.rs` ~11400 | **rev 2 written and CI-verified** on `ci/wka163-gate2` (run 52791090172); not merged, corpus not re-run |
+| WKA163 fetch gating | `crates/cdp/src/dispatch.rs` ~11400 | **rev 3 written and CI-verified** on `ci/wka163-marker-skip` (commit `9739ef9`, run 52973659868: 22/22 test jobs + check green). rev 3 adds `UnresolvedMarker` to the fetch match (rev 2 missed it; hiding splices a straddling marker into contiguous text) and surfaces `skip` in the scrape JSON, which previously died in engine stderr. Not merged; corpus not re-run |
 | github 219 hidden words | `docs/text-scraper.md` | open — sheets are same-org but exceed `KYVELIX_VIS_CSS_MAX` (2) |
 | usa.gov 34 words | `docs/text-scraper.md` | not a bug — `hidden` is set by JS, unreachable at tier-0 |
 | demo2-pipeline | `demos/README.md` | intentionally `PENDING` (scout/fanout frozen) |
@@ -129,3 +129,21 @@ cd tools/vis-fixtures && python3 serve.py --primary-port 18085 --alt-port 18086 
 tools/measure/vis-fetch-report.sh --artifact <dir with shipped kyvelix> \
     --base-url http://127.0.0.1:18085 tier0-hides.html escalating-shell.html --runs 2
 ```
+
+## 7. Round notes
+
+- **2026-12-31 — WKA163 rev 3 (`9739ef9`, run 52973659868, green).** Two defects
+  the lane audits found and verified against the source: (1) `UnresolvedMarker`
+  was still refused a fetch — same bug class as rev 1 — because deleting a hidden
+  inline node splices its neighbours, so the required marker becomes contiguous;
+  a test reproduces `MARK` + hidden `X` + `ER_TOKEN` -> `MARKER_TOKEN`.
+  (2) `tier0-escalate` reached only engine stderr, and both product CLIs capture
+  that into a bounded tail and drop it on success, so an operator could not see
+  why a page was not fetched; `VisStats.skip` now serialises as `skip`, present
+  and `null` when nothing was skipped.
+- **Docs + corpus harness (`926daa6`, run 52934760941, green).** `expectations.json`
+  and `replay-vis.sh` had never been committed — the harness existed only in lane
+  scratch dirs. Landed with a `skip_reason` column and a positive control that
+  fails loudly instead of printing false zeroes.
+- Nothing was merged to `main`. No local Rust build was performed; every number
+  above comes from a CI run.
