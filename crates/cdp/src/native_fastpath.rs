@@ -1565,6 +1565,11 @@ pub struct TextFirstStats {
     pub sufficient: bool,
     /// The commit/JS path was skipped entirely (no page script executed).
     pub skipped: bool,
+    /// KYVELIX-WKA163: why the visibility pass read no stylesheet for this
+    /// navigation (`VisStats::skip`, e.g. `tier0-escalate`); `None` when a
+    /// fetch ran or the pass was off. Serialised as `skip` — always present,
+    /// `null` when absent, so "no skip" and "field missing" cannot be confused.
+    pub skip: Option<&'static str>,
     pub plateau_ms: u64,
     /// The plateau stop's live-text floor (chars).
     pub plateau_min_chars: usize,
@@ -1624,6 +1629,7 @@ impl TextFirstStats {
             reason: verdict.reason().to_string(),
             sufficient: verdict.sufficient(),
             skipped: false,
+            skip: None,
             plateau_ms: plateau_ms(),
             plateau_min_chars: plateau_min_chars(),
             plateau_stopped: false,
@@ -1658,6 +1664,9 @@ impl TextFirstStats {
             "reason": self.reason,
             "sufficient": self.sufficient,
             "skipped": self.skipped,
+            // KYVELIX-WKA163: WHY no stylesheet was read for this navigation.
+            // Always emitted; `null` when the pass fetched or was disabled.
+            "skip": self.skip,
             "plateau_ms": self.plateau_ms,
             "plateau_min_chars": self.plateau_min_chars,
             "plateau_stopped": self.plateau_stopped,
@@ -2957,6 +2966,26 @@ mod tests {
                 None => std::env::remove_var(k),
             }
         }
+    }
+
+    /// KYVELIX-WKA163: the visibility pass's skip reason must be in the stats
+    /// JSON whether or not it fired — a record with no skip carries `skip:null`,
+    /// never a missing key, so an operator (and a consumer) can tell "no skip"
+    /// from "this build does not report skips".
+    #[test]
+    fn wka163_vis_skip_is_serialised_and_null_when_absent() {
+        let s = sig(20, 1000);
+        let st = TextFirstStats::from_signals("http://x/", &s, GateVerdict::Interstitial);
+        assert_eq!(st.skip, None);
+        let j = st.to_json();
+        assert!(j.get("skip").is_some(), "`skip` must never be omitted: {j}");
+        assert!(j["skip"].is_null(), "no skip ⇒ null: {j}");
+
+        let mut fired = st.clone();
+        fired.skip = Some("tier0-escalate");
+        let j = fired.to_json();
+        assert_eq!(j["skip"], json!("tier0-escalate"));
+        assert_eq!(j["reason"], json!("block-shape"), "verdict is unchanged");
     }
 
     /// The gate must accept a real text page and refuse every shell shape.

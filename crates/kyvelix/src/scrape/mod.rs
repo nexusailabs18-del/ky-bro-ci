@@ -814,6 +814,11 @@ struct ScrapeResult {
     /// Never optional: every record says something (`unknown` when no reply
     /// carried a stop), so no emission path can be stop-less.
     stop: StopRecord,
+    /// KYVELIX-WKA163: WHY the engine's visibility pass fetched no stylesheet
+    /// for this URL (`tier0-escalate`, `over-cap`, `disabled`, …); `null` when
+    /// a fetch ran or the pass was off. Always emitted, so a consumer can tell
+    /// "no skip" from "this build does not report skips".
+    skip: Option<String>,
     /// KYVELIX-WKA111 P1-22: a session write failed for this URL.
     session_error: Option<String>,
     /// KYVELIX-WKA111 P0-4: the run's `--usable-min-chars` floor (recorded per
@@ -977,6 +982,9 @@ impl ScrapeResult {
                         "live_chars": self.stop.live_chars,
                         "frozen_chars": self.stop.frozen_chars,
                         "text_source": self.stop.text_source,
+                        // KYVELIX-WKA163: WHY no stylesheet was read for this
+                        // URL — the gate's own skip reason, not a guess.
+                        "skip": self.skip,
                     }),
                     self.crawl.as_ref(),
                 ),
@@ -1048,6 +1056,7 @@ impl ScrapeResult {
             // A lost worker produced no extract reply: `stop_reason:"unknown"` +
             // `partial:null`, emitted, so the gap is visible (WKA139).
             stop: StopRecord::default(),
+            skip: None,
             session_error: None,
             usable_min_chars: cfg.usable_min_chars,
             payload_text: false,
@@ -2072,6 +2081,10 @@ struct PageCapture {
     stop: StopRecord,
     /// KYVELIX-WKA111 P1-22: a session write failure for this URL.
     session_error: Option<String>,
+    /// KYVELIX-WKA163: WHY the engine's visibility pass fetched no stylesheet
+    /// for this navigation (`Kyvelix.textFirstStats.skip`, e.g.
+    /// `tier0-escalate`); `None` when a fetch ran or the pass was off.
+    vis_skip: Option<String>,
 }
 
 /// Scrape one URL with bounded retries.
@@ -2196,6 +2209,8 @@ async fn scrape_one(cfg: &Arc<Config>, job: &Job) -> ScrapeResult {
                 ready_reason: cap.ready_reason,
                 settle: cap.settle,
                 stop: cap.stop,
+                // KYVELIX-WKA163: the visibility pass's skip reason for this URL.
+                skip: cap.vis_skip,
                 session_error: cap.session_error,
                 usable_min_chars: cfg.usable_min_chars,
                 payload_text,
@@ -2230,6 +2245,7 @@ async fn scrape_one(cfg: &Arc<Config>, job: &Job) -> ScrapeResult {
             // No document at all: there is no lane to describe, and the record
             // says so explicitly (WKA139: the key is never missing).
             stop: StopRecord::default(),
+            skip: None,
             session_error: None,
             usable_min_chars: cfg.usable_min_chars,
             payload_text: false,
@@ -2725,6 +2741,8 @@ async fn capture(
     // ready by construction.
     let mut textfirst_skipped = false;
     let mut first_text_ms = 0.0f64;
+    // KYVELIX-WKA163: the visibility pass's skip reason for this navigation.
+    let mut vis_skip: Option<String> = None;
     let mut consecutive_errors = 0u32;
     // KYVELIX-WKA111 P0-3: preserve the terminal readiness reason instead of
     // discarding it (a `deadline`/error exit still reaches extraction, and the
@@ -2787,6 +2805,11 @@ async fn capture(
             .unwrap_or(false)
         {
             textfirst_skipped = true;
+        }
+        // KYVELIX-WKA163: the visibility pass's skip reason, verbatim. The
+        // engine always emits the key; `null` means "no skip" and stays `None`.
+        if let Some(s) = stats.get("skip").and_then(Value::as_str) {
+            vis_skip = Some(s.to_string());
         }
     }
 
@@ -3127,6 +3150,7 @@ async fn capture(
         settle,
         stop: StopRecord::resolve(&extract, ready_stop.as_ref()),
         session_error,
+        vis_skip,
     })
 }
 
@@ -3656,6 +3680,7 @@ mod tests {
             ready_reason: None,
             settle: None,
             stop: StopRecord::default(),
+            skip: None,
             session_error: None,
             usable_min_chars: DEFAULT_USABLE_MIN_CHARS,
             payload_text: false,
@@ -3994,6 +4019,7 @@ mod tests {
             ready_reason: None,
             settle: None,
             stop: StopRecord::default(),
+            vis_skip: None,
             session_error: None,
         };
         assert!(retry_after_capture(&cfg, &cap(429, true), 0).is_some());
@@ -4095,6 +4121,7 @@ mod tests {
             ready_reason: None,
             settle: None,
             stop: StopRecord::default(),
+            skip: None,
             session_error: None,
             usable_min_chars: DEFAULT_USABLE_MIN_CHARS,
             payload_text: false,
@@ -4165,6 +4192,7 @@ mod tests {
             ready_reason: None,
             settle: None,
             stop: StopRecord::default(),
+            skip: None,
             session_error: None,
             usable_min_chars: DEFAULT_USABLE_MIN_CHARS,
             payload_text: false,
@@ -4396,6 +4424,7 @@ mod tests {
             ready_reason: None,
             settle: None,
             stop: StopRecord::default(),
+            skip: None,
             session_error: None,
             usable_min_chars: DEFAULT_USABLE_MIN_CHARS,
             payload_text: false,
@@ -4534,6 +4563,7 @@ mod tests {
             ready_reason: None,
             settle: None,
             stop: StopRecord::default(),
+            skip: None,
             session_error: None,
             usable_min_chars: DEFAULT_USABLE_MIN_CHARS,
             payload_text: false,
@@ -4582,6 +4612,7 @@ mod tests {
             ready_reason: None,
             settle: None,
             stop: StopRecord::default(),
+            skip: None,
             session_error: None,
             usable_min_chars: DEFAULT_USABLE_MIN_CHARS,
             payload_text: false,

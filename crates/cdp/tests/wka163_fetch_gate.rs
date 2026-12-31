@@ -9,11 +9,12 @@
 //! (the tier0-hides case the fetch is meant to prune), and refuses only for the
 //! reasons hiding provably cannot change.
 //!
-//! Four cases:
+//! Five cases:
 //!   1. thin `text-thin:chars` page        -> 0 fetches (the measured defect)
 //!   2. hidden placeholder slot            -> 1 fetch, skipped:true
 //!   3. hidden interstitial phrase         -> 1 fetch, skipped:true
 //!   4. thin page with no sheet            -> 0 fetches, still escalates
+//!   5. marker split by a hidden inline node -> 1 fetch, skipped:true (A8)
 //!
 //! NOT RUN in the lane (no compiler); this file is the measurement.
 
@@ -167,6 +168,28 @@ fn thin_no_sheet_page() -> String {
     )
 }
 
+fn marker_splice_page(css: &str) -> String {
+    // Real prose above the size floor, then `MARK` + hidden `X` + `ER_TOKEN`
+    // with no whitespace between the inline spans: the unplanned text reads
+    // `MARKXER_TOKEN`, so the required marker `MARKER_TOKEN` is absent. Hiding
+    // `.icon` drops the `X` and splices its neighbours into the marker.
+    let mut body = String::new();
+    for i in 0..4 {
+        body.push_str(&format!(
+            "<p>Paragraph {i} of the article body: ordinary prose that is real content and keeps the document above the size floor.</p>"
+        ));
+    }
+    body.push_str(
+        "<p>Status: <span>MARK</span><span class=\"icon\">X</span><span>ER_TOKEN</span>.</p>",
+    );
+    body.push_str("<script>var boot = 1;</script>");
+    let pad = "<!-- padding for the small-doc gate -->".repeat(140);
+    format!(
+        "<!doctype html><html><head><meta charset=\"utf-8\"><title>Marker</title>\
+<link rel=\"stylesheet\" href=\"{css}\"></head><body>{body}{pad}</body></html>"
+    )
+}
+
 /// Serve the fixtures on loopback, recording every request path.
 fn serve_fixtures(seen: Arc<Mutex<Vec<String>>>) -> u16 {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -202,6 +225,12 @@ fn serve_fixtures(seen: Arc<Mutex<Vec<String>>>) -> u16 {
                     "/placeholder.html" => ("text/html; charset=utf-8", pages.1.clone()),
                     "/interstitial.html" => ("text/html; charset=utf-8", pages.2.clone()),
                     "/thin-no-sheet.html" => ("text/html; charset=utf-8", pages.3.clone()),
+                    "/marker-splice.html" => {
+                        ("text/html; charset=utf-8", marker_splice_page("/marker-splice.css"))
+                    }
+                    "/marker-splice.css" => {
+                        ("text/css; charset=utf-8", ".icon{display:none}".to_string())
+                    }
                     "/thin-escalating.css" | "/placeholder.css" | "/interstitial.css" => {
                         ("text/css; charset=utf-8", ".hidden{display:none}".to_string())
                     }
@@ -380,6 +409,36 @@ async fn wka163_fetch_gate_reasons() {
         css_before,
         "(4) a page with no sheet must not cause any CSS request: {st}"
     );
+
+    // (5) UnresolvedMarker: hiding an inline node splices its neighbours, so a
+    // marker that straddled the hidden bytes becomes contiguous -> 1 fetch, skip.
+    // Measured on the rev-2 binary (no A8 fix): the external-CSS page keeps
+    // `MARKXER_TOKEN` and escalates (`skip=tier0-escalate`, `fetched=0`), while
+    // its inline-hidden twin answers `tier0` with `MARKER_TOKEN` — the repair
+    // exists, only the fetch was refused. Asserted on the extraction, not on
+    // server-side CSS hits: an escalating page loads its own sheet, so a hit
+    // count cannot tell the vis fetch apart from the page load.
+    std::env::set_var("KYVELIX_TIER0_REQUIRE_MARKER", "MARKER_TOKEN");
+    let url = format!("http://127.0.0.1:{port}/marker-splice.html");
+    let nav = call(&mut ws, 14, "Page.navigate", serde_json::json!({ "url": url }), Some(&session)).await;
+    assert!(nav.get("error").is_none(), "navigate marker: {nav}");
+    let st = wait_stats(&mut ws, &session, "/marker-splice.html").await;
+    assert_eq!(st["reason"], serde_json::json!("sufficient"), "planned verdict: {st}");
+    assert_eq!(
+        st["skipped"],
+        serde_json::json!(true),
+        "(5) the spliced marker must skip after the fetch: {st}"
+    );
+    let text = extract_text(&mut ws, &session, 22).await;
+    assert!(
+        text.contains("MARKER_TOKEN"),
+        "(5) the fetched sheet must splice the marker back together: {text}"
+    );
+    assert!(
+        !text.contains("MARKXER_TOKEN"),
+        "(5) the un-spliced marker survived, so the sheet was not applied: {text}"
+    );
+    std::env::remove_var("KYVELIX_TIER0_REQUIRE_MARKER");
 
     for (k, val) in saved {
         match val {

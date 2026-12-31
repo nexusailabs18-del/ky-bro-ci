@@ -11340,6 +11340,11 @@ impl Dispatcher {
         // for the CURRENT document so `native_extract` can rebuild the plan on
         // a later snapshot (see `vis_reapply`).
         let mut __wka117_vis_cache: Option<crate::native_fastpath::VisSheetCache> = None;
+        // KYVELIX-WKA163: WHY the visibility pass fetched nothing for this
+        // navigation (the pass's own `VisStats::skip`). Lifted out of the
+        // block below so the tier-0 record can publish it; `None` when a
+        // fetch was attempted or the pass never ran.
+        let mut __wka36_skip: Option<&'static str> = None;
         {
             use crate::native_fastpath as nf;
             let __wka36_html = mime.eq_ignore_ascii_case("text/html")
@@ -11427,12 +11432,16 @@ impl Dispatcher {
                             // the skip verdicts themselves (the fetch prunes
                             // hidden text). Enum-matched, not string-matched,
                             // so a reason-string edit cannot silently flip this.
+                            // A8: UnresolvedMarker joins them — deleting an inline
+                            // node splices its neighbours, so a marker that straddled
+                            // the hidden bytes becomes contiguous (WKA163 rev 3).
                             matches!(
                                 verdict,
                                 nf::GateVerdict::Sufficient
                                     | nf::GateVerdict::SufficientPayload
                                     | nf::GateVerdict::Interstitial
                                     | nf::GateVerdict::UnresolvedPlaceholder
+                                    | nf::GateVerdict::UnresolvedMarker
                             )
                         }
                         // Fail closed: no extraction, no verdict, no fetch.
@@ -11529,6 +11538,9 @@ impl Dispatcher {
                 stats.fast_path = applied.plan.fast_path;
                 stats.capped = applied.plan.capped;
                 stats.nested_unresolved = applied.plan.nested_unresolved;
+                // KYVELIX-WKA163: the pass's skip reason is final by now (the
+                // completeness branch above may still have set it).
+                __wka36_skip = stats.skip;
                 if std::env::var_os("KYVELIX_VIS_DEBUG").is_some() {
                     eprintln!("{}", stats.debug_line(final_url));
                 }
@@ -11833,6 +11845,10 @@ impl Dispatcher {
                     __wka27_verdict,
                 );
                 st.t_first_text_ms = started.elapsed().as_secs_f64() * 1000.0;
+                // KYVELIX-WKA163: the visibility pass's own skip reason, so the
+                // record says WHY no stylesheet was read (`tier0-escalate`, …)
+                // instead of leaving it on the engine's stderr only.
+                st.skip = __wka36_skip;
                 // A real page is large; below the W431A deferral crossover
                 // (16 KiB, `KYVELIX_NATIVE_FASTPATH_MIN`) the JS path is
                 // already cheap, so small documents/fixtures keep today's
