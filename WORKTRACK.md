@@ -120,6 +120,8 @@ question — the 13-site corpus still has not been re-run against either revisio
 | demo2-pipeline | `demos/README.md` | intentionally `PENDING` (scout/fanout frozen) |
 | branch sprawl | 539 `ci/**` branches | 118 provably prunable (same tree as a newer snapshot); nothing deleted |
 
+DONE WKA163 gate doc parity (rev 3 fetches for `unresolved:marker`; five docs said "not landed" and kept it in the refuse set) - commit 129b787 - CI run 52978996814
+
 ## 6. Verifying any claim here
 
 ```sh
