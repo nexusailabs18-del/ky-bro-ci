@@ -334,7 +334,7 @@ default.
 **What it does fix** — the **pre-ready / tier-0** reply: the fetched cascade
 moves `tier0_chars` (wiki 14,502 → 9,931 on the older artifact) and therefore the
 sufficiency gate and the pre-ready served text; `recall` moves a little
-(0.9807 → 0.9747). **What it does not fix** — once the deferred JS DOM has
+(**unverified: no artifact/run in the tree; re-measure before quoting**). **What it does not fix** — once the deferred JS DOM has
 materialised (any `document.readyState` poll, and that includes `kyvelix
 scrape`), the served text is unchanged, because the text freeze only prefers
 tier-0 when it is **longer** (`dispatch.rs if live_chars < st.tier0_chars`).
@@ -347,8 +347,10 @@ all pay the fetch while skipping page JS (WKA162 §TIER-0). The flag does **not*
 disturb the tier-0 decision — lane, `stop_reason` and `text_source` are identical
 A-vs-B on **13/13** sites. On a tier-0-skipped page the fetch **changes** the
 frozen reply (it drops sheet-hidden text: `tools/vis-fixtures/tier0-hides.html`
-16,942 → **16,820** chars); on a page that **escalates** it buys nothing
-(**22 chars in both arms**, **+200.8 ms**). Gating the fetch on the tier-0
+16,942 → **16,820** chars); on a page that **escalates with a verdict hiding
+cannot repair** the revised gate refuses the fetch, while a `block-shape` /
+`unresolved:placeholder` escalation still fetches (pre-gate: **22 chars in both
+arms**, **+200.8 ms**). Gating the fetch on the tier-0
 verdict — **not** reordering it past extraction — is **WKA163, not landed: do
 not assume it has landed**.
 
@@ -467,6 +469,7 @@ Every anchor a page carries is accounted for. A followed one appears in
 | `denied-host` | The host/path gate refused it (`same-host`, `--allow-host`, `--deny-host`, `--same-path-prefix`). |
 | `dedupe` | Already admitted (or it is the current page) under normalised-URL dedupe. |
 | `blocked-parent` | The parent was blocked or errored: its links are recorded, never expanded. |
+| `error-status-parent` | The parent returned a 4xx/5xx status and `--follow-error-status` is off: its links are recorded, never expanded. |
 | `max-pages` | The global page budget is spent. |
 | `frontier-full` | The `--max-frontier` queue cap is full. |
 

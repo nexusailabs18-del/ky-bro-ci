@@ -1,0 +1,219 @@
+{
+  "baseline": {
+    "_meta": {
+      "artifact": "/workspace/subagents/artifact",
+      "commit": "801037987815e09fe245af74f66cbfd3b9c2afce",
+      "note": "Ungated build. L2 REPORT5 records this as the committed baseline; the ec2ea31 snapshot agrees with it on text_len and sheets_fetched (B1).",
+      "sheet_delay_ms": 200,
+      "runs": 2,
+      "measured": "2026-12-30"
+    },
+    "pages": {
+      "same-origin.html": {
+        "off": {
+          "text_len": 16946,
+          "sheets_fetched": 0,
+          "fetch_ms": 0.0,
+          "tolerance_ms": 5,
+          "skip_reason": "disabled"
+        },
+        "on": {
+          "text_len": 16815,
+          "sheets_fetched": 1,
+          "fetch_ms": 0.72,
+          "tolerance_ms": 5,
+          "skip_reason": ""
+        }
+      },
+      "tier0-hides.html": {
+        "off": {
+          "text_len": 16942,
+          "sheets_fetched": 0,
+          "fetch_ms": 0.0,
+          "tolerance_ms": 5,
+          "skip_reason": "disabled"
+        },
+        "on": {
+          "text_len": 16820,
+          "sheets_fetched": 1,
+          "fetch_ms": 200.93,
+          "tolerance_ms": 50,
+          "skip_reason": ""
+        }
+      },
+      "escalating-shell.html": {
+        "off": {
+          "text_len": 22,
+          "sheets_fetched": 0,
+          "fetch_ms": 0.0,
+          "tolerance_ms": 5,
+          "skip_reason": "disabled"
+        },
+        "on": {
+          "text_len": 22,
+          "sheets_fetched": 1,
+          "fetch_ms": 201.31,
+          "tolerance_ms": 50,
+          "skip_reason": ""
+        }
+      },
+      "over-cap.html": {
+        "off": {
+          "text_len": 16736,
+          "sheets_fetched": 0,
+          "fetch_ms": 0.0,
+          "tolerance_ms": 5,
+          "skip_reason": "disabled"
+        },
+        "on": {
+          "text_len": 16736,
+          "sheets_fetched": 0,
+          "fetch_ms": 0.0,
+          "tolerance_ms": 5,
+          "skip_reason": "same-org-over-cap"
+        }
+      },
+      "cross-origin.html": {
+        "off": {
+          "text_len": 16917,
+          "sheets_fetched": 0,
+          "fetch_ms": 0.0,
+          "tolerance_ms": 5,
+          "skip_reason": "disabled"
+        },
+        "on": {
+          "text_len": 16917,
+          "sheets_fetched": 0,
+          "fetch_ms": 0.0,
+          "tolerance_ms": 5,
+          "skip_reason": "foreign-only"
+        }
+      },
+      "tier0-heavy.html": {
+        "off": {
+          "text_len": 15941,
+          "sheets_fetched": 0,
+          "fetch_ms": 0.0,
+          "tolerance_ms": 5,
+          "skip_reason": "disabled"
+        },
+        "on": {
+          "text_len": 15941,
+          "sheets_fetched": 1,
+          "fetch_ms": 0.8,
+          "tolerance_ms": 5,
+          "skip_reason": ""
+        }
+      }
+    }
+  },
+  "gate2": {
+    "_meta": {
+      "artifact": "/workspace/subagents/artifact-gate2/kyvelix-linux-x64",
+      "commit": "ddc175a945e12c610c70b01aa508e18e86ce8a1e",
+      "note": "Rev-2 gate build. Full block for every corpus page; differs from baseline ONLY on escalating-shell.html/on (fetch refused: skip=tier0-escalate, 0 sheets, 0 ms).",
+      "baseline_commit": "801037987815e09fe245af74f66cbfd3b9c2afce",
+      "sheet_delay_ms": 200,
+      "runs": 2,
+      "measured": "2026-12-30"
+    },
+    "pages": {
+      "same-origin.html": {
+        "off": {
+          "text_len": 16946,
+          "sheets_fetched": 0,
+          "fetch_ms": 0.0,
+          "tolerance_ms": 5,
+          "skip_reason": "disabled"
+        },
+        "on": {
+          "text_len": 16815,
+          "sheets_fetched": 1,
+          "fetch_ms": 0.66,
+          "tolerance_ms": 5,
+          "skip_reason": ""
+        }
+      },
+      "tier0-hides.html": {
+        "off": {
+          "text_len": 16942,
+          "sheets_fetched": 0,
+          "fetch_ms": 0.0,
+          "tolerance_ms": 5,
+          "skip_reason": "disabled"
+        },
+        "on": {
+          "text_len": 16820,
+          "sheets_fetched": 1,
+          "fetch_ms": 200.99,
+          "tolerance_ms": 50,
+          "skip_reason": ""
+        }
+      },
+      "escalating-shell.html": {
+        "off": {
+          "text_len": 22,
+          "sheets_fetched": 0,
+          "fetch_ms": 0.0,
+          "tolerance_ms": 5,
+          "skip_reason": "disabled"
+        },
+        "on": {
+          "text_len": 22,
+          "sheets_fetched": 0,
+          "fetch_ms": 0.0,
+          "tolerance_ms": 5,
+          "skip_reason": "tier0-escalate"
+        }
+      },
+      "over-cap.html": {
+        "off": {
+          "text_len": 16736,
+          "sheets_fetched": 0,
+          "fetch_ms": 0.0,
+          "tolerance_ms": 5,
+          "skip_reason": "disabled"
+        },
+        "on": {
+          "text_len": 16736,
+          "sheets_fetched": 0,
+          "fetch_ms": 0.0,
+          "tolerance_ms": 5,
+          "skip_reason": "same-org-over-cap"
+        }
+      },
+      "cross-origin.html": {
+        "off": {
+          "text_len": 16917,
+          "sheets_fetched": 0,
+          "fetch_ms": 0.0,
+          "tolerance_ms": 5,
+          "skip_reason": "disabled"
+        },
+        "on": {
+          "text_len": 16917,
+          "sheets_fetched": 0,
+          "fetch_ms": 0.0,
+          "tolerance_ms": 5,
+          "skip_reason": "foreign-only"
+        }
+      },
+      "tier0-heavy.html": {
+        "off": {
+          "text_len": 15941,
+          "sheets_fetched": 0,
+          "fetch_ms": 0.0,
+          "tolerance_ms": 5,
+          "skip_reason": "disabled"
+        },
+        "on": {
+          "text_len": 15941,
+          "sheets_fetched": 1,
+          "fetch_ms": 1.48,
+          "tolerance_ms": 5,
+          "skip_reason": ""
+        }
+      }
+    }
+  }
+}

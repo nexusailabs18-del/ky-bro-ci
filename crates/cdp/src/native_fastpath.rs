@@ -638,9 +638,9 @@ pub struct VisStats {
     pub nested_unresolved: bool,
     /// Some same-org sheets were not fetched (over the cap / fetch failed).
     pub partial: bool,
-    /// Why no external sheet was fetched (`disabled`, `block-visual`,
-    /// `no-max`, `over-cap`, `budget`, `foreign-only`, `same-org-over-cap`,
-    /// `tier0-escalate`).
+    /// Why no external sheet was fetched (`disabled`, `block-visual`, `no-max`,
+    /// `over-cap`, `budget`, `small-doc`, `same-org-over-cap`, `foreign-only`,
+    /// `foreign-sheets`, `incomplete`, `incomplete-set`, `tier0-escalate`).
     pub skip: Option<&'static str>,
 }
 

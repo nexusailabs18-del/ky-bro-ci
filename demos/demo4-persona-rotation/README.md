@@ -37,8 +37,9 @@ personas, which `setPersona` — a global switch — does not model):
 Each persona gets a fresh flattened session (`Target.createTarget` +
 `Target.attachToTarget`), so sessions are isolated from each other.
 
-## Verified result (2026-10-13, debug binary, post-G5/G6)
+## Verified result (2026-12-30, shipped artifact `80103798…`)
 
-`DEMO 4 PASS`, 5/5 personas, ~85–90 ms per rotation. UA, timezone
+`DEMO 4 PASS`, 5/5 personas, 60–172 ms per rotation (measured
+172/169/169/157/60 ms). UA, timezone
 (`Intl.DateTimeFormat().resolvedOptions().timeZone`) and locale
 (`navigator.language`) overrides all verified from inside the page.

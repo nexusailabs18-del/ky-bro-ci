@@ -125,9 +125,10 @@ Text byte-identical, **+201 ms paid for nothing** — this is the WKA163 defect.
 The brief's stated defaults (`2` / `512 KiB` / `1500`) match the source exactly;
 no correction needed.
 
-`skip=` values (set in `crates/cdp/src/dispatch.rs:11384-11428`), in precedence
+`skip=` values (set in `crates/cdp/src/dispatch.rs:11451-11494`), in precedence
 order: `disabled` (fetch off), `block-visual`, `no-max`, `small-doc`,
-`same-org-over-cap`, `foreign-only`, then `foreign-sheets` / `incomplete-set`.
+`same-org-over-cap`, `foreign-only`, `tier0-escalate`, then `foreign-sheets` /
+`incomplete-set`.
 
 ## Point a shipped engine at a page
 

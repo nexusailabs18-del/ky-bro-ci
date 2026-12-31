@@ -25,6 +25,11 @@
 #   --runs N            independent fresh-engine runs per (page, arm) (default 1)
 #   --empty-arm         also measure `KYVELIX_VIS_FETCH_CSS=` (empty = ON trap)
 #   --timeout-ms MS     per-CDP-call / navigation bound (default 20000)
+#   --fetch-env NAME    env var the ON arm sets to enable the vis fetch
+#                       (default KYVELIX_VIS_FETCH_CSS; a wrong name makes the
+#                        positive control fail loudly)
+#   --control-page P    page that MUST fetch on the ON arm (default same-origin.html)
+#   --no-control        skip the positive control (not recommended)
 #   --help, -h          this help
 #
 # Always exported: KYVELIX_EXTRACTION_MODE=1 KYVELIX_VIS_DEBUG=1
@@ -49,6 +54,9 @@ OUT=""
 RUNS=1
 EMPTY_ARM=0
 TIMEOUT_MS=20000
+FETCH_ENV="KYVELIX_VIS_FETCH_CSS"
+CONTROL_PAGE="same-origin.html"
+NO_CONTROL=0
 PAGES=()
 
 while [ $# -gt 0 ]; do
@@ -60,6 +68,9 @@ while [ $# -gt 0 ]; do
     --runs)        RUNS="${2:-}"; shift 2 ;;
     --empty-arm)   EMPTY_ARM=1; shift ;;
     --timeout-ms)  TIMEOUT_MS="${2:-}"; shift 2 ;;
+    --fetch-env)   FETCH_ENV="${2:-}"; shift 2 ;;
+    --control-page) CONTROL_PAGE="${2:-}"; shift 2 ;;
+    --no-control)  NO_CONTROL=1; shift ;;
     --help|-h)     usage ;;
     --*)           die "unknown option: $1 (--help)" ;;
     *)             PAGES+=("$1"); shift ;;
@@ -127,9 +138,9 @@ start_engine() {
   local arm="$1" port="$2" prefix="$3"
   local -a envcmd
   case "$arm" in
-    off)   envcmd=(env -u KYVELIX_VIS_FETCH_CSS KYVELIX_EXTRACTION_MODE=1 KYVELIX_VIS_DEBUG=1) ;;
-    on)    envcmd=(env KYVELIX_EXTRACTION_MODE=1 KYVELIX_VIS_DEBUG=1 KYVELIX_VIS_FETCH_CSS=1) ;;
-    empty) envcmd=(env KYVELIX_EXTRACTION_MODE=1 KYVELIX_VIS_DEBUG=1 KYVELIX_VIS_FETCH_CSS=) ;;
+    off)   envcmd=(env -u KYVELIX_VIS_FETCH_CSS -u "$FETCH_ENV" KYVELIX_EXTRACTION_MODE=1 KYVELIX_VIS_DEBUG=1) ;;
+    on)    envcmd=(env -u KYVELIX_VIS_FETCH_CSS KYVELIX_EXTRACTION_MODE=1 KYVELIX_VIS_DEBUG=1 "$FETCH_ENV=1") ;;
+    empty) envcmd=(env -u KYVELIX_VIS_FETCH_CSS KYVELIX_EXTRACTION_MODE=1 KYVELIX_VIS_DEBUG=1 "$FETCH_ENV=") ;;
     *) die "bad arm: $arm" ;;
   esac
   "${envcmd[@]}" "$ART/kyvelix" --remote-debugging-port "$port" --log-level info \
@@ -211,6 +222,36 @@ if last:
 print("\t".join([str(text_len), dash(tier0), stop, source, sheets, fetch]))
 PY
 }
+
+
+# Positive control: a known-fetching page must fetch >= 1 sheet on the ON arm.
+# If it does not, the fetch path (env-var name / flag / engine) is broken and a
+# table of all-zero rows would be a false negative, so refuse loudly and print
+# no table.
+if [ "$NO_CONTROL" -eq 0 ]; then
+  ctrl_url="$(url_for "$CONTROL_PAGE")"
+  ctrl_code="$(curl -s -o /dev/null -w '%{http_code}' "$ctrl_url" 2>/dev/null || echo 000)"
+  if [ "$ctrl_code" != "200" ]; then
+    echo "CONTROL FAILED: control page '$CONTROL_PAGE' not served (HTTP $ctrl_code) at $ctrl_url" >&2
+    exit 3
+  fi
+  ctrl_prefix="$OUT/runs/_control.on.1"
+  ctrl_port="$(free_port)"
+  if ! start_engine on "$ctrl_port" "$ctrl_prefix"; then
+    echo "CONTROL FAILED: engine did not start for control page '$CONTROL_PAGE'" >&2
+    exit 3
+  fi
+  node "$DRIVER" "$ctrl_port" "$ctrl_url" "$TIMEOUT_MS" >"$ctrl_prefix.extract.json" 2>"$ctrl_prefix.node.err"
+  stop_engine
+  ctrl_row="$(parse_row "$ctrl_prefix.extract.json" "$ctrl_prefix.engine.err" "$ctrl_url")"
+  ctrl_fetched="$(printf '%s' "$ctrl_row" | cut -f5)"
+  case "$ctrl_fetched" in ''|*[!0-9]*) ctrl_fetched=0 ;; esac
+  if [ "$ctrl_fetched" -lt 1 ]; then
+    echo "CONTROL FAILED: control page '$CONTROL_PAGE' fetched ${ctrl_fetched} sheet(s) on the ON arm (expected >= 1); refusing to report" >&2
+    exit 3
+  fi
+  echo "control OK: '$CONTROL_PAGE' fetched ${ctrl_fetched} sheet(s) on the ON arm"
+fi
 
 echo "artifact : $ART/kyvelix"
 echo "base url : $BASE_URL"

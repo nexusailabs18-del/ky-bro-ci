@@ -170,10 +170,12 @@ materialised (`a41fcbad` / `47178e3e`: 14,502 → 9,931 ch, 0.6785 → 0.9747), 
 the knob is inert on any post-ready extract — so the condition WKA52 identified
 is real, but the **magnitude is artifact- and pin-specific and must not be quoted
 as a current number**. Two further corrections from the same wave: the knob is
-read **before** the tier-0 verdict, so a page that **escalates** to the live DOM
-pays the fetch for a text it cannot change — measured on
-`tools/vis-fixtures/escalating-shell.html`, **22 chars in both arms** for
-**+200.8 ms** (WKA163; gating the fetch on the verdict is **not landed**), while
+read **before** the tier-0 verdict, so a page that **escalates with a verdict
+hiding cannot repair** refuses the fetch under the revised gate, while a
+`block-shape` / `unresolved:placeholder` escalation still pays it — the pre-gate
+measurement on
+`tools/vis-fixtures/escalating-shell.html` was **22 chars in both arms** for
+**+200.8 ms** (WKA163), while
 a **tier-0-skipped** page is exactly where the fetch earns its keep
 (`tier0-hides.html`: 16,942 → **16,820** chars at the sheet's own latency), and an **empty
 `KYVELIX_VIS_FETCH_CSS=` reads as ON** (only `0/false/no/off` disable — use
@@ -273,10 +275,13 @@ convention, not an engine feature.
    **post-ready** extract serves the unchanged text (WKA59 §2/§4; magnitude
    corrected on the pin to 0.85 → 0.88 for +235 ms — WKA162). Make tier-0
    authoritative for skipped targets, or stop advertising the knob to post-ready
-   consumers. The read-before-verdict ordering that makes **escalating** pages pay
-   for nothing is the WKA163 defect; the fix is to gate the fetch on the tier-0
-   verdict, **not** to reorder it past extraction (that would lose the
-   sheet-hidden text on a tier-0 page) — **pending, not landed**.
+   consumers. The read-before-verdict ordering that makes **verdicts hiding cannot
+   repair** pay for nothing is the WKA163 defect; the fix is to gate the fetch on
+   the verdict, **not** to reorder it past extraction (that would lose the
+   sheet-hidden text on a tier-0 page) — **revised gate: `empty-text`,
+   `text-thin:*`, `payload-dominant`, `unresolved:marker`, `unresolved:selector`
+   refuse the fetch; `block-shape` / `unresolved:placeholder` still fetch; not
+   landed**.
 4. **Inline-boundary separation** — svelte 0.53 recall from fused words
    (`SvelteSvelteKitCLIAI`) with no stylesheet; insert a boundary at inline
    element transitions.
