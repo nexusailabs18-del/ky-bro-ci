@@ -114,7 +114,7 @@ question — the 13-site corpus still has not been re-run against either revisio
 
 | item | where | state |
 |---|---|---|
-| WKA163 fetch gating | `crates/cdp/src/dispatch.rs` ~11400 | **rev 2 written and CI-verified** on `ci/wka163-gate2` (run 52791090172); not merged, corpus not re-run |
+| WKA163 fetch gating | `crates/cdp/src/dispatch.rs` ~11400 | gate **in the tree** on `ci/wka163-docs-tools` (`ddc175a`); `test wka163_fetch_gate_reasons` green in run 52934760941. Docs that still said "not landed" corrected in `352a498` (run 52972466811). Corpus not re-run |
 | github 219 hidden words | `docs/text-scraper.md` | open — sheets are same-org but exceed `KYVELIX_VIS_CSS_MAX` (2) |
 | usa.gov 34 words | `docs/text-scraper.md` | not a bug — `hidden` is set by JS, unreachable at tier-0 |
 | demo2-pipeline | `demos/README.md` | intentionally `PENDING` (scout/fanout frozen) |
@@ -129,3 +129,5 @@ cd tools/vis-fixtures && python3 serve.py --primary-port 18085 --alt-port 18086 
 tools/measure/vis-fetch-report.sh --artifact <dir with shipped kyvelix> \
     --base-url http://127.0.0.1:18085 tier0-hides.html escalating-shell.html --runs 2
 ```
+
+DONE WKA163 fetch gating (correct the stale "not landed" claims) - commit 352a498c7d3d168d0dd177de48578500e69ecb43 - CI run 52972466811
