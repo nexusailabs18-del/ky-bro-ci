@@ -351,8 +351,10 @@ frozen reply (it drops sheet-hidden text: `tools/vis-fixtures/tier0-hides.html`
 cannot repair** the revised gate refuses the fetch, while a `block-shape` /
 `unresolved:placeholder` escalation still fetches (pre-gate: **22 chars in both
 arms**, **+200.8 ms**). Gating the fetch on the tier-0
-verdict — **not** reordering it past extraction — is **WKA163, not landed: do
-not assume it has landed**.
+verdict — **not** reordering it past extraction — is **WKA163 (rev 2), landed**
+(`crates/cdp/src/dispatch.rs`; `test wka163_fetch_gate_reasons`), so the refusal
+above is what the shipped engine does. The 13-site corpus has **not** been
+re-run against it.
 
 **Trap: an empty value reads as ON.** `KYVELIX_VIS_FETCH_CSS=` (empty string)
 is parsed as **enabled** — only `0` / `false` / `no` / `off` disable it. To be

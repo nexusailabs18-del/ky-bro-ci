@@ -280,8 +280,9 @@ convention, not an engine feature.
    the verdict, **not** to reorder it past extraction (that would lose the
    sheet-hidden text on a tier-0 page) — **revised gate: `empty-text`,
    `text-thin:*`, `payload-dominant`, `unresolved:marker`, `unresolved:selector`
-   refuse the fetch; `block-shape` / `unresolved:placeholder` still fetch; not
-   landed**.
+   refuse the fetch; `block-shape` / `unresolved:placeholder` still fetch**
+   — landed as rev 2 (`crates/cdp/src/dispatch.rs`; `test
+   wka163_fetch_gate_reasons`); the 13-site corpus re-run is outstanding.
 4. **Inline-boundary separation** — svelte 0.53 recall from fused words
    (`SvelteSvelteKitCLIAI`) with no stylesheet; insert a boundary at inline
    element transitions.

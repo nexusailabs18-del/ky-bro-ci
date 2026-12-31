@@ -10,7 +10,9 @@ Repeatable, offline measurement of the claim in `docs/operator-cookbook.md` §7,
 > `unresolved:selector`); it still fetches for `block-shape` /
 > `unresolved:placeholder`, and on a page tier-0 answers it changes the frozen
 > reply and earns its keep. The fix is to gate the fetch on the verdict, **not**
-> to reorder it past extraction — not landed (WKA163; `WORKTRACK.md` §4).
+> to reorder it past extraction — landed as WKA163 rev 2
+> (`crates/cdp/src/dispatch.rs`; `test wka163_fetch_gate_reasons`); the 13-site
+> corpus re-run is still outstanding (`WORKTRACK.md` §4).
 
 The harness runs a **shipped artifact** twice per page (`off` / `on`) and prints
 one row per arm. It does not modify the engine and does not reorder anything.
