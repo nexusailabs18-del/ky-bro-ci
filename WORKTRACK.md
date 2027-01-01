@@ -110,12 +110,21 @@ it fetches and skips. Merging rev 2 is a review decision, not a measurement
 question — the 13-site corpus still has not been re-run against either revision.
 
 
+## 4b. WKA163 over-cap residual — measured in CI
+
+`crates/cdp/tests/wka163_over_cap.rs` serves one page with 5 same-org sheets, each
+hiding one token, and navigates it twice: at the default cap (2) the plan is
+withheld — **0 sheet requests** and all 5 tokens still in the text (the github
+residual shape); at `KYVELIX_VIS_CSS_MAX=5` the whole set is fetched — **5
+requests**, every token gone, the `Paragraph 9` prose intact. That is the run at
+a raised cap the docs said did not exist; it does not measure github itself.
+
 ## 5. Open items
 
 | item | where | state |
 |---|---|---|
 | WKA163 fetch gating | `crates/cdp/src/dispatch.rs` ~11385 | **landed in this tree** (`ddc175a`, rev 2; run 52791090172 green, run 52791092807 fails without it). Stale "not landed / read before the verdict" claims corrected in 4 docs; **the 13-site corpus has still not been re-run** |
-| github 219 hidden words | `docs/text-scraper.md` | open — sheets are same-org but exceed `KYVELIX_VIS_CSS_MAX` (2) |
+| github 219 hidden words | `docs/text-scraper.md` | open — sheets are same-org but exceed `KYVELIX_VIS_CSS_MAX` (2); the raised-cap **mechanism** is now CI-covered (`crates/cdp/tests/wka163_over_cap.rs`: cap 2 ⇒ 0 requests + tokens kept, cap 5 ⇒ 5 requests + tokens gone), the github word count itself still needs a network run at a raised cap |
 | usa.gov 34 words | `docs/text-scraper.md` | not a bug — `hidden` is set by JS, unreachable at tier-0 |
 | demo2-pipeline | `demos/README.md` | intentionally `PENDING` (scout/fanout frozen) |
 | branch sprawl | 539 `ci/**` branches | 118 provably prunable (same tree as a newer snapshot); nothing deleted |

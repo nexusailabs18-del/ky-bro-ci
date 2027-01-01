@@ -304,7 +304,13 @@ binding constraint and it is an operator knob, not a wall: that page reports
 `crates/cdp/src/dispatch.rs`), and `KYVELIX_VIS_DEBUG=1`'s `external=` field on
 it is the number of same-org sheets `KYVELIX_VIS_CSS_MAX` would have to reach
 (raise `KYVELIX_VIS_CSS_BYTES` to match; 512 KiB by default). **No run at a
-raised cap exists**, so the 219 words stay a residual, not a recovery. **usa.gov 34 words** sit
+raised cap exists for that page itself**, so the 219 words stay a residual,
+not a recovery. The raised-cap *mechanism* is now CI-covered:
+`crates/cdp/tests/wka163_over_cap.rs` reproduces the residual (5 same-org sheets
+against the default cap of 2 ⇒ **0 sheet requests**, every hidden token still in the
+text) and the recovery (cap 5 ⇒ **5 sheet requests**, every token the sheets hide
+gone, the prose intact). The github count itself still needs a network run at a
+raised cap. **usa.gov 34 words** sit
 behind a **JS-set `hidden`** attribute (the HTML carries none) ⇒ **unreachable at
 tier-0 by definition: a limitation, not a bug**. vercel's excess is SSR/JS
 nav-boilerplate and does not move even with all 3 same-origin sheets applied —
