@@ -196,6 +196,21 @@ pub const VIS_ENV: &str = "KYVELIX_VIS_CSS";
 /// scrapes opt in with `KYVELIX_VIS_FETCH_CSS=1`; the free inline plan (no
 /// fetch) stays on.
 pub const VIS_FETCH_ENV: &str = "KYVELIX_VIS_FETCH_CSS";
+/// Escape hatch (A13): fetch and apply same-org sheets even when the
+/// navigation fails the size floor or the tier-0 verdict gate. **Default OFF**
+/// — unset, empty, `0`, `false`, `no` and `off` all read as OFF (unlike
+/// [`VIS_FETCH_ENV`], where an empty value reads as ON).
+///
+/// `KYVELIX_VIS_FORCE=1` implies [`VIS_FETCH_ENV`] and overrides exactly two
+/// decisions: the `KYVELIX_NATIVE_FASTPATH_MIN` floor and the WKA163
+/// fetch-worthy verdict gate. It does **not** override a deliberate kill
+/// switch (`KYVELIX_VIS_CSS=0`, `KYVELIX_BLOCK_VISUAL_RESOURCES=1`,
+/// `KYVELIX_VIS_CSS_MAX=0`, `KYVELIX_VIS_CSS_TIMEOUT_MS=0`), the same-org /
+/// foreign-sheet policy, or the sheet cap. Cost: one request per same-org
+/// sheet (up to the cap) and their latency before the tier-0 verdict is
+/// finalised — measured at 0.65–1.92 ms per sheet on loopback and 200.9 ms on
+/// a 200 ms sheet (`tools/measure/`, artifact pin5).
+pub const VIS_FORCE_ENV: &str = "KYVELIX_VIS_FORCE";
 /// Maximum same-org stylesheets fetched per navigation (default
 /// [`DEFAULT_VIS_CSS_MAX`]).
 ///
@@ -247,6 +262,34 @@ pub fn vis_fetch_enabled() -> bool {
         Ok(v) => !env_disabled(&v),
         Err(_) => false,
     }
+}
+
+/// Is the A13 escape hatch on? (`KYVELIX_VIS_FORCE=1`)
+///
+/// Stricter than [`vis_fetch_enabled`]: an empty value is OFF, because this
+/// switch spends network requests on pages the gate deliberately refused.
+pub fn vis_force_enabled() -> bool {
+    match std::env::var(VIS_FORCE_ENV) {
+        Ok(v) => !v.trim().is_empty() && !env_disabled(&v),
+        Err(_) => false,
+    }
+}
+
+/// The single "may this navigation fetch same-org sheets?" decision.
+///
+/// Pure so it is unit-testable without mutating process-global environment.
+/// `forced` short-circuits `fetch_flag` and `worthwhile`; `phase_ok` (an
+/// explicit opt-out or a zero cap/timeout) and `has_sheet` are never
+/// overridden — forcing must not turn off a deliberate kill switch, and a page
+/// without a same-org sheet has nothing to fetch.
+pub fn vis_fetch_allowed(
+    fetch_flag: bool,
+    forced: bool,
+    phase_ok: bool,
+    has_sheet: bool,
+    worthwhile: bool,
+) -> bool {
+    phase_ok && has_sheet && (forced || (fetch_flag && worthwhile))
 }
 
 /// May a partial same-origin sheet set be applied? **Default OFF** (a partial
@@ -3908,5 +3951,36 @@ mod wka77_tests {
         assert_eq!(j["gain_chars"], json!(250));
         assert_eq!(j["clicks"][0]["phrase"], json!("load more"));
         assert_eq!(j["extra_ms"], json!(123.46));
+    }
+}
+
+#[cfg(test)]
+mod vis_force_tests {
+    use super::vis_fetch_allowed;
+
+    #[test]
+    fn off_flag_off_force_fetches_nothing() {
+        assert!(!vis_fetch_allowed(false, false, true, true, true));
+    }
+
+    #[test]
+    fn flag_needs_a_worthwhile_verdict() {
+        assert!(vis_fetch_allowed(true, false, true, true, true));
+        assert!(!vis_fetch_allowed(true, false, true, true, false));
+    }
+
+    #[test]
+    fn force_fetches_even_when_the_flag_is_off_and_the_verdict_is_not_worthwhile() {
+        assert!(vis_fetch_allowed(false, true, true, true, false));
+    }
+
+    #[test]
+    fn force_never_overrides_an_explicit_opt_out() {
+        assert!(!vis_fetch_allowed(true, true, false, true, true));
+    }
+
+    #[test]
+    fn force_never_fetches_a_page_without_a_same_org_sheet() {
+        assert!(!vis_fetch_allowed(true, true, true, false, true));
     }
 }

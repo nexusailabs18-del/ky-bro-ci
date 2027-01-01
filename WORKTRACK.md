@@ -44,7 +44,7 @@ message. **Nothing is built locally**; the governor only reads artifacts.
 
 `KYVELIX_VIS_FETCH_CSS=1` reads same-origin sheets **before** the tier-0 verdict
 (`crates/cdp/src/dispatch.rs`, the `KYVELIX-WKA36`/`WKA163` block at ~11319: the
-phase gates are decided at ~11356, the tier-0 verdict only at ~11714). Measured
+phase gates are decided at ~11366, the tier-0 verdict only at ~11814). Measured
 with artifact `52112732422` (Dec-27 tree) over a local server whose stylesheet
 answers after 200 ms, 2 runs per arm:
 
@@ -87,7 +87,7 @@ than passing vacuously.
 **Rev 1 was wrong for the shape verdicts, and rev 2 fixes it.** Rev 1 refused the
 fetch for every non-sufficient verdict. Hiding only removes text, so it can never
 repair the size gates — but it *can* repair the shape gates: `block_shape`
-(`native_fastpath.rs:1430`) and the placeholder arm (`:2296`) return a verdict
+(`native_fastpath.rs:1430`) and the placeholder arm (`:2305`) return a verdict
 that hiding removes. On those pages the fetch converts an escalation into a skip,
 so rev 1 traded a latency win for coverage on exactly the SPA shells this work is
 about. The rev-2 rule, taken from the check order in `tier0_gate_with` (`:1462`),

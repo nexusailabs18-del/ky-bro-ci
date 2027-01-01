@@ -620,6 +620,23 @@ impl JscEngine {
         ffi::dl::load_error().is_none()
     }
 
+    /// KYVELIX-C10: may this backend be handed a page whose text depends on
+    /// its own JavaScript?
+    ///
+    /// C6/C9 measured that a page's script does not reach the extracted text
+    /// on a JSC route (`escalating-shell.html` 22 → 1 char, `example.com`
+    /// 917 → 158 chars, `f1.html` 745 → 121 chars on this artifact), so JSC is
+    /// **off for page-script work by default**: `auto`, `--js-backend jsc` and
+    /// any `jsc` map rule resolve to the always-built QuickJS engine until a
+    /// 14-fixture + 13-site parity run is green on the build in hand.
+    /// `KYVELIX_JSC_PAGE_SCRIPT=1` re-enables it for such a build.
+    ///
+    /// Same predicate as [`crate::selector::jsc_page_script_capable`], which
+    /// the CDP routing hook enforces.
+    pub fn page_script_capable() -> bool {
+        crate::selector::jsc_page_script_capable()
+    }
+
     /// The human-readable reason the backend is unavailable. Only
     /// reachable when the feature is off (then the engine does not exist
     /// at all), so this is a constant.
