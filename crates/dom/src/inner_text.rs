@@ -35,6 +35,13 @@
 //!    edges, except inside `white-space: pre*` (the UA default for
 //!    `<pre>`/`<listing>`/`<xmp>`/`<plaintext>`/`<textarea>`).
 //!
+//! W779A adds the two UA rules the model was still missing (both verified
+//! against Chrome 156 on the fixtures in `tests/w779a_replaced_and_option.rs`):
+//! `<option>` is a block-level box — `select.innerText` is one option per line,
+//! not the glued `"onetwothree"` — and a *replaced* element's descendants
+//! generate no text boxes, so `<textarea>default</textarea>` and
+//! `<canvas>fallback</canvas>` contribute nothing at all.
+//!
 //! No CSS engine and no stylesheet is consulted (extraction mode never parses
 //! stylesheets): only the element's own inline `display`/`white-space`
 //! declarations plus the UA default display table, exactly like the inline
@@ -79,11 +86,24 @@ fn ua_kind(tag: &str) -> Kind {
         | "dialog" | "dir" | "div" | "dl" | "dd" | "dt" | "fieldset" | "figcaption" | "figure"
         | "footer" | "form" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6" | "header" | "hgroup"
         | "hr" | "legend" | "li" | "listing" | "main" | "marquee" | "menu" | "nav" | "ol"
-        | "plaintext" | "pre" | "search" | "section" | "summary" | "ul" | "xmp" | "optgroup" => {
-            Kind::Block(1)
-        }
+        | "plaintext" | "pre" | "search" | "section" | "summary" | "ul" | "xmp" | "optgroup"
+        | "option" => Kind::Block(1),
         _ => Kind::Inline,
     }
+}
+
+/// Replaced elements: their descendants generate no CSS boxes for the
+/// rendered-text collection, so they contribute no text at all
+/// (`<textarea>default</textarea>` and `<canvas>fallback</canvas>` are `""` in
+/// Chrome 156; `<object>` is *not* replaced here — its fallback content does
+/// render, so it is absent from this list). `select` is absent too: its
+/// `option`/`optgroup` descendants do render, one per line.
+pub(crate) fn is_replaced_tag(tag: &str) -> bool {
+    matches!(
+        tag,
+        "img" | "image" | "input" | "textarea" | "canvas" | "video" | "audio" | "progress"
+            | "meter" | "embed" | "keygen" | "frame" | "iframe"
+    )
 }
 
 /// `white-space: pre*` UA defaults (`pre`, `listing`, `xmp`, `plaintext`, and
@@ -425,6 +445,9 @@ impl Document {
                         if self.row_has_next(cur) {
                             stack.push(Step::Emit(Sep::Lf));
                         }
+                    }
+                    if is_replaced_tag(tag) {
+                        continue;
                     }
                     if let Some(children) = self.children(cur) {
                         for &c in children.iter().rev() {

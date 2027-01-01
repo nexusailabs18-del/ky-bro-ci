@@ -1355,8 +1355,20 @@ impl Document {
                     if let Some(children) = self.children(cur) {
                         let child_inside = included_here;
                         let next_depth = depth.saturating_add(1);
-                        for &c in children.iter().rev() {
-                            stack.push(Step::Node(c, eff_hidden, child_inside, next_depth, pre));
+                        // W779A: a replaced element's descendants generate no
+                        // text boxes (`<textarea>`'s default value, a
+                        // `<canvas>`/`<video>` fallback) — Chrome's innerText
+                        // omits them, so the extraction text must too.
+                        if !crate::inner_text::is_replaced_tag(tag) {
+                            for &c in children.iter().rev() {
+                                stack.push(Step::Node(
+                                    c,
+                                    eff_hidden,
+                                    child_inside,
+                                    next_depth,
+                                    pre,
+                                ));
+                            }
                         }
                     }
                 }
