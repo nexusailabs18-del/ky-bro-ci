@@ -351,8 +351,8 @@ frozen reply (it drops sheet-hidden text: `tools/vis-fixtures/tier0-hides.html`
 cannot repair** the revised gate refuses the fetch, while a `block-shape` /
 `unresolved:placeholder` escalation still fetches (pre-gate: **22 chars in both
 arms**, **+200.8 ms**). Gating the fetch on the tier-0
-verdict — **not** reordering it past extraction — is **WKA163, not landed: do
-not assume it has landed**.
+verdict — **not** reordering it past extraction — is **WKA163, landed** (rev 3);
+see the `skip=` table in `docs/text-scraper.md` for the refusal reasons.
 
 **Trap: an empty value reads as ON.** `KYVELIX_VIS_FETCH_CSS=` (empty string)
 is parsed as **enabled** — only `0` / `false` / `no` / `off` disable it. To be
