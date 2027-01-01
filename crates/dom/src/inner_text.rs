@@ -75,10 +75,12 @@ fn ua_kind(tag: &str) -> Kind {
         "td" | "th" => Kind::Cell,
         "tr" => Kind::Row,
         // Block-level boxes (css-display: block / list-item / flow-root …).
+        // `marquee` is absent on purpose: the UA sheet gives it `inline-block`,
+        // so it must not open a line of its own (W780A).
         "html" | "body" | "address" | "article" | "aside" | "blockquote" | "center" | "details"
         | "dialog" | "dir" | "div" | "dl" | "dd" | "dt" | "fieldset" | "figcaption" | "figure"
         | "footer" | "form" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6" | "header" | "hgroup"
-        | "hr" | "legend" | "li" | "listing" | "main" | "marquee" | "menu" | "nav" | "ol"
+        | "hr" | "legend" | "li" | "listing" | "main" | "menu" | "nav" | "ol"
         | "option" | "optgroup" | "plaintext" | "pre" | "search" | "section" | "summary" | "ul"
         | "xmp" => Kind::Block(1),
         _ => Kind::Inline,
