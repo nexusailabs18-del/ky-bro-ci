@@ -2633,6 +2633,21 @@ struct OriginRecord {
     last_used: Instant,
 }
 
+/// KYVELIX-C10: may the JSC backend be handed a page whose text depends on its
+/// own JavaScript?
+///
+/// C6/C9 measured that a page's script never reaches the extracted text on a
+/// JSC route (`escalating-shell.html` 22 → 1 char, `example.com` 917 → 158,
+/// `f1.html` 745 → 121 chars on `fdf46541`), so JSC is refused for
+/// page-script work until the build in hand passes the 14-fixture + 13-site
+/// parity suite: `KYVELIX_JSC_PAGE_SCRIPT=1` opts such a build back in.
+///
+/// Free function (no `backend-jsc` cfg) because the CDP routing hook that
+/// enforces it must compile in every build.
+pub fn jsc_page_script_capable() -> bool {
+    std::env::var_os("KYVELIX_JSC_PAGE_SCRIPT").is_some_and(|v| v == "1")
+}
+
 /// Backend selector with per-origin stickiness and fallback tracking.
 pub struct BackendSelector {
     config: SelectorConfig,
@@ -3310,27 +3325,27 @@ impl BackendSelector {
         };
         // 1. Check forced backend
         if let Some(forced) = self.config.force_backend {
-            // KYVELIX-C9: an explicit override must not outrank the host's
-            // ability to RUN it. A forced backend that is unavailable (not
-            // compiled in, or — for JSC — a system library that already
-            // failed to load) falls through to the map/default chain with one
-            // warning, so routing can never hand back an engine that builds
-            // no JS world and silently serves the text from before the page's
+            // KYVELIX-C9: an explicit override still wins, because that is what
+            // forcing means (W255A) and the tests pin it. What it may not do is
+            // fail silently: if the host cannot run the backend, say so once
+            // here, and the world-build seam in dispatch rebuilds on the default
+            // engine rather than serving the text from before the page's
             // JavaScript ran.
-            if self.available(forced) {
-                let decision = mk(forced, SelectionReason::Forced);
-                if record {
-                    self.record_decision(origin, &decision);
+            if !self.available(forced) {
+                let mut warned = self.warned_unavailable.lock().unwrap();
+                if warned.insert(forced) {
+                    warn!(
+                        "backend '{}' forced but not available on this host; \
+                         the JS world will fall back to the default engine",
+                        forced.as_str()
+                    );
                 }
-                return decision;
             }
-            let mut warned = self.warned_unavailable.lock().unwrap();
-            if warned.insert(forced) {
-                warn!(
-                    "backend '{}' forced but not available on this host; using the automatic decision",
-                    forced.as_str()
-                );
+            let decision = mk(forced, SelectionReason::Forced);
+            if record {
+                self.record_decision(origin, &decision);
             }
+            return decision;
         }
 
         // 2. KYVELIX-W72A: check the backend map (`--backend-map` origin
@@ -3646,7 +3661,7 @@ impl BackendSelector {
     /// caller gets a working QuickJS engine plus a log line instead of a
     /// panic on the request path. `BackendSelector::new` warns once at boot
     /// when a forced backend is not compiled in.
-    fn engine_for(&self, backend: BackendKind) -> Arc<dyn JsEngine> {
+    pub fn engine_for(&self, backend: BackendKind) -> Arc<dyn JsEngine> {
         match backend {
             BackendKind::QuickJS => self.quickjs_engine.clone(),
             BackendKind::V8 => {
