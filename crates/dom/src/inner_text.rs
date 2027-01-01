@@ -23,6 +23,10 @@
 //!    `<script>`/`<style>`/`<head>`/…, a closed `<dialog>`, `<noscript>` with
 //!    scripting on, a detached element) → `textContent` (spec step 1), or
 //!    nothing when met inside a subtree;
+//!    A *rendered* replaced box (`canvas`, `video`, `audio[controls]`,
+//!    `iframe`) is the opposite case: the element generates a box, but its
+//!    children are fallback content that never renders, so they contribute no
+//!    text (the element's own `innerText` is then `""`, not its textContent);
 //! 2. each block-level box contributes a *required line break count* of 2 for
 //!    `<p>` and 1 for any other block-level box, emitted both before and after
 //!    its children; a run of adjacent counts collapses to the maximum (so
@@ -56,6 +60,9 @@ pub(crate) enum Kind {
     Block(u8),
     /// `display: none` — the subtree contributes no rendered text.
     NoBox,
+    /// A rendered replaced box (`canvas`/`video`/`audio`/`iframe`) whose
+    /// children are fallback content and therefore generate no boxes.
+    NoChildren,
     /// `table-cell`: a TAB separator after every cell but the last in its row.
     Cell,
     /// `table-row`: an LF separator after every row but the last in its table.
@@ -72,6 +79,12 @@ fn ua_kind(tag: &str) -> Kind {
         | "noframes" | "noembed" | "param" | "datalist" | "area" | "track" | "source" | "col"
         | "colgroup" | "rp" => Kind::NoBox,
         "table" | "caption" => Kind::Block(1),
+        // Replaced boxes: the element itself is rendered, its children are
+        // fallback content and never generate a box (`audio` is only one of
+        // these when it has `controls`, handled in `kind_and_pre`;
+        // `object`/`embed` fallback is conditional on the resource, so it is
+        // deliberately not modelled here).
+        "canvas" | "video" | "audio" | "iframe" => Kind::NoChildren,
         "td" | "th" => Kind::Cell,
         "tr" => Kind::Row,
         // Block-level boxes (css-display: block / list-item / flow-root …).
@@ -218,7 +231,14 @@ pub(crate) fn kind_and_pre(elem: &ElementData, inherited_pre: bool) -> (Kind, bo
             }
         }
         Some(_) => Kind::Inline,
-        None => ua_kind(tag),
+        None => {
+            // `audio:not([controls])` is `display: none` in the UA sheet.
+            if tag == "audio" && elem.get_attr("controls").is_none() {
+                Kind::NoBox
+            } else {
+                ua_kind(tag)
+            }
+        }
     };
     let pre = match ws {
         Some(w) => ws_is_pre(w),
@@ -358,7 +378,7 @@ impl Document {
                 return 0;
             }
             let closed_dialog = tag == "dialog" && elem.get_attr("open").is_none();
-            if ua_kind(tag) == Kind::NoBox
+            if kind_and_pre(elem, false).0 == Kind::NoBox
                 || self.arena.inline_visibility(id).display_none
                 || closed_dialog
                 || !self.is_connected_to_document(id)
@@ -404,7 +424,10 @@ impl Document {
                     let hidden = own_vis.unwrap_or(hidden);
                     let tag = elem.tag_name.as_str();
                     let (kind, pre) = kind_and_pre(elem, pre);
-                    if kind == Kind::NoBox {
+                    // A replaced box's children are fallback content: they
+                    // generate no box, so they contribute no rendered text
+                    // (the box itself is still rendered).
+                    if kind == Kind::NoBox || kind == Kind::NoChildren {
                         continue;
                     }
                     if tag == "dialog" && elem.get_attr("open").is_none() {
@@ -674,4 +697,11 @@ fn flatten_into(items: &[Item], buf: &str, out: &mut String) {
 /// sheet) — its text content is never visible text.
 pub(crate) fn is_non_rendered_tag(tag: &str) -> bool {
     matches!(ua_kind(tag), Kind::NoBox)
+}
+
+/// `true` for a rendered replaced box whose children are fallback content
+/// (`canvas`/`video`/`iframe`, and `audio` with `controls`). The element
+/// itself is visible; its subtree never renders.
+pub(crate) fn renders_no_children(tag: &str) -> bool {
+    matches!(ua_kind(tag), Kind::NoChildren)
 }

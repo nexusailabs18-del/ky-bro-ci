@@ -1352,6 +1352,12 @@ impl Document {
                             }
                         }
                     }
+                    // A replaced box's children are fallback content and never
+                    // generate a box: the element is visited (attrs/links/nodes)
+                    // but its subtree contributes no rendered text.
+                    if crate::inner_text::renders_no_children(tag) {
+                        continue;
+                    }
                     if let Some(children) = self.children(cur) {
                         let child_inside = included_here;
                         let next_depth = depth.saturating_add(1);

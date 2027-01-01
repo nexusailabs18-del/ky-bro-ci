@@ -143,3 +143,42 @@ fn w758a_script_only_page_has_no_visible_text() {
     assert_eq!(doc.inner_text_into(body, &mut out), 0);
     assert_eq!(out, "");
 }
+
+#[test]
+fn w758a_replaced_fallback_content_is_not_visible_text() {
+    // Chrome 131: the children of a rendered replaced box (`canvas`, `video`,
+    // `audio[controls]`, `iframe`) are fallback content — they generate no box,
+    // so they are not part of innerText. The box itself *is* rendered, so
+    // `element.innerText` on it is "" and not its textContent (only a
+    // non-rendered element answers textContent, spec step 1).
+    let doc = parse_html(
+        "<html><body><canvas id='cv'>CANVAS-FALLBACK</canvas>\
+         <video id='vd'>VIDEO-FALLBACK</video>\
+         <audio id='ad' controls>AUDIO-FALLBACK</audio>\
+         <iframe id='if'>IFRAME-FALLBACK</iframe>\
+         <p>seen</p></body></html>",
+    );
+    assert_eq!(body_it(&doc), "seen");
+    for id in ["cv", "vd", "ad", "if"] {
+        let node = doc.get_element_by_id(id).unwrap_or_else(|| panic!("missing #{id}"));
+        assert_eq!(doc.inner_text(node), "", "#{id}.innerText is empty");
+    }
+    // The extraction `text` contract renders the same way: no fallback junk.
+    let snap = doc.extraction_snapshot(doc.body().unwrap());
+    for junk in ["CANVAS-FALLBACK", "VIDEO-FALLBACK", "AUDIO-FALLBACK", "IFRAME-FALLBACK"] {
+        assert!(!snap.text.contains(junk), "{junk} leaked into extract text: {:?}", snap.text);
+    }
+    assert!(snap.text.contains("seen"));
+
+    // `audio:not([controls])` is `display: none` in the UA sheet, i.e. not
+    // rendered at all — its innerText is the textContent (spec step 1) and its
+    // subtree stays out of the page text.
+    let doc = parse_html("<html><body><audio id='a2'>AUDIO-SRC</audio><p>x</p></body></html>");
+    let audio = doc.get_element_by_id("a2").unwrap();
+    assert_eq!(doc.inner_text(audio), "AUDIO-SRC");
+    assert_eq!(body_it(&doc), "x");
+    // An inline `display:none` on the replaced box still wins.
+    let doc =
+        parse_html("<html><body><canvas style='display:none'>GONE</canvas><p>x</p></body></html>");
+    assert_eq!(body_it(&doc), "x");
+}
