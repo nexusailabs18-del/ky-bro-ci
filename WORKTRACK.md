@@ -145,5 +145,15 @@ tools/measure/vis-fetch-report.sh --artifact <dir with shipped kyvelix> \
   and `replay-vis.sh` had never been committed — the harness existed only in lane
   scratch dirs. Landed with a `skip_reason` column and a positive control that
   fails loudly instead of printing false zeroes.
+- **JSC refusal + world rebuild (`5494729`, run 53119002419, green — 22 success, 4 skipped, 0 failed).**
+  C6 found the shipped `jsc` backend executes no page script: 745 chars of post-JS text under
+  quickjs vs 121 of pre-JS text under jsc on the same fixture. Root cause: `dispatch.rs:14862`
+  swallowed `new_runtime`'s failure with `.ok()?`, `jsc/mod.rs` hardcoded `is_initialized() -> true`
+  although the library is `dlopen`'d lazily, and the forced branch ignored availability. The world
+  is now rebuilt on the always-compiled default engine when the requested one cannot build it, and a
+  forced-but-unavailable backend warns once. The first attempt also re-routed forced backends and CI
+  caught it (run 53117486973: `test_force_backend_v8/node` and `w408a_...keeps_overrides` failed) —
+  those tests pin the documented W255A contract, so forcing still wins. Not compiled locally; CI was
+  the first compiler, and the fix was corrected twice on its evidence.
 - Nothing was merged to `main`. No local Rust build was performed; every number
   above comes from a CI run.
