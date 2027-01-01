@@ -7851,17 +7851,46 @@ impl Dispatcher {
         decision: jsrt::selector::SelectionDecision,
         engine: Arc<dyn JsEngine>,
     ) {
+        // KYVELIX-C10: JSC is refused for page-script work. C9 measured that a
+        // page's own JavaScript never reaches the extracted text on a JSC
+        // route, so a decision naming JSC (from `auto`, `--js-backend jsc` or
+        // a `jsc` map rule) is rewritten to the always-built QuickJS engine
+        // here, at the one place every navigation passes through. The engine
+        // is taken from the selector so the override is the same `Arc` the
+        // selector caches (`Arc::ptr_eq` identity below stays valid).
+        let mut decision = decision;
+        let mut c10_quickjs: Option<Arc<dyn JsEngine>> = None;
+        if decision.backend == jsrt::selector::BackendKind::Jsc
+            && !jsrt::selector::jsc_page_script_capable()
+        {
+            decision.backend = jsrt::selector::BackendKind::QuickJS;
+            decision.reason = jsrt::selector::SelectionReason::Fallback;
+            c10_quickjs = jsrt::selector::BackendSelector::global()
+                .map(|s| s.engine_for(jsrt::selector::BackendKind::QuickJS));
+            static C10_WARNED: std::sync::Once = std::sync::Once::new();
+            C10_WARNED.call_once(|| {
+                eprintln!(
+                    "[backend] JSC refused for page-script work (C10 gate; C9 measured page JS never \
+                     reaches the extracted text on JSC) — routing to QuickJS. \
+                     Set KYVELIX_JSC_PAGE_SCRIPT=1 only for a build that passed the parity suite."
+                );
+            });
+        }
         // The engine the world SHOULD run on: the selector's engine for a
         // non-QuickJS decision, the dispatcher's default otherwise. Both are
         // stable `Arc`s (the selector caches one instance per backend), so
         // `Arc::ptr_eq` is a valid identity test across calls.
-        let desired: Arc<dyn JsEngine> =
-            if decision.backend != jsrt::selector::BackendKind::QuickJS {
-                engine
-            } else {
-                self.js_engine.clone()
-            };
-        if decision.backend != jsrt::selector::BackendKind::QuickJS {
+        let desired: Arc<dyn JsEngine> = match c10_quickjs {
+            Some(ref q) => q.clone(),
+            None => {
+                if decision.backend != jsrt::selector::BackendKind::QuickJS {
+                    engine
+                } else {
+                    self.js_engine.clone()
+                }
+            }
+        };
+        if c10_quickjs.is_some() || decision.backend != jsrt::selector::BackendKind::QuickJS {
             self.js_engine_overrides
                 .write()
                 .await
@@ -11367,10 +11396,13 @@ impl Dispatcher {
                 // document walk. Every one of them is a property of the
                 // navigation, not of the sheet set, so nothing discovered
                 // mid-walk can re-enable a fetch the page may not pay for.
+                // A13: the force escape hatch is read once per navigation so
+                // every gate below sees the same value.
+                let forced = nf::vis_force_enabled();
                 let phase_ok = !block_visual_resources()
                     && max > 0
                     && nf::vis_css_timeout_ms() > 0
-                    && html.len() >= nf::min_bytes();
+                    && (forced || html.len() >= nf::min_bytes());
                 let (refs, screen_sheets, foreign_hosts) = nf::vis_sheet_refs(&doc, final_url);
                 let mut external: Vec<String> = Vec::new();
                 for r in &refs {
@@ -11400,7 +11432,7 @@ impl Dispatcher {
                 // `unresolved:placeholder` can, because hiding removes the
                 // offending text.
                 let __wka163_fetch_candidate =
-                    nf::vis_fetch_enabled() && phase_ok && !external.is_empty();
+                    (nf::vis_fetch_enabled() || forced) && phase_ok && !external.is_empty();
                 let __wka163_pre_fetch_worthwhile = if __wka163_fetch_candidate {
                     let __wka163_opts = dom::NativeExtractOptions {
                         base_url: Some(final_url.to_string()),
@@ -11435,14 +11467,18 @@ impl Dispatcher {
                             // A8: UnresolvedMarker joins them — deleting an inline
                             // node splices its neighbours, so a marker that straddled
                             // the hidden bytes becomes contiguous (WKA163 rev 3).
-                            matches!(
-                                verdict,
-                                nf::GateVerdict::Sufficient
-                                    | nf::GateVerdict::SufficientPayload
-                                    | nf::GateVerdict::Interstitial
-                                    | nf::GateVerdict::UnresolvedPlaceholder
-                                    | nf::GateVerdict::UnresolvedMarker
-                            )
+                            // A13: `KYVELIX_VIS_FORCE=1` skips the verdict
+                            // test — the escape hatch exists precisely for the
+                            // pages this gate refuses.
+                            forced
+                                || matches!(
+                                    verdict,
+                                    nf::GateVerdict::Sufficient
+                                        | nf::GateVerdict::SufficientPayload
+                                        | nf::GateVerdict::Interstitial
+                                        | nf::GateVerdict::UnresolvedPlaceholder
+                                        | nf::GateVerdict::UnresolvedMarker
+                                )
                         }
                         // Fail closed: no extraction, no verdict, no fetch.
                         Err(_) => false,
@@ -11450,20 +11486,26 @@ impl Dispatcher {
                 } else {
                     false
                 };
-                let want_fetch = __wka163_fetch_candidate && __wka163_pre_fetch_worthwhile;
+                let want_fetch = nf::vis_fetch_allowed(
+                    nf::vis_fetch_enabled(),
+                    forced,
+                    phase_ok,
+                    !external.is_empty(),
+                    __wka163_pre_fetch_worthwhile,
+                );
                 let within_cap = external.len() <= max;
                 // No fetch when the cascade can never be complete (a foreign
                 // sheet is unreadable) and partial application is off: the
                 // bytes would be read only to be discarded.
                 let do_fetch =
                     want_fetch && (within_cap || partial_ok) && (foreign == 0 || partial_ok);
-                stats.skip = if !nf::vis_fetch_enabled() {
+                stats.skip = if !(nf::vis_fetch_enabled() || forced) {
                     Some("disabled")
                 } else if block_visual_resources() {
                     Some("block-visual")
                 } else if max == 0 || nf::vis_css_timeout_ms() == 0 {
                     Some("no-max")
-                } else if html.len() < nf::min_bytes() {
+                } else if !forced && html.len() < nf::min_bytes() {
                     Some("small-doc")
                 } else if !external.is_empty() && !within_cap && !partial_ok {
                     // Same-org sheets exist but there are more than the cap
@@ -11472,7 +11514,7 @@ impl Dispatcher {
                     Some("same-org-over-cap")
                 } else if external.is_empty() && foreign > 0 {
                     Some("foreign-only")
-                } else if __wka163_fetch_candidate && !__wka163_pre_fetch_worthwhile {
+                } else if !forced && __wka163_fetch_candidate && !__wka163_pre_fetch_worthwhile {
                     // WKA163: the page escalates, so it must not pay for a
                     // cascade it will not use.
                     Some("tier0-escalate")

@@ -1425,6 +1425,10 @@ pub fn scrape_json(label: &str, runs: &[ScrapeRun], aggs: &[ScrapeAggregate]) ->
             "text_len": r.text_len,
             "textlen": r.text_len_signal(),
             "text_len_known": r.text_len.is_some(),
+            // KYVELIX-A11: `text_len` is the harness probe's folded DOM sample
+            // (visible walk at the sample point), never the extracted payload.
+            // Carried in-band so a JSON consumer cannot read it as the payload.
+            "text_len_source": "probe-visible-dom",
             "title": r.title,
             "nav_error": r.nav_error,
             "probe_exception": r.probe_exception,
@@ -2532,6 +2536,7 @@ by our network security policy.</p>\
         assert_eq!(doc["runs"][1]["block_reason"], "title-keyword:server busy");
         assert_eq!(doc["runs"][1]["status"], 200);
         assert_eq!(doc["runs"][1]["text_len"], 5000);
+        assert_eq!(doc["runs"][1]["text_len_source"], "probe-visible-dom");
         assert!(doc["runs"][1]["title"].as_str().unwrap().contains("amazon"));
         assert_eq!(doc["aggregates"][0]["blocked"], 1);
         assert_eq!(doc["aggregates"][0]["counted"], 1);
