@@ -53,6 +53,14 @@
 //! This is what makes a script-heavy page (YouTube/BBC) report its visible
 //! text instead of tens of KB of bundle source (W758A §5 / W760A).
 //!
+//! ## KYVELIX-W781A title text contract
+//!
+//! `title` is the html spec's `document.title` getter: the first HTML
+//! `<title>` element's text content with ASCII whitespace **stripped and
+//! collapsed** to single spaces (never the raw RCDATA formatting of a
+//! multi-line `<head>`). An explicitly set `Document::title` field still wins
+//! verbatim.
+//!
 //! ## KYVELIX-W428A allocation cleanup
 //!
 //! The owned [`NativeExtraction`] API keeps its exact shape (String fields)
@@ -906,16 +914,34 @@ fn normalize_ws(s: &str) -> String {
     out
 }
 
-/// Trim leading/trailing whitespace in place without allocating.
-fn trim_in_place(s: &mut String) {
-    let (start, len) = {
-        let t = s.trim();
-        (t.as_ptr() as usize - s.as_ptr() as usize, t.len())
-    };
-    if start != 0 || len != s.len() {
-        s.drain(..start);
-        s.truncate(len);
+/// KYVELIX-W781A: the html spec's *strip and collapse ASCII whitespace* used by
+/// the `document.title` getter (and `HTMLTitleElement.text`). `<title>` is
+/// RCDATA, so the source formatting of a multi-line `<head>` is part of its
+/// text content; a scraper must still get `"Foo Bar"`, never `"Foo\n    Bar"`.
+/// Also trims (the strip step), so it replaces the former `trim_in_place`.
+fn collapse_ascii_whitespace_in_place(s: &mut String) {
+    #[inline]
+    fn is_ws(b: u8) -> bool {
+        matches!(b, b' ' | b'\t' | b'\n' | b'\x0C' | b'\r')
     }
+    let b = s.as_bytes();
+    let needs = match (b.first(), b.last()) {
+        (Some(&f), Some(&l)) => {
+            is_ws(f) || is_ws(l) || b.windows(2).any(|w| is_ws(w[0]) && is_ws(w[1]))
+        }
+        _ => false,
+    };
+    if !needs {
+        return;
+    }
+    let mut out = String::with_capacity(s.len());
+    for word in s.split_ascii_whitespace() {
+        if !out.is_empty() {
+            out.push(' ');
+        }
+        out.push_str(word);
+    }
+    *s = out;
 }
 
 /// Cheap upper-bound counts from the dense archetype payload columns (no
@@ -1443,7 +1469,9 @@ impl Document {
                                 .unwrap_or(true)
                             {
                                 self.text_content_into(cur, title_out);
-                                trim_in_place(title_out);
+                                // KYVELIX-W781A: `document.title` getter parity
+                                // (strip + collapse ASCII whitespace).
+                                collapse_ascii_whitespace_in_place(title_out);
                                 title_found = true;
                             }
                         }
@@ -1463,7 +1491,8 @@ impl Document {
 
     /// KYVELIX-W428A: write the document title into `out` (cleared first,
     /// capacity reused). Explicit `title` field when set, else the first
-    /// `<title>` element's text content (trimmed in place).
+    /// `<title>` element's text content, with ASCII whitespace stripped and
+    /// collapsed (KYVELIX-W781A, `document.title` getter parity).
     pub fn extraction_title_into(&self, out: &mut String) {
         out.clear();
         if !self.title.is_empty() {
@@ -1475,7 +1504,8 @@ impl Document {
 
     /// KYVELIX-W422A: document title text (`document.title` equivalent) —
     /// the explicit `title` field when set, else the first `<title>`
-    /// element's text content (trimmed).
+    /// element's text content, with ASCII whitespace stripped and collapsed
+    /// (KYVELIX-W781A).
     pub fn extraction_title(&self) -> String {
         let mut out = String::new();
         self.extraction_title_into(&mut out);
@@ -2465,13 +2495,28 @@ mod w422a_unit {
     }
 
     #[test]
-    fn str_span_and_trim_in_place() {
+    fn str_span_and_collapse_ascii_whitespace_in_place() {
         let arena = "hello world";
         let sp = StrSpan { off: 6, len: 5 };
         assert_eq!(sp.get(arena), "world");
         assert_eq!(StrSpan { off: 99, len: 2 }.get(arena), "");
         let mut s = String::from("  hi there \n");
-        trim_in_place(&mut s);
+        collapse_ascii_whitespace_in_place(&mut s);
         assert_eq!(s, "hi there");
+        // KYVELIX-W781A: internal runs (incl. the tabs/newlines of a multi-line
+        // `<head>`) collapse to one space, and a single-space title is untouched.
+        let mut s = String::from("\n  Foo\t\tBar \r\n baz\u{0C}qux  ");
+        collapse_ascii_whitespace_in_place(&mut s);
+        assert_eq!(s, "Foo Bar baz qux");
+        let mut s = String::from("Plain Title");
+        collapse_ascii_whitespace_in_place(&mut s);
+        assert_eq!(s, "Plain Title");
+        // Non-ASCII whitespace is not ASCII whitespace: it is preserved.
+        let mut s = String::from("a\u{00A0}\u{00A0}b");
+        collapse_ascii_whitespace_in_place(&mut s);
+        assert_eq!(s, "a\u{00A0}\u{00A0}b");
+        let mut s = String::from("   ");
+        collapse_ascii_whitespace_in_place(&mut s);
+        assert_eq!(s, "");
     }
 }
