@@ -76,25 +76,60 @@ pub fn site_for_url(url: &str) -> ScrapeSite {
         return *s;
     }
     // Host-family aliases: www.wikipedia.org / en.m.wikipedia.org are still
-    // "wikipedia"; a github.com subpath is still "github"; etc.
+    // "wikipedia"; a github.com subpath is still "github"; etc. Only the
+    // *host* is consulted: a path or query that merely mentions a corpus
+    // domain ("https://evil.example/?next=https://github.com/x") must not
+    // borrow that site's marker, which would score a page as extracted when
+    // the requested data is absent.
+    let Some(host) = host_of(url) else {
+        return custom_site();
+    };
     let aliases: &[(&str, &str)] = &[
         ("example.com", "example.com"),
         ("ycombinator.com", "news.ycombinator.com"),
         ("wikipedia.org", "en.wikipedia.org"),
         ("github.com", "github.com"),
     ];
-    for (needle, name) in aliases {
-        if url.contains(needle) {
+    for (domain, name) in aliases {
+        if host_is(&host, domain) {
             if let Some(s) = SCRAPE_CORPUS.iter().find(|s| s.name == *name) {
                 return *s;
             }
         }
     }
+    custom_site()
+}
+
+fn custom_site() -> ScrapeSite {
     ScrapeSite {
         name: "custom",
         url: "",
         marker: "",
     }
+}
+
+/// The host of `url`, lowercased, without userinfo or port. Schemeless input
+/// ("example.com/path") is handled by reading the authority-shaped prefix.
+fn host_of(url: &str) -> Option<String> {
+    if let Ok(parsed) = url::Url::parse(url) {
+        if let Some(host) = parsed.host_str() {
+            return Some(host.to_ascii_lowercase());
+        }
+    }
+    let rest = url.split_once("://").map(|(_, r)| r).unwrap_or(url);
+    let end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+    let authority = &rest[..end];
+    let authority = authority.rsplit_once('@').map(|(_, h)| h).unwrap_or(authority);
+    let host = authority.split(':').next().unwrap_or("");
+    (!host.is_empty()).then(|| host.to_ascii_lowercase())
+}
+
+/// `host` is `domain` itself or a subdomain of it (`.example.com`, not
+/// `notexample.com`).
+fn host_is(host: &str, domain: &str) -> bool {
+    host.strip_suffix(domain)
+        .map(|prefix| prefix.is_empty() || prefix.ends_with('.'))
+        .unwrap_or(false)
 }
 
 /// Render a JS string literal safely for embedding in the extraction
@@ -1342,6 +1377,33 @@ mod tests {
         );
         assert_eq!(site_for_url("https://example.com/").name, "example.com");
         assert_eq!(site_for_url("https://unknown.invalid/").name, "custom");
+    }
+
+    #[test]
+    fn site_lookup_reads_the_host_only() {
+        // A corpus domain in the path or query is not the host: borrowing that
+        // site's marker would score the page as extracted without the data.
+        assert_eq!(
+            site_for_url("https://evil.example/?next=https://github.com/x").name,
+            "custom"
+        );
+        assert_eq!(
+            site_for_url("https://mirror.test/github.com/robots.txt").name,
+            "custom"
+        );
+        // A longer host that merely ends with a corpus domain is not a
+        // subdomain of it.
+        assert_eq!(site_for_url("https://notexample.com/").name, "custom");
+        assert_eq!(
+            site_for_url("https://example.com.attacker.test/").name,
+            "custom"
+        );
+        // Real subdomains and schemeless input still resolve.
+        assert_eq!(
+            site_for_url("https://m.wikipedia.org/wiki/Main_Page").name,
+            "en.wikipedia.org"
+        );
+        assert_eq!(site_for_url("example.com/page").name, "example.com");
     }
 
     #[test]
