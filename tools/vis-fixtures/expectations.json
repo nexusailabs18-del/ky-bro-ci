@@ -3,10 +3,10 @@
     "_meta": {
       "artifact": "/workspace/subagents/artifact",
       "commit": "801037987815e09fe245af74f66cbfd3b9c2afce",
-      "note": "Ungated build. L2 REPORT5 records this as the committed baseline; the ec2ea31 snapshot agrees with it on text_len and sheets_fetched (B1).",
+      "note": "Ungated build. L2 REPORT5 records this as the committed baseline; the ec2ea31 snapshot agrees with it on text_len and sheets_fetched (B1). Every corpus page (8 x 2 arms) re-measured 2026-12-31 for B3; hidden-mechs-all.html was added in B9.",
       "sheet_delay_ms": 200,
       "runs": 2,
-      "measured": "2026-12-30"
+      "measured": "2026-12-31"
     },
     "pages": {
       "same-origin.html": {
@@ -20,7 +20,7 @@
         "on": {
           "text_len": 16815,
           "sheets_fetched": 1,
-          "fetch_ms": 0.72,
+          "fetch_ms": 0.67,
           "tolerance_ms": 5,
           "skip_reason": ""
         }
@@ -36,7 +36,7 @@
         "on": {
           "text_len": 16820,
           "sheets_fetched": 1,
-          "fetch_ms": 200.93,
+          "fetch_ms": 201.2,
           "tolerance_ms": 50,
           "skip_reason": ""
         }
@@ -52,7 +52,7 @@
         "on": {
           "text_len": 22,
           "sheets_fetched": 1,
-          "fetch_ms": 201.31,
+          "fetch_ms": 201.07,
           "tolerance_ms": 50,
           "skip_reason": ""
         }
@@ -100,7 +100,39 @@
         "on": {
           "text_len": 15941,
           "sheets_fetched": 1,
-          "fetch_ms": 0.8,
+          "fetch_ms": 0.77,
+          "tolerance_ms": 5,
+          "skip_reason": ""
+        }
+      },
+      "hidden-mechs.html": {
+        "off": {
+          "text_len": 1663,
+          "sheets_fetched": 0,
+          "fetch_ms": 0.0,
+          "tolerance_ms": 5,
+          "skip_reason": "disabled"
+        },
+        "on": {
+          "text_len": 1416,
+          "sheets_fetched": 1,
+          "fetch_ms": 0.64,
+          "tolerance_ms": 5,
+          "skip_reason": ""
+        }
+      },
+      "hidden-mechs-all.html": {
+        "off": {
+          "text_len": 15887,
+          "sheets_fetched": 0,
+          "fetch_ms": 0.0,
+          "tolerance_ms": 5,
+          "skip_reason": "disabled"
+        },
+        "on": {
+          "text_len": 15708,
+          "sheets_fetched": 1,
+          "fetch_ms": 0.72,
           "tolerance_ms": 5,
           "skip_reason": ""
         }
@@ -111,11 +143,11 @@
     "_meta": {
       "artifact": "/workspace/subagents/artifact-gate2/kyvelix-linux-x64",
       "commit": "ddc175a945e12c610c70b01aa508e18e86ce8a1e",
-      "note": "Rev-2 gate build. Full block for every corpus page; differs from baseline ONLY on escalating-shell.html/on (fetch refused: skip=tier0-escalate, 0 sheets, 0 ms).",
+      "note": "Rev-2 gate build. Full block for every corpus page (8 pages x 2 arms = 16 rows). Differs from baseline ONLY on escalating-shell.html/on (fetch refused: skip=tier0-escalate, 0 sheets, 0 ms). Five on-arm fetch sites assert sheets_fetched=1: same-origin, tier0-hides, tier0-heavy, hidden-mechs, hidden-mechs-all.",
       "baseline_commit": "801037987815e09fe245af74f66cbfd3b9c2afce",
       "sheet_delay_ms": 200,
       "runs": 2,
-      "measured": "2026-12-30",
+      "measured": "2026-12-31",
       "differs_from_baseline": [
         {
           "page": "escalating-shell.html",
@@ -126,7 +158,8 @@
           ]
         }
       ],
-      "verified": "2026-12-31: replay-vis.sh --check --profile gate2 vs ddc175a -> rc=0, 24/24 entries; --profile baseline vs 8010379 -> rc=0, 24/24; cross-runs (baseline profile vs ddc175a, gate2 profile vs 8010379) -> rc=1 on escalating-shell.html/on only (sheets_fetched 1 vs 0, fetch_ms 201.31 vs 0.0). skip_reason is recorded but not enforced: the harness emits no skip column, so the blocks are told apart by sheets_fetched/fetch_ms."
+      "verified": "2026-12-31: replay-vis.sh --check --profile gate2 vs ddc175a -> rc=0, 16/16 page/arm rows; --profile baseline vs 80103798 -> rc=0, 16/16; gate-absent control (--profile gate2 vs fdf46541/pin5) -> rc=1 on escalating-shell.html/on (sheets_fetched 0->1, fetch_ms 0->201.0, skip tier0-escalate->'') plus the two old label rows (over-cap on 'same-org-over-cap'->'over-cap', cross-origin on 'foreign-only'->'cross-origin-only').",
+      "reverified": "2027-01-01 (B10): --profile gate2 vs ddc175a -> rc=0, 16/16 page/arm rows; vs pin5/fdf46541 -> rc=1 on escalating-shell.html/on (sheets_fetched 0<-1, fetch_ms 0.0<-200.86, skip 'tier0-escalate'<-Empty) plus the same two label rows. No shipped binary implements KYVELIX_VIS_FORCE (string absent in ddc175a, fdf46541, 8010379), so a runtime gate-off switch is not available: the gate-disabled control must use an ungated build."
     },
     "pages": {
       "same-origin.html": {
@@ -140,7 +173,7 @@
         "on": {
           "text_len": 16815,
           "sheets_fetched": 1,
-          "fetch_ms": 0.66,
+          "fetch_ms": 1.36,
           "tolerance_ms": 5,
           "skip_reason": ""
         }
@@ -156,7 +189,7 @@
         "on": {
           "text_len": 16820,
           "sheets_fetched": 1,
-          "fetch_ms": 200.99,
+          "fetch_ms": 208.66,
           "tolerance_ms": 50,
           "skip_reason": ""
         }
@@ -220,7 +253,39 @@
         "on": {
           "text_len": 15941,
           "sheets_fetched": 1,
-          "fetch_ms": 1.48,
+          "fetch_ms": 0.64,
+          "tolerance_ms": 5,
+          "skip_reason": ""
+        }
+      },
+      "hidden-mechs.html": {
+        "off": {
+          "text_len": 1663,
+          "sheets_fetched": 0,
+          "fetch_ms": 0.0,
+          "tolerance_ms": 5,
+          "skip_reason": "disabled"
+        },
+        "on": {
+          "text_len": 1416,
+          "sheets_fetched": 1,
+          "fetch_ms": 1.36,
+          "tolerance_ms": 5,
+          "skip_reason": ""
+        }
+      },
+      "hidden-mechs-all.html": {
+        "off": {
+          "text_len": 15887,
+          "sheets_fetched": 0,
+          "fetch_ms": 0.0,
+          "tolerance_ms": 5,
+          "skip_reason": "disabled"
+        },
+        "on": {
+          "text_len": 15708,
+          "sheets_fetched": 1,
+          "fetch_ms": 0.81,
           "tolerance_ms": 5,
           "skip_reason": ""
         }

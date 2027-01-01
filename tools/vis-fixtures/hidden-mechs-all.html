@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<!-- B9 hidden-mechanisms fixture: one token per hiding mechanism, plus a visible control.
+     Pad keeps the document above the 16 KiB vis-fetch floor so the external sheet is actually read. -->
+<html><head><meta charset="utf-8"><title>Hidden mechanisms</title>
+<style>.inline-tag-hidden { display: none; }</style>
+<link rel="stylesheet" href="mechs.css">
+</head><body>
+<h1>Hidden mechanisms</h1>
+<p>VISIBLE_TOKEN_CONTROL: this paragraph is not hidden by anything.</p>
+<div style="display:none">HIDDEN_TOKEN_STYLE_ATTR: hidden by an inline style attribute</div>
+<div class="inline-tag-hidden">HIDDEN_TOKEN_STYLE_TAG: hidden by an inline style element</div>
+<div class="ext-sheet-hidden">HIDDEN_TOKEN_EXT_SHEET: hidden by an external stylesheet</div>
+<div hidden>HIDDEN_TOKEN_HIDDEN_ATTR: hidden by the hidden attribute</div>
+<div aria-hidden="true">HIDDEN_TOKEN_ARIA: hidden by aria-hidden</div>
+<div class="zero-size">HIDDEN_TOKEN_ZERO_SIZE: hidden by a zero-size box</div>
+<div class="class-none">HIDDEN_TOKEN_CLASS_NONE: hidden by a class rule display:none</div>
+<p>Visible filler paragraph 0: the quick brown fox jumps over the lazy dog near the river bank.</p>
+<p>Visible filler paragraph 1: the quick brown fox jumps over the lazy dog near the river bank.</p>
+<p>Visible filler paragraph 2: the quick brown fox jumps over the lazy dog near the river bank.</p>
+<p>Visible filler paragraph 3: the quick brown fox jumps over the lazy dog near the river bank.</p>
+<p>Visible filler paragraph 4: the quick brown fox jumps over the lazy dog near the river bank.</p>
+<p>Visible filler paragraph 5: the quick brown fox jumps over the lazy dog near the river bank.</p>
+<p>Visible filler paragraph 6: the quick brown fox jumps over the lazy dog near the river bank.</p>
+<p>Visible filler paragraph 7: the quick brown fox jumps over the lazy dog near the river bank.</p>
+<p>Visible filler paragraph 8: the quick brown fox jumps over the lazy dog near the river bank.</p>
+<p>Visible filler paragraph 9: the quick brown fox jumps over the lazy dog near the river bank.</p>
+<p>Visible filler paragraph 10: the quick brown fox jumps over the lazy dog near the river bank.</p>
+<p>Visible filler paragraph 11: the quick brown fox jumps over the lazy dog near the river bank.</p>
+<p>Visible filler paragraph 12: the quick brown fox jumps over the lazy dog near the river bank.</p>
+<p>Visible filler paragraph 13: the quick brown fox jumps over the lazy dog near the river bank.</p>
+<p>Visible filler paragraph 14: the quick brown fox jumps over the lazy dog near the river bank.</p>
+<p>Visible filler paragraph 15: the quick brown fox jumps over the lazy dog near the river bank.</p>
+<p>Visible filler paragraph 16: the quick brown fox jumps over the lazy dog near the river bank.</p>
+<p>Visible filler paragraph 17: the quick brown fox jumps over the lazy dog near the river bank.</p>
+<p>Visible filler paragraph 18: the quick brown fox jumps over the lazy dog near the river bank.</p>
+<p>Visible filler paragraph 19: the quick brown fox jumps over the lazy dog near the river bank.</p>
+<p>Visible filler paragraph 20: the quick brown fox jumps over the lazy dog near the river bank.</p>
+<p>Visible filler paragraph 21: the quick brown fox jumps over the lazy dog near the river bank.</p>
+<p>Visible filler paragraph 22: the quick brown fox jumps over the lazy dog near the river bank.</p>
+<p>Visible filler paragraph 23: the quick brown fox jumps over the lazy dog near the river bank.</p>
+<p>Visible filler paragraph 24: the quick brown fox jumps over the lazy dog near the river bank.</p>
+<p>Visible filler paragraph 25: the quick brown fox jumps over the lazy dog near the river bank.</p>
+<p>Visible filler paragraph 26: the quick brown fox jumps over the lazy dog near the river bank.</p>
+<p>Visible filler paragraph 27: the quick brown fox jumps over the lazy dog near the river bank.</p>
+<p>Visible filler paragraph 28: the quick brown fox jumps over the lazy dog near the river bank.</p>
+<p>Visible filler paragraph 29: the quick brown fox jumps over the lazy dog near the river bank.</p>
+<p>Visible filler paragraph 30: the quick brown fox jumps over the lazy dog near the river bank.</p>
+<p>Visible filler paragraph 31: the quick brown fox jumps over the lazy dog near the river bank.</p>
+<p>Visible filler paragraph 32: the quick brown fox jumps over the lazy dog near the river bank.</p>
+<p>Visible filler paragraph 33: the quick brown fox jumps over the lazy dog near the river bank.</p>
+<p>Visible filler paragraph 34: the quick brown fox jumps over the lazy dog near the river bank.</p>
+<p>Visible filler paragraph 35: the quick brown fox jumps over the lazy dog near the river bank.</p>
+<p>Visible filler paragraph 36: the quick brown fox jumps over the lazy dog near the river bank.</p>
+<p>Visible filler paragraph 37: the quick brown fox jumps over the lazy dog near the river bank.</p>
+<p>Visible filler paragraph 38: the quick brown fox jumps over the lazy dog near the river bank.</p>
+<p>Visible filler paragraph 39: the quick brown fox jumps over the lazy dog near the river bank.</p>
+<p>Visible filler paragraph 40: the quick brown fox jumps over the lazy dog near the river bank.</p>
+<p>Visible filler paragraph 41: the quick brown fox jumps over the lazy dog near the river bank.</p>
+<p>Visible filler paragraph 42: the quick brown fox jumps over the lazy dog near the river bank.</p>
+<p>Visible filler paragraph 43: the quick brown fox jumps over the lazy dog near the river bank.</p>
+<p>Visible filler paragraph 44: the quick brown fox jumps over the lazy dog near the river bank.</p>
+<p>Visible filler paragraph 45: the quick brown fox jumps over the lazy dog near the river bank.</p>
+<p>Visible filler paragraph 46: the quick brown fox jumps over the lazy dog near the river bank.</p>
+<p>Visible filler paragraph 47: the quick brown fox jumps over the lazy dog near the river bank.</p>
+<p>Visible filler paragraph 48: the quick brown fox jumps over the lazy dog near the river bank.</p>
+<p>Visible filler paragraph 49: the quick brown fox jumps over the lazy dog near the river bank.</p>
+<p>Visible filler paragraph 50: the quick brown fox jumps over the lazy dog near the river bank.</p>
+<p>Visible filler paragraph 51: the quick brown fox jumps over the lazy dog near the river bank.</p>
+<p>Visible filler paragraph 52: the quick brown fox jumps over the lazy dog near the river bank.</p>
+<p>Visible filler paragraph 53: the quick brown fox jumps over the lazy dog near the river bank.</p>
+<p>Visible filler paragraph 54: the quick brown fox jumps over the lazy dog near the river bank.</p>
+<p>Visible filler paragraph 55: the quick brown fox jumps over the lazy dog near the river bank.</p>
+<p>Visible filler paragraph 56: the quick brown fox jumps over the lazy dog near the river bank.</p>
+<p>Visible filler paragraph 57: the quick brown fox jumps over the lazy dog near the river bank.</p>
+<p>Visible filler paragraph 58: the quick brown fox jumps over the lazy dog near the river bank.</p>
+<p>Visible filler paragraph 59: the quick brown fox jumps over the lazy dog near the river bank.</p>
+<p>Visible filler paragraph 60: the quick brown fox jumps over the lazy dog near the river bank.</p>
+<p>Visible filler paragraph 61: the quick brown fox jumps over the lazy dog near the river bank.</p>
+<p>Visible filler paragraph 62: the quick brown fox jumps over the lazy dog near the river bank.</p>
+<p>Visible filler paragraph 63: the quick brown fox jumps over the lazy dog near the river bank.</p>
+<p>Visible filler paragraph 64: the quick brown fox jumps over the lazy dog near the river bank.</p>
+<p>Visible filler paragraph 65: the quick brown fox jumps over the lazy dog near the river bank.</p>
+<p>Visible filler paragraph 66: the quick brown fox jumps over the lazy dog near the river bank.</p>
+<p>Visible filler paragraph 67: the quick brown fox jumps over the lazy dog near the river bank.</p>
+<p>Visible filler paragraph 68: the quick brown fox jumps over the lazy dog near the river bank.</p>
+<p>Visible filler paragraph 69: the quick brown fox jumps over the lazy dog near the river bank.</p>
+<p>Visible filler paragraph 70: the quick brown fox jumps over the lazy dog near the river bank.</p>
+<p>Visible filler paragraph 71: the quick brown fox jumps over the lazy dog near the river bank.</p>
+<p>Visible filler paragraph 72: the quick brown fox jumps over the lazy dog near the river bank.</p>
+<p>Visible filler paragraph 73: the quick brown fox jumps over the lazy dog near the river bank.</p>
+<p>Visible filler paragraph 74: the quick brown fox jumps over the lazy dog near the river bank.</p>
+<p>Visible filler paragraph 75: the quick brown fox jumps over the lazy dog near the river bank.</p>
+<p>Visible filler paragraph 76: the quick brown fox jumps over the lazy dog near the river bank.</p>
+<p>Visible filler paragraph 77: the quick brown fox jumps over the lazy dog near the river bank.</p>
+<p>Visible filler paragraph 78: the quick brown fox jumps over the lazy dog near the river bank.</p>
+<p>Visible filler paragraph 79: the quick brown fox jumps over the lazy dog near the river bank.</p>
+<p>Visible filler paragraph 80: the quick brown fox jumps over the lazy dog near the river bank.</p>
+<p>Visible filler paragraph 81: the quick brown fox jumps over the lazy dog near the river bank.</p>
+<p>Visible filler paragraph 82: the quick brown fox jumps over the lazy dog near the river bank.</p>
+<p>Visible filler paragraph 83: the quick brown fox jumps over the lazy dog near the river bank.</p>
+<p>Visible filler paragraph 84: the quick brown fox jumps over the lazy dog near the river bank.</p>
+<p>Visible filler paragraph 85: the quick brown fox jumps over the lazy dog near the river bank.</p>
+<p>Visible filler paragraph 86: the quick brown fox jumps over the lazy dog near the river bank.</p>
+<p>Visible filler paragraph 87: the quick brown fox jumps over the lazy dog near the river bank.</p>
+<p>Visible filler paragraph 88: the quick brown fox jumps over the lazy dog near the river bank.</p>
+<p>Visible filler paragraph 89: the quick brown fox jumps over the lazy dog near the river bank.</p>
+<p>Visible filler paragraph 90: the quick brown fox jumps over the lazy dog near the river bank.</p>
+<p>Visible filler paragraph 91: the quick brown fox jumps over the lazy dog near the river bank.</p>
+<p>Visible filler paragraph 92: the quick brown fox jumps over the lazy dog near the river bank.</p>
+<p>Visible filler paragraph 93: the quick brown fox jumps over the lazy dog near the river bank.</p>
+<p>Visible filler paragraph 94: the quick brown fox jumps over the lazy dog near the river bank.</p>
+<p>Visible filler paragraph 95: the quick brown fox jumps over the lazy dog near the river bank.</p>
+<p>Visible filler paragraph 96: the quick brown fox jumps over the lazy dog near the river bank.</p>
+<p>Visible filler paragraph 97: the quick brown fox jumps over the lazy dog near the river bank.</p>
+<p>Visible filler paragraph 98: the quick brown fox jumps over the lazy dog near the river bank.</p>
+<p>Visible filler paragraph 99: the quick brown fox jumps over the lazy dog near the river bank.</p>
+<p>Visible filler paragraph 100: the quick brown fox jumps over the lazy dog near the river bank.</p>
+<p>Visible filler paragraph 101: the quick brown fox jumps over the lazy dog near the river bank.</p>
+<p>Visible filler paragraph 102: the quick brown fox jumps over the lazy dog near the river bank.</p>
+<p>Visible filler paragraph 103: the quick brown fox jumps over the lazy dog near the river bank.</p>
+<p>Visible filler paragraph 104: the quick brown fox jumps over the lazy dog near the river bank.</p>
+<p>Visible filler paragraph 105: the quick brown fox jumps over the lazy dog near the river bank.</p>
+<p>Visible filler paragraph 106: the quick brown fox jumps over the lazy dog near the river bank.</p>
+<p>Visible filler paragraph 107: the quick brown fox jumps over the lazy dog near the river bank.</p>
+<p>Visible filler paragraph 108: the quick brown fox jumps over the lazy dog near the river bank.</p>
+<p>Visible filler paragraph 109: the quick brown fox jumps over the lazy dog near the river bank.</p>
+<p>Visible filler paragraph 110: the quick brown fox jumps over the lazy dog near the river bank.</p>
+<p>Visible filler paragraph 111: the quick brown fox jumps over the lazy dog near the river bank.</p>
+<p>Visible filler paragraph 112: the quick brown fox jumps over the lazy dog near the river bank.</p>
+<p>Visible filler paragraph 113: the quick brown fox jumps over the lazy dog near the river bank.</p>
+<p>Visible filler paragraph 114: the quick brown fox jumps over the lazy dog near the river bank.</p>
+<p>Visible filler paragraph 115: the quick brown fox jumps over the lazy dog near the river bank.</p>
+<p>Visible filler paragraph 116: the quick brown fox jumps over the lazy dog near the river bank.</p>
+<p>Visible filler paragraph 117: the quick brown fox jumps over the lazy dog near the river bank.</p>
+<p>Visible filler paragraph 118: the quick brown fox jumps over the lazy dog near the river bank.</p>
+<p>Visible filler paragraph 119: the quick brown fox jumps over the lazy dog near the river bank.</p>
+<p>Visible filler paragraph 120: the quick brown fox jumps over the lazy dog near the river bank.</p>
+<p>Visible filler paragraph 121: the quick brown fox jumps over the lazy dog near the river bank.</p>
+<p>Visible filler paragraph 122: the quick brown fox jumps over the lazy dog near the river bank.</p>
+<p>Visible filler paragraph 123: the quick brown fox jumps over the lazy dog near the river bank.</p>
+<p>Visible filler paragraph 124: the quick brown fox jumps over the lazy dog near the river bank.</p>
+<p>Visible filler paragraph 125: the quick brown fox jumps over the lazy dog near the river bank.</p>
+<p>Visible filler paragraph 126: the quick brown fox jumps over the lazy dog near the river bank.</p>
+<p>Visible filler paragraph 127: the quick brown fox jumps over the lazy dog near the river bank.</p>
+<p>Visible filler paragraph 128: the quick brown fox jumps over the lazy dog near the river bank.</p>
+<p>Visible filler paragraph 129: the quick brown fox jumps over the lazy dog near the river bank.</p>
+<p>Visible filler paragraph 130: the quick brown fox jumps over the lazy dog near the river bank.</p>
+<p>Visible filler paragraph 131: the quick brown fox jumps over the lazy dog near the river bank.</p>
+<p>Visible filler paragraph 132: the quick brown fox jumps over the lazy dog near the river bank.</p>
+<p>Visible filler paragraph 133: the quick brown fox jumps over the lazy dog near the river bank.</p>
+<p>Visible filler paragraph 134: the quick brown fox jumps over the lazy dog near the river bank.</p>
+<p>Visible filler paragraph 135: the quick brown fox jumps over the lazy dog near the river bank.</p>
+<p>Visible filler paragraph 136: the quick brown fox jumps over the lazy dog near the river bank.</p>
+<p>Visible filler paragraph 137: the quick brown fox jumps over the lazy dog near the river bank.</p>
+<p>Visible filler paragraph 138: the quick brown fox jumps over the lazy dog near the river bank.</p>
+<p>Visible filler paragraph 139: the quick brown fox jumps over the lazy dog near the river bank.</p>
+<p>Visible filler paragraph 140: the quick brown fox jumps over the lazy dog near the river bank.</p>
+<p>Visible filler paragraph 141: the quick brown fox jumps over the lazy dog near the river bank.</p>
+<p>Visible filler paragraph 142: the quick brown fox jumps over the lazy dog near the river bank.</p>
+<p>Visible filler paragraph 143: the quick brown fox jumps over the lazy dog near the river bank.</p>
+<p>Visible filler paragraph 144: the quick brown fox jumps over the lazy dog near the river bank.</p>
+<p>Visible filler paragraph 145: the quick brown fox jumps over the lazy dog near the river bank.</p>
+<p>Visible filler paragraph 146: the quick brown fox jumps over the lazy dog near the river bank.</p>
+<p>Visible filler paragraph 147: the quick brown fox jumps over the lazy dog near the river bank.</p>
+<p>Visible filler paragraph 148: the quick brown fox jumps over the lazy dog near the river bank.</p>
+<p>Visible filler paragraph 149: the quick brown fox jumps over the lazy dog near the river bank.</p>
+<p>Visible filler paragraph 150: the quick brown fox jumps over the lazy dog near the river bank.</p>
+<p>Visible filler paragraph 151: the quick brown fox jumps over the lazy dog near the river bank.</p>
+<p>Visible filler paragraph 152: the quick brown fox jumps over the lazy dog near the river bank.</p>
+<p>Visible filler paragraph 153: the quick brown fox jumps over the lazy dog near the river bank.</p>
+<p>Visible filler paragraph 154: the quick brown fox jumps over the lazy dog near the river bank.</p>
+<p>Visible filler paragraph 155: the quick brown fox jumps over the lazy dog near the river bank.</p>
+<p>Visible filler paragraph 156: the quick brown fox jumps over the lazy dog near the river bank.</p>
+<p>Visible filler paragraph 157: the quick brown fox jumps over the lazy dog near the river bank.</p>
+<p>Visible filler paragraph 158: the quick brown fox jumps over the lazy dog near the river bank.</p>
+<p>Visible filler paragraph 159: the quick brown fox jumps over the lazy dog near the river bank.</p>
+
+</body></html>

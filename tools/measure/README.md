@@ -53,11 +53,12 @@ also receives `report.md` and `report.tsv`.
 | `text_source` | `.text_source` | `live` / `frozen`; `-` when the engine replies `null` |
 | `sheets_fetched` | `[WKA36] vis … fetched=` | `VisStats::fetched` |
 | `fetch_ms` | `[WKA36] vis … fetch_ms=` | `VisStats::fetch_ms` (engine fetch phase only) |
+| `skip_reason` | `[WKA36] vis … skip=` | `VisStats::skip`: the gate verdict — `disabled` (arm off), `tier0-escalate`, `same-org-over-cap`, `foreign-only`, `small-doc`, or `-` when nothing was skipped |
 
 `text_len`, `tier0_chars`, `stop_reason` and `text_source` come from the engine's
-own `Kyvelix.extract` reply. `sheets_fetched` and `fetch_ms` come from the
-engine's `VisStats::debug_line` (`[WKA36] vis …`), parsed from the engine's
-stderr — never inferred.
+own `Kyvelix.extract` reply. `sheets_fetched`, `fetch_ms` and `skip_reason` come
+from the engine's `VisStats::debug_line` (`[WKA36] vis …`), parsed from the
+engine's stderr — never inferred.
 
 ## Environment
 
@@ -103,6 +104,35 @@ So the only way to read `VisStats` from a shipped binary is to run the shipped
 `kyvelix` engine directly and capture its stderr. `cdp_scrape.mjs` creates a
 flattened tab, navigates once, calls `Kyvelix.extract`, and the shell parses the
 engine's `[WKA36] vis` line from the stderr file it owns.
+
+## Expectation profiles (corpus check)
+
+`tools/vis-fixtures/expectations.json` holds one block per build family:
+`baseline` (ungated) and `gate2` (WKA163 gate). `replay-vis.sh --check` replays
+the corpus and compares each page/arm row against the chosen block:
+
+```bash
+tools/measure/replay-vis.sh --check --profile gate2 \
+    --artifact /workspace/subagents/artifact-gate2/kyvelix-linux-x64 \
+    --primary-port 18310 --alt-port 18311 \
+    same-origin.html tier0-hides.html escalating-shell.html \
+    over-cap.html cross-origin.html tier0-heavy.html
+```
+
+Enforced per row: `text_len` and `sheets_fetched` **exactly**, `fetch_ms`
+within the row's `tolerance_ms`, and `skip_reason` exactly — the column above is
+what makes that check live. Exit 0 = no drift, 1 = drift, 2 = usage error, 3 =
+the positive control failed (the control page did not fetch, so an all-zero
+table would be a false negative).
+
+The `gate2` block exists for `escalating-shell.html/on`: `sheets_fetched=0` +
+`skip_reason=tier0-escalate` (the gate refused the fetch). On an ungated build
+the same row reads `sheets_fetched=1`, `fetch_ms≈200`, `skip_reason=""` → drift,
+exit 1.
+
+Do not run the corpus on 18080/18081 while other lanes are active: the readiness
+probe accepts any HTTP 200 on that port, so a foreign server without
+`--sheet-delay-ms` silently serves the corpus and `fetch_ms` drifts.
 
 ## Reading the result
 

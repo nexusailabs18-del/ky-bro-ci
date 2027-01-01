@@ -5,7 +5,8 @@
 # engine, navigate the page over CDP, capture:
 #   * the engine's native `Kyvelix.extract` reply (text_len, tier0_chars,
 #     stop_reason, text_source), and
-#   * the engine's own `[WKA36] vis ...` stderr line (sheets_fetched, fetch_ms),
+#   * the engine's own `[WKA36] vis ...` stderr line (sheets_fetched, fetch_ms,
+#     skip_reason — the last one is the gate verdict, e.g. tier0-escalate),
 # then print one row per arm.
 #
 # The engine is driven directly because the shipped `kyvelix-scrape` and
@@ -170,7 +171,7 @@ stop_engine() {
   CURRENT_PID=""
 }
 
-# parse_row EXTRACT_JSON ENGINE_ERR URL -> prints TSV: text_len tier0 stop source sheets fetch
+# parse_row EXTRACT_JSON ENGINE_ERR URL -> prints TSV: text_len tier0 stop source sheets fetch skip
 parse_row() {
   python3 - "$1" "$2" "$3" <<'PY'
 import json, re, sys
@@ -186,12 +187,12 @@ try:
         doc = json.load(fh)
 except Exception as exc:  # noqa: BLE001
     print(f"extract-json-error: {exc}", file=sys.stderr)
-    print("\t".join([NA] * 6))
+    print("\t".join([NA] * 7))
     sys.exit(0)
 
 if not doc.get("ok"):
     print(f"extract-not-ok: {doc.get('error', '')}", file=sys.stderr)
-    print("\t".join([NA] * 6))
+    print("\t".join([NA] * 7))
     sys.exit(0)
 
 e = doc.get("extract") or {}
@@ -203,7 +204,8 @@ source = dash(e.get("text_source"))
 
 sheets = NA
 fetch = NA
-pat = re.compile(r"^\[WKA36\] vis url=(\S+) .*?\bfetched=(\d+)\b.*?\bfetch_ms=([0-9]+(?:\.[0-9]+)?)")
+skip = NA
+pat = re.compile(r"^\[WKA36\] vis url=(\S+) .*?\bfetched=(\d+)\b.*?\bfetch_ms=([0-9]+(?:\.[0-9]+)?).*?\bskip=(\S+)")
 last = None
 try:
     with open(err_path, "r", encoding="utf-8", errors="replace") as fh:
@@ -218,8 +220,9 @@ except OSError:
 if last:
     sheets = last.group(2)
     fetch = last.group(3)
+    skip = last.group(4)
 
-print("\t".join([str(text_len), dash(tier0), stop, source, sheets, fetch]))
+print("\t".join([str(text_len), dash(tier0), stop, source, sheets, fetch, skip]))
 PY
 }
 
@@ -262,9 +265,9 @@ echo
 
 # Header (exact contract columns; `run` appended only when --runs > 1).
 if [ "$RUNS" -gt 1 ]; then
-  printf 'page\tarm\ttext_len\ttier0_chars\tstop_reason\ttext_source\tsheets_fetched\tfetch_ms\trun\n' >> "$TSV"
+  printf 'page\tarm\ttext_len\ttier0_chars\tstop_reason\ttext_source\tsheets_fetched\tfetch_ms\tskip_reason\trun\n' >> "$TSV"
 else
-  printf 'page\tarm\ttext_len\ttier0_chars\tstop_reason\ttext_source\tsheets_fetched\tfetch_ms\n' >> "$TSV"
+  printf 'page\tarm\ttext_len\ttier0_chars\tstop_reason\ttext_source\tsheets_fetched\tfetch_ms\tskip_reason\n' >> "$TSV"
 fi
 
 ARMS=(off on)
@@ -280,9 +283,9 @@ for page in "${PAGES[@]}"; do
       port="$(free_port)"
       if ! start_engine "$arm" "$port" "$prefix"; then
         if [ "$RUNS" -gt 1 ]; then
-          printf '%s\t%s\tNA\tNA\tNA\tNA\tNA\tNA\t%s\n' "$page" "$arm" "$run" >> "$TSV"
+          printf '%s\t%s\tNA\tNA\tNA\tNA\tNA\tNA\tNA\t%s\n' "$page" "$arm" "$run" >> "$TSV"
         else
-          printf '%s\t%s\tNA\tNA\tNA\tNA\tNA\tNA\n' "$page" "$arm" >> "$TSV"
+          printf '%s\t%s\tNA\tNA\tNA\tNA\tNA\tNA\tNA\n' "$page" "$arm" >> "$TSV"
         fi
         stop_engine
         continue

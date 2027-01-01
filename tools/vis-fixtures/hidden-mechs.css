@@ -1,0 +1,4 @@
+/* CASE: hidden-mechs (B9) -- the external-sheet mechanism.
+ * .mech3 is hidden ONLY by this sheet, so it leaks unless the sheet is fetched
+ * and applied (KYVELIX_VIS_FETCH_CSS=1 + page >= 16 KiB + same-org). */
+.mech3 { display: none; }
