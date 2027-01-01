@@ -9,11 +9,21 @@
 //! (the tier0-hides case the fetch is meant to prune), and refuses only for the
 //! reasons hiding provably cannot change.
 //!
-//! Four cases:
+//! Seven cases:
 //!   1. thin `text-thin:chars` page        -> 0 fetches (the measured defect)
 //!   2. hidden placeholder slot            -> 1 fetch, skipped:true
 //!   3. hidden interstitial phrase         -> 1 fetch, skipped:true
 //!   4. thin page with no sheet            -> 0 fetches, still escalates
+//!   5. plain `sufficient` page (control)  -> 1 fetch, skipped:true
+//!   6. `unresolved:marker` on that page   -> 0 fetches
+//!   7. `unresolved:selector` on that page -> 0 fetches
+//!
+//! 5 is the control for 6 and 7: the same document, without the requirement,
+//! is a `sufficient` verdict and therefore inside the fetch set. The two
+//! requirement arms prove the frame's own override (the marker is passed into
+//! the gate, the selector is queried after a `sufficient` verdict) lands in the
+//! refuse set — dropping either override would make these pages pay for a sheet
+//! that cannot satisfy the requirement.
 //!
 //! NOT RUN in the lane (no compiler); this file is the measurement.
 
@@ -167,16 +177,35 @@ fn thin_no_sheet_page() -> String {
     )
 }
 
+/// Prose the gate calls `Sufficient` with no plan at all: the control arm for
+/// the require-marker / require-selector arms below.
+fn sufficient_page(css: &str) -> String {
+    let mut body = String::new();
+    for i in 0..10 {
+        body.push_str(&format!(
+            "<p>Paragraph {i} of the article body: ordinary prose that is real content and keeps the document above the size floor.</p>"
+        ));
+    }
+    let pad = "<!-- padding for the small-doc gate -->".repeat(140);
+    format!(
+        "<!doctype html><html><head><meta charset=\"utf-8\"><title>Article</title>\
+<link rel=\"stylesheet\" href=\"{css}\"></head><body>{body}{pad}</body></html>"
+    )
+}
+
 /// Serve the fixtures on loopback, recording every request path.
 fn serve_fixtures(seen: Arc<Mutex<Vec<String>>>) -> u16 {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
-    let pages = Arc::new((
-        thin_escalating_page("/thin-escalating.css"),
-        placeholder_page("/placeholder.css"),
-        interstitial_page("/interstitial.css"),
-        thin_no_sheet_page(),
-    ));
+    let pages: Arc<Vec<(String, String)>> = Arc::new(vec![
+        ("/thin-escalating.html".to_string(), thin_escalating_page("/thin-escalating.css")),
+        ("/placeholder.html".to_string(), placeholder_page("/placeholder.css")),
+        ("/interstitial.html".to_string(), interstitial_page("/interstitial.css")),
+        ("/thin-no-sheet.html".to_string(), thin_no_sheet_page()),
+        ("/sufficient.html".to_string(), sufficient_page("/sufficient.css")),
+        ("/sufficient-marker.html".to_string(), sufficient_page("/sufficient-marker.css")),
+        ("/sufficient-selector.html".to_string(), sufficient_page("/sufficient-selector.css")),
+    ]);
     std::thread::spawn(move || {
         for stream in listener.incoming() {
             let Ok(s) = stream else { break };
@@ -197,21 +226,16 @@ fn serve_fixtures(seen: Arc<Mutex<Vec<String>>>) -> u16 {
                 if let Ok(mut v) = seen.lock() {
                     v.push(path.clone());
                 }
-                let (ctype, body) = match path.as_str() {
-                    "/thin-escalating.html" => ("text/html; charset=utf-8", pages.0.clone()),
-                    "/placeholder.html" => ("text/html; charset=utf-8", pages.1.clone()),
-                    "/interstitial.html" => ("text/html; charset=utf-8", pages.2.clone()),
-                    "/thin-no-sheet.html" => ("text/html; charset=utf-8", pages.3.clone()),
-                    "/thin-escalating.css" | "/placeholder.css" | "/interstitial.css" => {
-                        ("text/css; charset=utf-8", ".hidden{display:none}".to_string())
-                    }
-                    _ => {
-                        let _ = s.write_all(
-                            b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
-                        );
-                        let _ = s.flush();
-                        return;
-                    }
+                let (ctype, body) = if path.ends_with(".css") {
+                    ("text/css; charset=utf-8", ".hidden{display:none}".to_string())
+                } else if let Some((_, body)) = pages.iter().find(|(p, _)| *p == path) {
+                    ("text/html; charset=utf-8", body.clone())
+                } else {
+                    let _ = s.write_all(
+                        b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                    );
+                    let _ = s.flush();
+                    return;
                 };
                 let resp = format!(
                     "HTTP/1.1 200 OK\r\nContent-Type: {ctype}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
@@ -380,6 +404,51 @@ async fn wka163_fetch_gate_reasons() {
         css_before,
         "(4) a page with no sheet must not cause any CSS request: {st}"
     );
+
+    // (5) Control: a plain `sufficient` page is inside the fetch set, so the
+    // same document must fetch once when no requirement is set.
+    let url = format!("http://127.0.0.1:{port}/sufficient.html");
+    let nav = call(&mut ws, 14, "Page.navigate", serde_json::json!({ "url": url }), Some(&session)).await;
+    assert!(nav.get("error").is_none(), "navigate sufficient: {nav}");
+    let st = wait_stats(&mut ws, &session, "/sufficient.html").await;
+    assert_eq!(st["reason"], serde_json::json!("sufficient"), "control verdict: {st}");
+    assert_eq!(st["skipped"], serde_json::json!(true), "control page skips: {st}");
+    assert!(
+        hits(&seen, "/sufficient.css") >= 1,
+        "(5) control: a sufficient page fetches its sheet: {st}"
+    );
+
+    // (6) UnresolvedMarker: the required marker is absent, and hiding can never
+    // add text -> the gate must refuse the same page's sheet.
+    std::env::set_var("KYVELIX_TIER0_REQUIRE_MARKER", "SKU-99831");
+    let url = format!("http://127.0.0.1:{port}/sufficient-marker.html");
+    let nav = call(&mut ws, 15, "Page.navigate", serde_json::json!({ "url": url }), Some(&session)).await;
+    assert!(nav.get("error").is_none(), "navigate marker: {nav}");
+    let st = wait_stats(&mut ws, &session, "/sufficient-marker.html").await;
+    assert_eq!(st["reason"], serde_json::json!("unresolved:marker"), "marker verdict: {st}");
+    assert_eq!(st["skipped"], serde_json::json!(false), "marker page escalates: {st}");
+    assert_eq!(
+        hits(&seen, "/sufficient-marker.css"),
+        0,
+        "(6) an absent required marker is hopeless: the gate must refuse the fetch: {st}"
+    );
+    std::env::remove_var("KYVELIX_TIER0_REQUIRE_MARKER");
+
+    // (7) UnresolvedSelector: same shape, the requirement is a node hiding
+    // cannot create -> 0 fetches.
+    std::env::set_var("KYVELIX_TIER0_REQUIRE_SELECTOR", ".product-price");
+    let url = format!("http://127.0.0.1:{port}/sufficient-selector.html");
+    let nav = call(&mut ws, 16, "Page.navigate", serde_json::json!({ "url": url }), Some(&session)).await;
+    assert!(nav.get("error").is_none(), "navigate selector: {nav}");
+    let st = wait_stats(&mut ws, &session, "/sufficient-selector.html").await;
+    assert_eq!(st["reason"], serde_json::json!("unresolved:selector"), "selector verdict: {st}");
+    assert_eq!(st["skipped"], serde_json::json!(false), "selector page escalates: {st}");
+    assert_eq!(
+        hits(&seen, "/sufficient-selector.css"),
+        0,
+        "(7) a missing required selector is hopeless: the gate must refuse the fetch: {st}"
+    );
+    std::env::remove_var("KYVELIX_TIER0_REQUIRE_SELECTOR");
 
     for (k, val) in saved {
         match val {
