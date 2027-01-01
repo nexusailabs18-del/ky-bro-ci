@@ -79,9 +79,8 @@ fn ua_kind(tag: &str) -> Kind {
         | "dialog" | "dir" | "div" | "dl" | "dd" | "dt" | "fieldset" | "figcaption" | "figure"
         | "footer" | "form" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6" | "header" | "hgroup"
         | "hr" | "legend" | "li" | "listing" | "main" | "marquee" | "menu" | "nav" | "ol"
-        | "plaintext" | "pre" | "search" | "section" | "summary" | "ul" | "xmp" | "optgroup" => {
-            Kind::Block(1)
-        }
+        | "option" | "optgroup" | "plaintext" | "pre" | "search" | "section" | "summary" | "ul"
+        | "xmp" => Kind::Block(1),
         _ => Kind::Inline,
     }
 }
