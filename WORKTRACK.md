@@ -118,6 +118,7 @@ question — the 13-site corpus still has not been re-run against either revisio
 | github 219 hidden words | `docs/text-scraper.md` | open — sheets are same-org but exceed `KYVELIX_VIS_CSS_MAX` (2) |
 | usa.gov 34 words | `docs/text-scraper.md` | not a bug — `hidden` is set by JS, unreachable at tier-0 |
 | demo2-pipeline | `demos/README.md` | intentionally `PENDING` (scout/fanout frozen) |
+| W781A extraction title whitespace | `crates/dom/src/extract.rs` | DONE — `fee3a8c`, run 53126337507 (green, 24 success / 4 skipped); test/dom green |
 | branch sprawl | 539 `ci/**` branches | 118 provably prunable (same tree as a newer snapshot); nothing deleted |
 
 ## 6. Verifying any claim here
@@ -155,5 +156,17 @@ tools/measure/vis-fetch-report.sh --artifact <dir with shipped kyvelix> \
   caught it (run 53117486973: `test_force_backend_v8/node` and `w408a_...keeps_overrides` failed) —
   those tests pin the documented W255A contract, so forcing still wins. Not compiled locally; CI was
   the first compiler, and the fix was corrected twice on its evidence.
+- **2027-01-01 — W781A extraction title (`fee3a8c`, run 53126337507, green).**
+  The extraction title applied `trim_in_place` only. `<title>` is RCDATA, so a
+  pretty-printed `<head>` handed scrapers `"\n      Example Domain —\n      Example\n    "`.
+  The html spec's `document.title` getter is *strip and collapse ASCII
+  whitespace*; `collapse_ascii_whitespace_in_place` now does both and replaced
+  `trim_in_place` (no other live caller). `crates/dom/tests/w781a_title_whitespace.rs`
+  pins all entry points (owned, compact, buffered, streaming,
+  `extraction_title`/`_cow`), entity decoding, NBSP preservation and the explicit
+  override. The item was carried over from `ci/agent-20270101-100505`, which was
+  branched off `main` (133 crate files behind); that branch's red run 53123214558
+  failed only on `test / jsrt (optional)`+`(jsc)` and not on this change, so the
+  work was rebased onto the real tree. Not compiled locally.
 - Nothing was merged to `main`. No local Rust build was performed; every number
   above comes from a CI run.
