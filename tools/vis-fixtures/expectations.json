@@ -115,7 +115,18 @@
       "baseline_commit": "801037987815e09fe245af74f66cbfd3b9c2afce",
       "sheet_delay_ms": 200,
       "runs": 2,
-      "measured": "2026-12-30"
+      "measured": "2026-12-30",
+      "differs_from_baseline": [
+        {
+          "page": "escalating-shell.html",
+          "arm": "on",
+          "fields": [
+            "sheets_fetched",
+            "skip_reason"
+          ]
+        }
+      ],
+      "verified": "2026-12-31: replay-vis.sh --check --profile gate2 vs ddc175a -> rc=0, 24/24 entries; --profile baseline vs 8010379 -> rc=0, 24/24; cross-runs (baseline profile vs ddc175a, gate2 profile vs 8010379) -> rc=1 on escalating-shell.html/on only (sheets_fetched 1 vs 0, fetch_ms 201.31 vs 0.0). skip_reason is recorded but not enforced: the harness emits no skip column, so the blocks are told apart by sheets_fetched/fetch_ms."
     },
     "pages": {
       "same-origin.html": {

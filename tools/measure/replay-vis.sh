@@ -80,7 +80,7 @@ case "$PROFILE" in baseline|gate2) ;; *) die "--profile must be baseline|gate2 (
 if [ -z "$BASE_URL" ]; then
   SRV="$FIXTURES_DIR/serve.py"
   [ -f "$SRV" ] || die "serve.py not found: $SRV"
-  python3 "$SRV" --primary-port "$PRIMARY_PORT" --alt-port "$ALT_PORT" \
+  python3 "$SRV" --dir "$FIXTURES_DIR" --primary-port "$PRIMARY_PORT" --alt-port "$ALT_PORT" \
       --sheet-delay-ms "$SHEET_DELAY_MS" >"${TMPDIR:-/tmp}/replay-vis.serve.log" 2>&1 &
   SERVER_PID=$!
   trap '[ -n "$SERVER_PID" ] && kill "$SERVER_PID" 2>/dev/null' EXIT
