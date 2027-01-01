@@ -1391,6 +1391,21 @@ extern "C" fn interrupt_trampoline(
     }
 }
 
+/// Does `e` look like JSC's watchdog termination rather than a page error?
+///
+/// JavaScriptCore ends an over-budget execution by throwing its internal
+/// `TerminatedExecutionException`, whose message is the literal below (name
+/// `Error`, no stack). It is what a cut eval reports when
+/// `deadline_fired` was never raised on *this* context, which is
+/// the shape the job-pump checkpoint sees: the group timer is a single
+/// VM-wide watchdog shared by every world of a pool group, so the context
+/// that arms the limit and the context whose execution is ended need not be
+/// the same one.
+fn is_terminated_execution(e: &JsError) -> bool {
+    const TERMINATED: &str = "JavaScript execution terminated.";
+    matches!(e, JsError::Exception { message, .. } if message == TERMINATED)
+}
+
 // -------------------------------------------------------------------
 // Host-function trampoline
 // -------------------------------------------------------------------
@@ -2622,6 +2637,17 @@ impl JscContext {
         match out {
             Ok(_) => Ok(0),
             Err(JsError::Timeout) | Err(JsError::Interrupted) => {
+                crate::jobs::note_job_pump_budget_hit();
+                Ok(0)
+            }
+            // JSC's watchdog terminates the VM by throwing its internal
+            // `TerminatedExecutionException` ("JavaScript execution
+            // terminated."), which can reach us with this context's
+            // `deadline_fired` flag still clear — the group timer is one
+            // VM-wide watchdog shared by every world of a pool group, so the
+            // termination is not necessarily attributed to the world that
+            // armed it. Same cut, same fail-open contract.
+            Err(e) if is_terminated_execution(&e) => {
                 crate::jobs::note_job_pump_budget_hit();
                 Ok(0)
             }
