@@ -190,6 +190,29 @@ fn marker_splice_page(css: &str) -> String {
     )
 }
 
+/// Three same-origin sheets against the default cap of 2 (over cap), in two
+/// shapes: `thin` escalates on `text-thin:chars`, `!thin` is sufficient.
+fn over_cap_page(thin: bool) -> String {
+    let body = if thin {
+        "<div id=\"app\">Loading...</div>".to_string()
+    } else {
+        (0..10)
+            .map(|i| {
+                format!(
+                    "<p>Paragraph {i} of the article body: ordinary prose that is real content and keeps the document above the size floor.</p>"
+                )
+            })
+            .collect::<String>()
+    };
+    let pad = "<!-- padding for the small-doc gate -->".repeat(140);
+    format!(
+        "<!doctype html><html><head><meta charset=\"utf-8\"><title>OverCap</title>\
+<link rel=\"stylesheet\" href=\"/over-cap-1.css\">\
+<link rel=\"stylesheet\" href=\"/over-cap-2.css\">\
+<link rel=\"stylesheet\" href=\"/over-cap-3.css\"></head><body>{body}{pad}</body></html>"
+    )
+}
+
 /// Serve the fixtures on loopback, recording every request path.
 fn serve_fixtures(seen: Arc<Mutex<Vec<String>>>) -> u16 {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -227,6 +250,11 @@ fn serve_fixtures(seen: Arc<Mutex<Vec<String>>>) -> u16 {
                     "/thin-no-sheet.html" => ("text/html; charset=utf-8", pages.3.clone()),
                     "/marker-splice.html" => {
                         ("text/html; charset=utf-8", marker_splice_page("/marker-splice.css"))
+                    }
+                    "/over-cap-thin.html" => ("text/html; charset=utf-8", over_cap_page(true)),
+                    "/over-cap-full.html" => ("text/html; charset=utf-8", over_cap_page(false)),
+                    "/over-cap-1.css" | "/over-cap-2.css" | "/over-cap-3.css" => {
+                        ("text/css; charset=utf-8", ".hidden{display:none}".to_string())
                     }
                     "/marker-splice.css" => {
                         ("text/css; charset=utf-8", ".icon{display:none}".to_string())
@@ -439,6 +467,34 @@ async fn wka163_fetch_gate_reasons() {
         "(5) the un-spliced marker survived, so the sheet was not applied: {text}"
     );
     std::env::remove_var("KYVELIX_TIER0_REQUIRE_MARKER");
+
+    // (6) Over cap AND escalating: the cap is not why nothing was fetched.
+    // The cap reason tells an operator to raise `KYVELIX_VIS_CSS_MAX`, which on
+    // an escalating page buys a cascade the verdict still refuses (the
+    // github/githubassets limitation is exactly an over-cap same-org set), so
+    // the record must name the verdict instead. `over-cap-full.html` is the
+    // positive control: over cap, not escalating -> the actionable reason stays.
+    let url = format!("http://127.0.0.1:{port}/over-cap-thin.html");
+    let nav = call(&mut ws, 15, "Page.navigate", serde_json::json!({ "url": url }), Some(&session)).await;
+    assert!(nav.get("error").is_none(), "navigate over-cap thin: {nav}");
+    let st = wait_stats(&mut ws, &session, "/over-cap-thin.html").await;
+    assert_eq!(st["reason"], serde_json::json!("text-thin:chars"), "over-cap thin reason: {st}");
+    assert_eq!(
+        st["skip"],
+        serde_json::json!("tier0-escalate"),
+        "(6) an over-cap page the verdict refuses must not blame the cap: {st}"
+    );
+
+    let url = format!("http://127.0.0.1:{port}/over-cap-full.html");
+    let nav = call(&mut ws, 16, "Page.navigate", serde_json::json!({ "url": url }), Some(&session)).await;
+    assert!(nav.get("error").is_none(), "navigate over-cap full: {nav}");
+    let st = wait_stats(&mut ws, &session, "/over-cap-full.html").await;
+    assert_eq!(st["reason"], serde_json::json!("sufficient"), "over-cap full reason: {st}");
+    assert_eq!(
+        st["skip"],
+        serde_json::json!("same-org-over-cap"),
+        "(6) a sufficient over-cap page keeps the cap as the reason: {st}"
+    );
 
     for (k, val) in saved {
         match val {

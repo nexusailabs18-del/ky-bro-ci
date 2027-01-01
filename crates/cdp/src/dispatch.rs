@@ -11465,6 +11465,13 @@ impl Dispatcher {
                     Some("no-max")
                 } else if html.len() < nf::min_bytes() {
                     Some("small-doc")
+                } else if __wka163_fetch_candidate && !__wka163_pre_fetch_worthwhile {
+                    // WKA163: the page escalates, so it must not pay for a
+                    // cascade it will not use. Reported BEFORE the cap: on an
+                    // over-cap page the cap is not why nothing was fetched, and
+                    // raising `KYVELIX_VIS_CSS_MAX` would buy a cascade the
+                    // verdict still refuses.
+                    Some("tier0-escalate")
                 } else if !external.is_empty() && !within_cap && !partial_ok {
                     // Same-org sheets exist but there are more than the cap
                     // allows (github: 31 distinct on githubassets.com at cap 2;
@@ -11472,10 +11479,6 @@ impl Dispatcher {
                     Some("same-org-over-cap")
                 } else if external.is_empty() && foreign > 0 {
                     Some("foreign-only")
-                } else if __wka163_fetch_candidate && !__wka163_pre_fetch_worthwhile {
-                    // WKA163: the page escalates, so it must not pay for a
-                    // cascade it will not use.
-                    Some("tier0-escalate")
                 } else {
                     None
                 };
