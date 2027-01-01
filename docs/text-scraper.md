@@ -298,7 +298,13 @@ prototyped against the data and rejected for the same reason. There is no
 **Residuals, named (neither is fixed).** **github 219 words** are hidden by
 `github.githubassets.com` — a **same-org CDN**, admitted since **WKA163**
 (`SAME_ORG_CDN_SUFFIXES` classifies it), but it has more sheets than the 2-sheet
-cap ⇒ **not fetched by default: do not state it as fixed**. **usa.gov 34 words** sit
+cap ⇒ **not fetched by default: do not state it as fixed**. The cap is the
+binding constraint and it is an operator knob, not a wall: that page reports
+`skip=same-org-over-cap` (the `within_cap` arm in
+`crates/cdp/src/dispatch.rs`), and `KYVELIX_VIS_DEBUG=1`'s `external=` field on
+it is the number of same-org sheets `KYVELIX_VIS_CSS_MAX` would have to reach
+(raise `KYVELIX_VIS_CSS_BYTES` to match; 512 KiB by default). **No run at a
+raised cap exists**, so the 219 words stay a residual, not a recovery. **usa.gov 34 words** sit
 behind a **JS-set `hidden`** attribute (the HTML carries none) ⇒ **unreachable at
 tier-0 by definition: a limitation, not a bug**. vercel's excess is SSR/JS
 nav-boilerplate and does not move even with all 3 same-origin sheets applied —
