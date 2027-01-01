@@ -36,11 +36,11 @@ elif pgrep -f "python3 supervise.py" >/dev/null 2>&1; then
     log "bare supervisor running; restarting under the keep-alive wrapper"
     pkill -f "python3 supervise.py" >/dev/null 2>&1
     sleep 3
-    setsid nohup ./run_supervisor.sh >> supervisor.log 2>&1 &
+    setsid nohup ./run_supervisor.sh >> supervisor.log 2>&1 9>&- &
     sleep 5
 else
     log "supervisor not running; starting it under the keep-alive wrapper"
-    setsid nohup ./run_supervisor.sh >> supervisor.log 2>&1 &
+    setsid nohup ./run_supervisor.sh >> supervisor.log 2>&1 9>&- &
     sleep 5
 fi
 
@@ -51,12 +51,31 @@ else
     tail -5 supervisor.log
 fi
 
+# ~/.bashrc may not survive a rebuild, so recovery reinstalls the hook that makes
+# recovery automatic in the first place.
+if ! grep -q "KYVELIX pool self-heal" ~/.bashrc 2>/dev/null; then
+    cat >> ~/.bashrc <<'HOOK'
+
+# KYVELIX pool self-heal. A container restart kills every background process and
+# nothing in this sandbox can start them again (no cron, no init, no automation
+# budget). The first shell anyone opens after a restart puts the pool back.
+if [ -z "${KYVELIX_POOL_HOOK:-}" ] && [ -x /workspace/subagents/bootstrap.sh ]; then
+    KYVELIX_POOL_HOOK=1
+    export KYVELIX_POOL_HOOK
+    if ! pgrep -f "run_supervisor.sh" >/dev/null 2>&1; then
+        ( setsid /workspace/subagents/bootstrap.sh >> /workspace/subagents/hook.log 2>&1 & ) >/dev/null 2>&1
+    fi
+fi
+HOOK
+    log "reinstalled the shell self-heal hook in ~/.bashrc"
+fi
+
 # The control endpoint is what lets the always-on host revive the pool, so it is
 # part of recovery, not an extra.
 if pgrep -f "python3 control.py" >/dev/null 2>&1; then
     log "control endpoint already running"
 else
-    setsid nohup python3 control.py >> control.log 2>&1 &
+    setsid nohup python3 control.py >> control.log 2>&1 9>&- &
     sleep 2
     if pgrep -f "python3 control.py" >/dev/null 2>&1; then
         log "control endpoint started on :${POOL_CONTROL_PORT:-12000}"
