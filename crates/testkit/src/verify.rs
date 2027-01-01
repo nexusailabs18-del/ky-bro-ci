@@ -1393,7 +1393,7 @@ async fn run_tte_arm(cfg: &VerifyConfig, bin: &str) -> Result<Vec<TteRun>> {
             };
             if !cfg.quiet {
                 println!(
-                    "[verify] {:<20} run {}/{}: {} | TTE {:>8.1} ms{} | txt {:?} | {}",
+                    "[verify] {:<20} run {}/{}: {} | TTE {:>8.1} ms{} | dom_txt {:?} | {}",
                     run.site,
                     n + 1,
                     cfg.tte_runs,

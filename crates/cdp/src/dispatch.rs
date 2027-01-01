@@ -14830,7 +14830,7 @@ impl Dispatcher {
         // KYVELIX-W73B-BACKEND-HOOK: build the world on the per-target engine
         // selected at navigation time when one was recorded; otherwise the
         // default engine (identical to before).
-        let engine: Arc<dyn JsEngine> = self
+        let mut engine: Arc<dyn JsEngine> = self
             .js_engine_overrides
             .read()
             .await
@@ -14859,8 +14859,58 @@ impl Dispatcher {
         let __wt0 = std::time::Instant::now();
         let mut __wt = [0.0f64; 16];
         let mut __wl = __wt0;
+        // KYVELIX-C9: a recorded backend is not automatically a USABLE one.
+        // `--js-backend jsc` (or a `jsc` backend-map rule) is recorded at
+        // decision time, but the system JavaScriptCore is `dlopen`'d lazily
+        // (W439A), so a host without `libjavascriptcoregtk` only finds out
+        // HERE. The old `.ok()?` turned that into a world-less navigation that
+        // served the tier-0 text with `error: null` / `reason: null` — the
+        // silent text drop C9 exists to stop. Refuse the engine instead: log
+        // it, drop the override and build the world on the always-compiled
+        // default engine so the page's own JS still runs.
         let runtime: Arc<dyn jsrt::engine::JsRuntimeHandle> =
-            Arc::from(engine.new_runtime(RuntimeOptions::default()).ok()?);
+            match engine.new_runtime(RuntimeOptions::default()) {
+                Ok(rt) => Arc::from(rt),
+                Err(e) => {
+                    eprintln!(
+                        "[backend] target={} engine={} runtime-init-failed err={e}",
+                        target_id,
+                        engine.name()
+                    );
+                    let fallback = self.js_engine.clone();
+                    // Holding the AOT shared-runtime lane forbids a second
+                    // build on this thread; an AOT override keeps the old
+                    // fail-closed `None`.
+                    if _lane.is_some() || Arc::ptr_eq(&fallback, &engine) {
+                        return None;
+                    }
+                    let _fb_lane = Self::js_lane_guard_for_engine(fallback.as_ref()).await;
+                    let rt = match fallback.new_runtime(RuntimeOptions::default()) {
+                        Ok(rt) => rt,
+                        Err(e2) => {
+                            eprintln!(
+                                "[backend] target={} engine={} runtime-init-failed err={e2}; no JS world",
+                                target_id,
+                                fallback.name()
+                            );
+                            return None;
+                        }
+                    };
+                    eprintln!(
+                        "[backend] target={} engine={} refused at runtime-init; page built on {}",
+                        target_id,
+                        engine.name(),
+                        fallback.name()
+                    );
+                    self.js_engine_overrides.write().await.remove(target_id);
+                    self.js_engine_active
+                        .write()
+                        .await
+                        .insert(target_id.to_string(), fallback.clone());
+                    engine = fallback;
+                    Arc::from(rt)
+                }
+            };
         __stage("runtime-new", &runtime);
         w426_mark(__wperf, &mut __wt, &mut __wl, 0);
         let mut context = runtime.new_context().ok()?;

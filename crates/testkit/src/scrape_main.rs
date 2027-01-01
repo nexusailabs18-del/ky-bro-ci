@@ -613,7 +613,7 @@ async fn run(cfg: Config) -> Result<bool> {
             match drive_run(&binary, &cfg, &site, url, marker, &expr, mode).await {
                 Ok(run) => {
                     println!(
-                        "[scrape] {:<20} run {}/{} | {} | nav {:>7.1} ms | DCL {:>7.1} | extract {:>7.1} ms (+{:.1} post-DCL, {} check{}, {}) | legacy total {:>7.1} | RSS {:.1} MB | txt {}{}{} | {}",
+                        "[scrape] {:<20} run {}/{} | {} | nav {:>7.1} ms | DCL {:>7.1} | extract {:>7.1} ms (+{:.1} post-DCL, {} check{}, {}) | legacy total {:>7.1} | RSS {:.1} MB | dom_txt {}{}{} | {}",
                         run.site,
                         i,
                         cfg.runs,
@@ -648,7 +648,7 @@ async fn run(cfg: Config) -> Result<bool> {
                         } else if let Some(err) = &run.probe_exception {
                             format!("NOT extracted (probe: {})", err)
                         } else if run.text_len_signal() < 0 {
-                            "NOT extracted (no DOM sample: txt=-1)".to_string()
+                            "NOT extracted (no DOM sample: dom_txt=-1)".to_string()
                         } else {
                             "NOT extracted (sampled text empty/short)".to_string()
                         },
@@ -676,7 +676,7 @@ async fn run(cfg: Config) -> Result<bool> {
     println!("===== SCRAPE TIME-TO-EXTRACTION ({}) — QuickJS vs JSC =====", cfg.label);
     print!("{}", render_scrape_table(&aggs));
     println!(
-        "[scrape] columns: n = runs | cnt = runs with a measured clean TTE | blk = blocked/interstitial | ext = extracted (content) | pm = predicate/marker matched | to = timed-out (counted, not timed) | ns = no DOM sample (txt=-1)"
+        "[scrape] columns: n = runs | cnt = runs with a measured clean TTE | blk = blocked/interstitial | ext = extracted (content) | pm = predicate/marker matched | to = timed-out (counted, not timed) | ns = no DOM sample (dom_txt=-1) | dom_txt = harness DOM probe: folded length of the visible-text walk over the page DOM at the sample point (live DOM, inline-style hiding only) - it can differ from the served payload and is NOT the extracted length; -1 = no sample and no payload length recorded"
     );
     if let Some(path) = &cfg.json_out {
         let doc = scrape_json(&cfg.label, &runs, &aggs);
@@ -703,7 +703,7 @@ async fn run(cfg: Config) -> Result<bool> {
     }
     let verdict = scrape_verdict(&runs);
     println!(
-        "[scrape] {} run(s), {} extracted (content) of which {} predicate-matched, {} blocked (excluded), {} timed-out (counted, not timed), {} no-sample (txt=-1), {} failed | verdict {}{}",
+        "[scrape] {} run(s), {} extracted (content) of which {} predicate-matched, {} blocked (excluded), {} timed-out (counted, not timed), {} no-sample (dom_txt=-1), {} failed | verdict {}{}",
         runs.len(),
         extracted,
         predicate_matched,

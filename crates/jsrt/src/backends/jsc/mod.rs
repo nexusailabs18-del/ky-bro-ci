@@ -613,7 +613,11 @@ impl JscEngine {
     /// whether a VM has been created yet — the VM is initialized lazily on
     /// first [`JsEngine::new_runtime`].
     pub fn is_initialized(&self) -> bool {
-        true
+        // KYVELIX-C9: the library is `dlopen`'d lazily (W439A), so "compiled
+        // in" does not imply "present on this host". A cached load failure is
+        // authoritative; before the first attempt this stays optimistic and
+        // the world-build seam refuses the engine if it turns out missing.
+        ffi::dl::load_error().is_none()
     }
 
     /// The human-readable reason the backend is unavailable. Only

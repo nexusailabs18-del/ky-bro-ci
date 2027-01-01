@@ -3310,11 +3310,27 @@ impl BackendSelector {
         };
         // 1. Check forced backend
         if let Some(forced) = self.config.force_backend {
-            let decision = mk(forced, SelectionReason::Forced);
-            if record {
-                self.record_decision(origin, &decision);
+            // KYVELIX-C9: an explicit override must not outrank the host's
+            // ability to RUN it. A forced backend that is unavailable (not
+            // compiled in, or — for JSC — a system library that already
+            // failed to load) falls through to the map/default chain with one
+            // warning, so routing can never hand back an engine that builds
+            // no JS world and silently serves the text from before the page's
+            // JavaScript ran.
+            if self.available(forced) {
+                let decision = mk(forced, SelectionReason::Forced);
+                if record {
+                    self.record_decision(origin, &decision);
+                }
+                return decision;
             }
-            return decision;
+            let mut warned = self.warned_unavailable.lock().unwrap();
+            if warned.insert(forced) {
+                warn!(
+                    "backend '{}' forced but not available on this host; using the automatic decision",
+                    forced.as_str()
+                );
+            }
         }
 
         // 2. KYVELIX-W72A: check the backend map (`--backend-map` origin
