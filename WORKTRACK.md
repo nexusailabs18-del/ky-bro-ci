@@ -110,7 +110,7 @@ it fetches and skips. Merging rev 2 is a review decision, not a measurement
 question — the 13-site corpus still has not been re-run against either revision.
 
 
-## 4b. WKA163 over-cap residual — measured in CI
+## 4b. WKA163 over-cap residual — measured by a CI test
 
 `crates/cdp/tests/wka163_over_cap.rs` serves one page with 5 same-org sheets, each
 hiding one token, and navigates it twice: at the default cap (2) the plan is

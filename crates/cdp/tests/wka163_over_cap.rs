@@ -162,7 +162,12 @@ fn serve_fixtures(seen: Arc<Mutex<Vec<String>>>) -> u16 {
                 if let Ok(mut v) = seen.lock() {
                     v.push(path.clone());
                 }
-                let (ctype, body) = if path == "/over-cap.html" {
+                // Both arms get their own URL: the tier-0 record that
+                // `Kyvelix.textFirstStats` reports is per TARGET, so reusing
+                // one URL lets arm B read arm A's record and see zero sheet
+                // requests (measured: the raised-cap arm failed on exactly
+                // that).
+                let (ctype, body) = if path == "/over-cap.html" || path == "/over-cap-b.html" {
                     ("text/html; charset=utf-8", page.as_str().to_string())
                 } else if let Some(n) = path
                     .strip_prefix("/cap")
@@ -211,6 +216,18 @@ fn css_requests(seen: &Arc<Mutex<Vec<String>>>) -> usize {
     seen.lock()
         .map(|v| v.iter().filter(|p| p.ends_with(".css")).count())
         .unwrap_or(0)
+}
+
+/// The sheet requests are issued by the navigation's own task, so the tier-0
+/// record can be published a hair before the last one is logged. Wait for the
+/// set to arrive; the caller still asserts the exact count.
+async fn wait_css_requests(seen: &Arc<Mutex<Vec<String>>>, expected: usize) {
+    for _ in 0..60 {
+        if css_requests(seen) >= expected {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
 }
 
 async fn wait_stats<S>(
@@ -296,7 +313,11 @@ async fn wka163_over_cap_residual_and_raised_cap_recovery() {
     let _ = call(&mut ws, 3, "Runtime.enable", serde_json::json!({}), Some(&session)).await;
     let _ = call(&mut ws, 4, "Page.enable", serde_json::json!({}), Some(&session)).await;
 
+    // One URL per arm: the tier-0 record `Kyvelix.textFirstStats` reports is
+    // per target, so a shared URL would let arm B poll up arm A's record and
+    // read zero sheet requests before its own navigation had fetched any.
     let url = format!("http://127.0.0.1:{port}/over-cap.html");
+    let url_b = format!("http://127.0.0.1:{port}/over-cap-b.html");
 
     // (A) default cap (2 < 5 sheets): the plan is withheld, so no sheet is
     // requested and every hidden token survives — the github residual shape.
@@ -325,10 +346,11 @@ async fn wka163_over_cap_residual_and_raised_cap_recovery() {
     // tokens the sheets hide leave the text — the recovery the knob buys.
     std::env::set_var("KYVELIX_VIS_CSS_MAX", SHEETS.to_string());
     let seen_before = css_requests(&seen);
-    let nav = call(&mut ws, 11, "Page.navigate", serde_json::json!({ "url": url }), Some(&session)).await;
+    let nav = call(&mut ws, 11, "Page.navigate", serde_json::json!({ "url": url_b }), Some(&session)).await;
     assert!(nav.get("error").is_none(), "navigate over-cap (raised cap): {nav}");
-    let st = wait_stats(&mut ws, &session, "/over-cap.html").await;
+    let st = wait_stats(&mut ws, &session, "/over-cap-b.html").await;
     assert_eq!(st["reason"], serde_json::json!("sufficient"), "raised-cap reason: {st}");
+    wait_css_requests(&seen, seen_before + SHEETS).await;
     assert_eq!(
         css_requests(&seen) - seen_before,
         SHEETS,
