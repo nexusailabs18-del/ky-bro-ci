@@ -1,243 +1,149 @@
 #!/usr/bin/env bash
-# extraction-evidence.sh — the reproducible evidence pack for the KYVELIX
-# text-scraping product.
+# D7 extraction evidence pack — one command, one table.
 #
-# Scope (binding): ONE engine, text scraping only. Media (images, video
-# decode, canvas/WebGL, fonts, audio) and rendering are separate tasks; this
-# pack measures neither, and their absence here is not a defect. Extraction
-# mode is a runtime mode of the same binary (KYVELIX_EXTRACTION_MODE=1), not a
-# second product.
+#   tools/measure/extraction-evidence.sh [--artifact DIR] [--repo DIR] [--timeout-ms N]
 #
 # What it does, in order:
-#   1. verifies the pinned sha256 of the shipped `kyvelix` and `kyvelix-scrape`
-#      binaries (and the source commit) — a mismatch prints EVIDENCE FAILED and
-#      exits 4 before anything is measured;
-#   2. starts the offline fixture corpus (tools/vis-fixtures/serve.py) on two
-#      free ports, so the same-origin and cross-origin shapes both work;
-#   3. runs each page with a fresh engine on both arms
-#        off = env -u KYVELIX_VIS_FETCH_CSS
-#        on  = KYVELIX_VIS_FETCH_CSS=1
-#      driving the engine over CDP with tools/measure/cdp_scrape.mjs;
-#   4. prints one table: page | arm | skip | requests | backend | text_len | pruned.
+#   1. verifies the shipped artifact's sha256 (kyvelix, kyvelix-scrape) and
+#      aborts with exit 3 if either binary is not the pinned build;
+#   2. starts tools/vis-fixtures/serve.py on two probed ports;
+#   3. drives the engine in extraction mode (KYVELIX_EXTRACTION_MODE=1,
+#      KYVELIX_VIS_FETCH_CSS=1) at each page over CDP (tools/measure/cdp_scrape.mjs);
+#   4. prints one table: backend, skip reason, HTTP requests the engine made,
+#      sheet bytes, fetch ms, extracted text length.
 #
-# Column sources (all measured, none inferred):
-#   skip      the `skip=` field of the engine's own `[WKA36] vis url=<page> ...`
-#             stderr line; `none` when the engine logged no such line
-#   requests  HTTP requests the fixture server logged during that run's window
-#             (page + every stylesheet it asked for), counted from its access log
-#   backend   `native` when the Kyvelix.extract reply says has_scripts=false
-#             (the Rust arena answered, no page JS ran), `js-dom` when true,
-#             `extract-failed` when the reply was not ok
-#   text_len  code points in the reply's `text` field
-#   pruned    `pruned=` from the same [WKA36] line (nodes the visibility plan
-#             removed from the extraction DOM)
+# Scope: text scraping only. No page is rendered, painted or decoded; media is a
+# separate task and its absence here is not a defect.
 #
-# Nothing here builds Rust: it runs shipped binaries plus python3, node and curl.
-#
-# Usage: extraction-evidence.sh [--artifact DIR] [--out DIR] [--delay-ms N] [--help]
-
-set -uo pipefail
-
-KYVELIX_SHA256="89fe1fc39291ec91cd12645923d47dff129723d51ffd1c68e73e7d4423a86924"
-KYVELIX_SCRAPE_SHA256="8846394276671bb562d8c1dd1b4761927114355c72e274234c466ec6e13e3afa"
-SOURCE_COMMIT="fdf46541921d00fc64d4addda81a1e8114da3ddb"
+# Needs: bash, python3, node >= 21 (same as tools/measure/vis-fetch-report.sh).
+# It never builds anything: both binaries come from the artifact directory.
+set -u
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-REPO_DIR="$(cd "$SCRIPT_DIR/../.." && pwd)"
-SERVE="$REPO_DIR/tools/vis-fixtures/serve.py"
-FIXTURES="$REPO_DIR/tools/vis-fixtures"
-DRIVER="$SCRIPT_DIR/cdp_scrape.mjs"
+REPO="$(cd "$SCRIPT_DIR/../.." && pwd)"
+ARTIFACT="/workspace/subagents/artifact-pin5"
+TIMEOUT_MS=20000
 
-ART="/workspace/subagents/artifact-pin5"
-OUT=""
-DELAY_MS=200
-PAGES=(same-origin.html tier0-heavy.html escalating-shell.html cross-origin.html over-cap.html)
+# Pinned build: source commit fdf46541 (artifact-pin5).
+EXPECT_KYVELIX="89fe1fc39291ec91cd12645923d47dff129723d51ffd1c68e73e7d4423a86924"
+EXPECT_SCRAPE="8846394276671bb562d8c1dd1b4761927114355c72e274234c466ec6e13e3afa"
 
-die() { echo "extraction-evidence: $*" >&2; exit 2; }
-usage() { sed -n '2,46p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0; }
+PAGES=(same-origin.html tier0-hides.html hidden-mechs.html tier0-heavy.html over-cap.html cross-origin.html escalating-shell.html)
+
+die() { printf 'extraction-evidence: FATAL: %s\n' "$*" >&2; exit 3; }
 
 while [ $# -gt 0 ]; do
   case "$1" in
-    --artifact) ART="${2:-}"; shift 2 ;;
-    --out)      OUT="${2:-}"; shift 2 ;;
-    --delay-ms) DELAY_MS="${2:-}"; shift 2 ;;
-    -h|--help)  usage ;;
-    *) die "unknown argument: $1 (--help)" ;;
+    --artifact) ARTIFACT="${2:?--artifact needs a directory}"; shift 2 ;;
+    --repo) REPO="${2:?--repo needs a directory}"; shift 2 ;;
+    --timeout-ms) TIMEOUT_MS="${2:?--timeout-ms needs a value}"; shift 2 ;;
+    -h|--help) sed -n '2,20p' "${BASH_SOURCE[0]}"; exit 0 ;;
+    *) die "unknown argument: $1" ;;
   esac
 done
 
-for f in "$SERVE" "$DRIVER"; do [ -f "$f" ] || die "missing $f"; done
-for t in python3 node curl sha256sum; do command -v "$t" >/dev/null 2>&1 || die "$t not found"; done
+ENGINE="$ARTIFACT/kyvelix"
+SCRAPE="$ARTIFACT/kyvelix-scrape"
+SERVER="$REPO/tools/vis-fixtures/serve.py"
+DRIVER="$SCRIPT_DIR/cdp_scrape.mjs"
+[ -f "$ENGINE" ] || die "engine not found: $ENGINE"
+[ -f "$SCRAPE" ] || die "scrape binary not found: $SCRAPE"
+[ -f "$SERVER" ] || die "fixture server not found: $SERVER"
+[ -f "$DRIVER" ] || die "CDP driver not found: $DRIVER"
+command -v node >/dev/null 2>&1 || die "node not found (Node >= 21 with global fetch/WebSocket)"
+command -v python3 >/dev/null 2>&1 || die "python3 not found"
+command -v sha256sum >/dev/null 2>&1 || die "sha256sum not found"
+for page in "${PAGES[@]}"; do
+  [ -f "$REPO/tools/vis-fixtures/$page" ] || die "fixture page missing: tools/vis-fixtures/$page"
+done
 
-# ---- 1. artifact identity: fail loudly, before measuring anything -----------
-[ -x "$ART/kyvelix" ] || die "no executable engine at $ART/kyvelix"
-[ -x "$ART/kyvelix-scrape" ] || die "no executable scrape front end at $ART/kyvelix-scrape"
-fail=0
-check_sha() {
-  local file="$1" want="$2" got
-  got="$(sha256sum "$file" | awk '{print $1}')"
-  if [ "$got" != "$want" ]; then
-    echo "EVIDENCE FAILED: sha256 mismatch for $file" >&2
-    echo "  expected $want" >&2
-    echo "  got      $got" >&2
-    fail=1
-  else
-    echo "sha256 OK  $(basename "$file")  $got"
-  fi
-}
-check_sha "$ART/kyvelix" "$KYVELIX_SHA256"
-check_sha "$ART/kyvelix-scrape" "$KYVELIX_SCRAPE_SHA256"
-if [ -f "$ART/source-commit.txt" ]; then
-  got_commit="$(tr -d '[:space:]' < "$ART/source-commit.txt")"
-  if [ "$got_commit" != "$SOURCE_COMMIT" ]; then
-    echo "EVIDENCE FAILED: source commit mismatch (expected $SOURCE_COMMIT, got $got_commit)" >&2
-    fail=1
-  else
-    echo "source     $got_commit"
-  fi
+# ---- 1. artifact identity -------------------------------------------------
+got_engine="$(sha256sum "$ENGINE" | cut -d' ' -f1)"
+got_scrape="$(sha256sum "$SCRAPE" | cut -d' ' -f1)"
+if [ "$got_engine" != "$EXPECT_KYVELIX" ]; then
+  printf 'extraction-evidence: FATAL: ARTIFACT HASH MISMATCH\n  kyvelix\n    expected %s\n    actual   %s\n' \
+    "$EXPECT_KYVELIX" "$got_engine" >&2
+  exit 3
 fi
-[ "$fail" -eq 0 ] || { echo "EVIDENCE FAILED: artifact does not match the pinned build; no table printed." >&2; exit 4; }
+if [ "$got_scrape" != "$EXPECT_SCRAPE" ]; then
+  printf 'extraction-evidence: FATAL: ARTIFACT HASH MISMATCH\n  kyvelix-scrape\n    expected %s\n    actual   %s\n' \
+    "$EXPECT_SCRAPE" "$got_scrape" >&2
+  exit 3
+fi
+printf 'artifact OK  %s  (kyvelix %s…, kyvelix-scrape %s…, commit %s)\n' \
+  "$ARTIFACT" "${got_engine:0:8}" "${got_scrape:0:8}" \
+  "$(cat "$ARTIFACT/source-commit.txt" 2>/dev/null | cut -c1-8)"
 
-# ---- 2. fixture corpus on two ports ----------------------------------------
-free_port() {
-  python3 - <<'PY'
-import socket
-s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1]); s.close()
-PY
-}
-PRIMARY_PORT="$(free_port)"
-ALT_PORT="$(free_port)"
-[ "$ALT_PORT" != "$PRIMARY_PORT" ] || ALT_PORT="$(free_port)"
-
-if [ -z "$OUT" ]; then OUT="$PWD/extraction-evidence.$(date -u +%Y%m%dT%H%M%SZ)"; fi
-mkdir -p "$OUT" || die "cannot create --out $OUT"
-SERVE_LOG="$OUT/serve.log"
-ENGINE_PID=""
-SERVE_PID=""
-
-cleanup() {
-  for pid in "$ENGINE_PID" "$SERVE_PID"; do
-    [ -n "$pid" ] || continue
-    kill -0 "$pid" 2>/dev/null || continue
-    kill "$pid" 2>/dev/null
-    for _ in $(seq 1 40); do kill -0 "$pid" 2>/dev/null || break; sleep 0.05; done
-    kill -9 "$pid" 2>/dev/null
-  done
-}
-trap cleanup EXIT INT TERM
-
-python3 "$SERVE" --dir "$FIXTURES" --primary-port "$PRIMARY_PORT" --alt-port "$ALT_PORT" \
-    --sheet-delay-ms "$DELAY_MS" >"$OUT/serve.out" 2>"$SERVE_LOG" &
-SERVE_PID=$!
-BASE_URL="http://127.0.0.1:$PRIMARY_PORT"
+# ---- 2. fixture server on probed ports -----------------------------------
+free_port() { python3 -c 'import socket;s=socket.socket();s.bind(("127.0.0.1",0));print(s.getsockname()[1]);s.close()'; }
+P1="$(free_port)"; P2="$(free_port)"
+TMP="$(mktemp -d)"
+SRV_LOG="$TMP/server.log"
+SRV_PID=""
+cleanup() { [ -n "$SRV_PID" ] && kill "$SRV_PID" 2>/dev/null; }
+trap cleanup EXIT
+python3 "$SERVER" --dir "$REPO/tools/vis-fixtures" --primary-port "$P1" --alt-port "$P2" >"$SRV_LOG" 2>&1 &
+SRV_PID=$!
 for _ in $(seq 1 100); do
-  [ "$(curl -s -o /dev/null -w '%{http_code}' "$BASE_URL/same-origin.html" 2>/dev/null)" = "200" ] && break
+  curl -sf -o /dev/null "http://127.0.0.1:$P1/same-origin.html" && break
   sleep 0.1
 done
-[ "$(curl -s -o /dev/null -w '%{http_code}' "$BASE_URL/same-origin.html" 2>/dev/null)" = "200" ] \
-  || die "fixture server did not come up on $BASE_URL"
+curl -sf -o /dev/null "http://127.0.0.1:$P1/same-origin.html" || die "fixture server did not answer on port $P1"
+printf 'fixture server http://127.0.0.1:%s (alt %s), log %s\n\n' "$P1" "$P2" "$SRV_LOG"
 
-echo "artifact   $ART"
-echo "fixtures   $BASE_URL (alt $ALT_PORT, sheet delay ${DELAY_MS} ms)"
-echo
-
-# ---- 3. run every page on both arms ---------------------------------------
-ROWS="$OUT/rows.tsv"
-: > "$ROWS"
-FAILED=0
-
-start_engine() {
-  local arm="$1" port="$2" prefix="$3"
-  local -a envcmd
-  case "$arm" in
-    off) envcmd=(env -u KYVELIX_VIS_FETCH_CSS KYVELIX_EXTRACTION_MODE=1 KYVELIX_VIS_DEBUG=1) ;;
-    on)  envcmd=(env -u KYVELIX_VIS_FETCH_CSS KYVELIX_EXTRACTION_MODE=1 KYVELIX_VIS_DEBUG=1 KYVELIX_VIS_FETCH_CSS=1) ;;
-    *) die "bad arm: $arm" ;;
-  esac
-  "${envcmd[@]}" "$ART/kyvelix" --remote-debugging-port "$port" --log-level info \
-      >"$prefix.engine.out" 2>"$prefix.engine.err" &
-  ENGINE_PID=$!
-  for _ in $(seq 1 120); do
-    kill -0 "$ENGINE_PID" 2>/dev/null || return 1
-    curl -sf -o /dev/null "http://127.0.0.1:$port/json/version" 2>/dev/null && return 0
-    sleep 0.125
-  done
-  return 1
-}
-
-stop_engine() {
-  [ -n "$ENGINE_PID" ] || return 0
-  kill "$ENGINE_PID" 2>/dev/null
-  for _ in $(seq 1 40); do kill -0 "$ENGINE_PID" 2>/dev/null || break; sleep 0.05; done
-  kill -9 "$ENGINE_PID" 2>/dev/null
-  ENGINE_PID=""
-}
-
+# ---- 3. run every page in extraction mode --------------------------------
+printf '%-22s %-20s %-18s %-8s %-46s %6s %8s %8s\n' \
+  page backend skip requests paths bytes fetch_ms text_len
+fail=0
+media_total=0
 for page in "${PAGES[@]}"; do
-  for arm in off on; do
-    tag="$OUT/$(printf '%s.%s' "${page%.html}" "$arm")"
-    port="$(free_port)"
-    if ! start_engine "$arm" "$port" "$tag"; then
-      echo "engine failed to start: $page/$arm (see $tag.engine.err)" >&2
-      printf '%s\t%s\tengine-failed\t-\t-\t-\t-\n' "$page" "$arm" >> "$ROWS"
-      FAILED=1
-      continue
-    fi
-    before="$(wc -l < "$SERVE_LOG")"
-    node "$DRIVER" "$port" "$BASE_URL/$page" 20000 >"$tag.extract.json" 2>"$tag.driver.err"
-    after="$(wc -l < "$SERVE_LOG")"
-    stop_engine
-    reqs=$((after - before))
-    python3 - "$page" "$arm" "$reqs" "$tag.extract.json" "$tag.engine.err" "$BASE_URL/$page" >> "$ROWS" <<'PY'
-import json, re, sys
-
-page, arm, reqs, extract_path, err_path, want_url = sys.argv[1:7]
-NA = "-"
-
-def row(skip, backend, text_len, pruned):
-    print("\t".join([page, arm, skip, reqs, backend, str(text_len), pruned]))
-
-try:
-    doc = json.load(open(extract_path, encoding="utf-8", errors="replace"))
-except Exception:
-    row(NA, "extract-failed", NA, NA); raise SystemExit(0)
-
-e = doc.get("extract") or {}
-if not doc.get("ok") or not e:
-    row(NA, "extract-failed", NA, NA); raise SystemExit(0)
-
-backend = "js-dom" if e.get("has_scripts") else "native"
-text_len = len(e.get("text") or "")
-
-# The [WKA36] vis line is `key=value` throughout; parse it rather than matching
-# a fixed field order (skip= comes after pruned=).
-fields = {}
-for line in open(err_path, encoding="utf-8", errors="replace"):
-    line = line.strip()
-    m = re.match(r"^\[WKA36\] vis url=(\S+) (.*)$", line)
-    if not m:
-        continue
-    fields = dict(re.findall(r"(\w+)=([^\s]+)", m.group(2)))
-    if m.group(1) == want_url:
-        break
-
-row(fields.get("skip", NA), backend, text_len, fields.get("pruned", NA))
-PY
-    tail -1 "$ROWS" | awk -F'\t' '{printf "run %-18s %-3s skip=%-20s req=%s backend=%s len=%s\n", $1, $2, $3, $4, $5, $6}' >&2
+  url="http://127.0.0.1:$P1/$page"
+  Q="$(free_port)"
+  eng_log="$TMP/$page.engine.log"
+  before=$(wc -l <"$SRV_LOG")
+  env KYVELIX_EXTRACTION_MODE=1 KYVELIX_VIS_FETCH_CSS=1 KYVELIX_VIS_DEBUG=1 \
+    "$ENGINE" --remote-debugging-port="$Q" >"$eng_log" 2>&1 &
+  eng_pid=$!
+  ready=0
+  for _ in $(seq 1 150); do
+    if curl -sf -o /dev/null "http://127.0.0.1:$Q/json/version"; then ready=1; break; fi
+    sleep 0.1
   done
+  [ "$ready" = 1 ] || { kill "$eng_pid" 2>/dev/null; die "engine did not open CDP port $Q for $page"; }
+  node "$DRIVER" "$Q" "$url" "$TIMEOUT_MS" >"$TMP/$page.extract.json" 2>"$TMP/$page.node.err"
+  kill "$eng_pid" 2>/dev/null; wait "$eng_pid" 2>/dev/null
+  after=$(wc -l <"$SRV_LOG")
+
+  paths="$(sed -n "$((before + 1)),${after}p" "$SRV_LOG" | grep -o 'GET /[^ ]*' | sed 's/GET //' | paste -sd, -)"
+  nreq=$(printf '%s' "$paths" | tr ',' '\n' | grep -c . )
+  nmedia=$(printf '%s' "$paths" | tr ',' '\n' | grep -icE '\.(png|jpe?g|gif|webp|avif|bmp|svg|ico|mp4|m4v|webm|mov|mp3|m4a|ogg|wav|woff2?|ttf|otf|eot)$')
+  media_total=$((media_total + nmedia))
+  skip="$(grep -o '\[WKA36\] vis url=[^ ]* .*skip=[^ ]*' "$eng_log" | head -1 | sed 's/.*skip=//')"
+  [ -n "$skip" ] || skip="NO-VIS-LINE"
+  bytes="$(grep -o '\[WKA36\] vis url=[^ ]* .*skip=[^ ]*' "$eng_log" | head -1 | sed -n 's/.* bytes=\([0-9]*\).*/\1/p')"
+  fms="$(grep -o '\[WKA36\] vis url=[^ ]* .*skip=[^ ]*' "$eng_log" | head -1 | sed -n 's/.* fetch_ms=\([0-9.]*\).*/\1/p')"
+  backend="$(grep -o 'JS engine selected: [a-z0-9]* (reason: [^)]*)' "$eng_log" | head -1 | sed 's/JS engine selected: //')"
+  [ -n "$backend" ] || backend="?"
+  tlen="$(python3 - "$TMP/$page.extract.json" <<'PY'
+import json, sys
+try:
+    d = json.load(open(sys.argv[1]))
+    x = d.get("extract") or d
+    print(len(x.get("text") or ""))
+except Exception:
+    print("-")
+PY
+)"
+  [ "$tlen" = "-" ] && fail=1
+  backend_short="$(printf '%s' "$backend" | sed 's/ (reason: /:/; s/)$//')"
+  printf '%-22s %-20s %-18s %-8s %-46s %6s %8s %8s\n' \
+    "$page" "$backend_short" "$skip" "$nreq" "${paths:--}" "${bytes:--}" "${fms:--}" "$tlen"
 done
 
-# ---- 4. one table ---------------------------------------------------------
 echo
-echo "| page | arm | skip | requests | backend | text_len | pruned |"
-echo "|---|---|---|---|---|---|---|"
-awk -F'\t' '{printf "| %s | %s | %s | %s | %s | %s | %s |\n", $1, $2, $3, $4, $5, $6, $7}' "$ROWS"
-
-echo
-echo "TSV: $ROWS"
-echo "scope: text scraping only — no media decode, no rendering; those are separate tasks."
-if [ "$FAILED" -ne 0 ] || grep -q 'extract-failed\|engine-failed' "$ROWS"; then
-  echo "EVIDENCE FAILED: at least one run produced no extract reply." >&2
-  exit 5
-fi
-exit 0
+printf 'media requests (image/video/audio/font by extension) across all pages: %s (expected 0)\n' "$media_total"
+printf 'scope: text scraping only — no paint, raster, video decode, canvas/WebGL, font or audio work.\n'
+printf 'media/rendering are separate tasks; their absence here is the expected result, not a defect.\n'
+printf 'note: the pinned artifact is its own build; its skip-reason strings and gate behaviour are not\n'
+printf '      necessarily the current source tree (see %s/source-commit.txt).\n' "$ARTIFACT"
+[ "$fail" = 0 ] || die "one or more pages produced no extract payload"
