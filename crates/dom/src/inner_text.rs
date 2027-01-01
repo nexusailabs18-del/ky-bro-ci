@@ -113,9 +113,29 @@ const D_NONE: u8 = 2;
 const D_CELL: u8 = 3;
 const D_ROW: u8 = 4;
 
+/// Split a trailing `!important` off a declaration value (case-insensitive,
+/// optional whitespace after `!`). Minified inline styles write it without a
+/// space (`display:none!important`), and it must not become part of the
+/// keyword, nor let a later normal declaration win.
+fn strip_important(value: &str) -> (&str, bool) {
+    let v = value.trim_end();
+    let b = v.as_bytes();
+    if b.len() >= 9 && b[b.len() - 9..].eq_ignore_ascii_case(b"important") {
+        let head = v[..b.len() - 9].trim_end();
+        let head = match head.strip_suffix('!') {
+            Some(h) => h.trim_end(),
+            // Not a flag after all (`white-space: important`), keep as written.
+            None => return (v, false),
+        };
+        return (head, true);
+    }
+    (v, false)
+}
+
 /// Read `display` / `white-space` out of the element's own inline `style`
 /// attribute (no stylesheet). `display` is returned as a small tag; the last
-/// declaration wins, like the CSS cascade inside one declaration block.
+/// declaration wins unless an earlier one is `!important`, like the CSS
+/// cascade inside one declaration block.
 fn inline_style_display(elem: &ElementData) -> (Option<u8>, Option<&str>) {
     let Some(style) = elem.get_attr("style") else {
         return (None, None);
@@ -124,17 +144,24 @@ fn inline_style_display(elem: &ElementData) -> (Option<u8>, Option<&str>) {
         return (None, None);
     }
     let mut display: Option<u8> = None;
+    let mut display_important = false;
     let mut ws: Option<&str> = None;
+    let mut ws_important = false;
     for decl in style.split(';') {
         let Some((name, value)) = decl.split_once(':') else {
             continue;
         };
         let name = name.trim();
-        let value = value.trim();
+        let (value, important) = strip_important(value.trim());
+        let value = value.trim_start();
         if value.is_empty() {
             continue;
         }
         if name.eq_ignore_ascii_case("display") {
+            if display.is_some() && display_important && !important {
+                continue;
+            }
+            display_important = important;
             let v = value.split_whitespace().next().unwrap_or("");
             display = Some(if v.eq_ignore_ascii_case("none") {
                 D_NONE
@@ -155,6 +182,10 @@ fn inline_style_display(elem: &ElementData) -> (Option<u8>, Option<&str>) {
                 D_INLINE
             });
         } else if name.eq_ignore_ascii_case("white-space") {
+            if ws.is_some() && ws_important && !important {
+                continue;
+            }
+            ws_important = important;
             ws = Some(value);
         }
     }
