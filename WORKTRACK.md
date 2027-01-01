@@ -157,3 +157,22 @@ tools/measure/vis-fetch-report.sh --artifact <dir with shipped kyvelix> \
   the first compiler, and the fix was corrected twice on its evidence.
 - Nothing was merged to `main`. No local Rust build was performed; every number
   above comes from a CI run.
+
+## Everything on main (2027-01-01)
+
+Work that had been stranded in lane scratch and on `ci/*` branches is now on
+`main`. Each PR was merged only after its own CI run was green.
+
+| PR | merge commit | what landed | CI run |
+|----|--------------|-------------|--------|
+| #1 | `03468ef` | WKA163 vis-fetch gate rev 2/3, JSC no-script fix, evidence pack | 53120329741 success |
+| #2 | `290c68c` | lane measurement scripts, hidden-text fixtures | 53142605969 success |
+| #3 | `dbd1c1d` | `vis_fetch_allowed`/`vis_force_enabled`, `page_script_capable`, 5 tests | 53144631943 success |
+
+The three source branches were deleted after merging. The working tree on `main`
+is clean, and the always-on host carries a checkout at `~/projects/ky-bro-ci`
+tracking `main` so the hourly governor reads the same tree that was merged.
+
+Note on the first JSC attempt: run 53117486973 failed because the change
+re-routed a forced backend, which the documented W255A contract forbids. The
+tests were right; the change was narrowed to warn and fall back.
