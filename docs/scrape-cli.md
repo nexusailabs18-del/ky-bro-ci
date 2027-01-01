@@ -340,17 +340,19 @@ scrape`), the served text is unchanged, because the text freeze only prefers
 tier-0 when it is **longer** (`dispatch.rs if live_chars < st.tier0_chars`).
 
 **Coverage — the "tier-0 reply only" qualifier is wrong in one direction.**
-Sheets are currently read **before** the tier-0 verdict is produced, so
-**tier-0-skipped pages pay too**: 11/13 sites answer `engine_stop_reason=tier0`,
+Sheets are read **after** the pre-fetch tier-0 verdict (**WKA163**, commit
+`ddc175a`), and a `sufficient` verdict admits them, so
+**tier-0-skipped pages still fetch**: 11/13 sites answer `engine_stop_reason=tier0`,
 `text_source=frozen`, `live_chars=0` in **both** arms, and wiki/HN/react/kernel
 all pay the fetch while skipping page JS (WKA162 §TIER-0). The flag does **not**
 disturb the tier-0 decision — lane, `stop_reason` and `text_source` are identical
 A-vs-B on **13/13** sites. On a tier-0-skipped page the fetch **changes** the
 frozen reply (it drops sheet-hidden text: `tools/vis-fixtures/tier0-hides.html`
 16,942 → **16,820** chars); on a page that **escalates** it buys nothing
-(**22 chars in both arms**, **+200.8 ms**). Gating the fetch on the tier-0
-verdict — **not** reordering it past extraction — is **WKA163, not landed: do
-not assume it has landed**.
+(**22 chars in both arms**, **+200.8 ms** in the pre-gate arms), which is why
+WKA163 gates the fetch on the tier-0 verdict — **not** a reordering past
+extraction. The gate is **in the tree** (commit `ddc175a`); an escalating page
+now reports `status.skip=tier0-escalate`.
 
 **Trap: an empty value reads as ON.** `KYVELIX_VIS_FETCH_CSS=` (empty string)
 is parsed as **enabled** — only `0` / `false` / `no` / `off` disable it. To be

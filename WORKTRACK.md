@@ -114,7 +114,7 @@ question — the 13-site corpus still has not been re-run against either revisio
 
 | item | where | state |
 |---|---|---|
-| WKA163 fetch gating | `crates/cdp/src/dispatch.rs` ~11400 | **rev 2 written and CI-verified** on `ci/wka163-gate2` (run 52791090172); not merged, corpus not re-run |
+| WKA163 fetch gating | `crates/cdp/src/dispatch.rs` ~11385 | **landed in this tree** (`ddc175a`, rev 2; run 52791090172 green, run 52791092807 fails without it). Stale "not landed / read before the verdict" claims corrected in 4 docs; **the 13-site corpus has still not been re-run** |
 | github 219 hidden words | `docs/text-scraper.md` | open — sheets are same-org but exceed `KYVELIX_VIS_CSS_MAX` (2) |
 | usa.gov 34 words | `docs/text-scraper.md` | not a bug — `hidden` is set by JS, unreachable at tier-0 |
 | demo2-pipeline | `demos/README.md` | intentionally `PENDING` (scout/fanout frozen) |
