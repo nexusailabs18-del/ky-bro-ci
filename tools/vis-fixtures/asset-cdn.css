@@ -1,0 +1,6 @@
+/* CASE (optional): same-org asset CDN shape.
+ * Reachable at http://127.0.0.1:18081/asset-cdn.css -- SAME host as the page,
+ * different port. script_party ignores the port, so this counts as same-org and
+ * IS fetchable (the WKA163 githubassets/bbci shape). Contrast with foreign.css
+ * on 127.0.0.2. */
+.asset-cdn-hidden { display: none; }

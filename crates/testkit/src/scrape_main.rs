@@ -33,12 +33,12 @@ use testkit::harness::{
     spawn_engine, CdpClient, RssSample, ENGINE_PROBE_EXPR,
 };
 use testkit::scrape::{
-    aggregate_scrape, classify_page, content_evidence, extraction_expr_for, failed_run,
+    aggregate_scrape, classify_final, content_evidence, extraction_expr_for, failed_run,
     legacy_wait_for_paint, predicate_mode, probe_page_facts_detailed, render_scrape_table,
     scrape_json, scrape_verdict, site_for_url, wait_for_extraction, wait_for_extraction_gated,
     ExtractionOutcome, GatedExtraction, PredicateMode, ScrapeRun, ScrapeSite, ScrapeVerdict,
-    DEFAULT_EXTRACT_POLL, DEFAULT_EXTRACT_TIMEOUT, LEGACY_SETTLE, PROBE_EVAL_BUDGET_MS,
-    POST_TIMEOUT_GRACE_MAX_MS, POST_TIMEOUT_GRACE_MIN_MS, SCRAPE_CORPUS, STACK_PROBE_BUDGET_MS,
+    DEFAULT_EXTRACT_POLL, DEFAULT_EXTRACT_TIMEOUT, LEGACY_SETTLE, POST_TIMEOUT_GRACE_MAX_MS,
+    POST_TIMEOUT_GRACE_MIN_MS, PROBE_EVAL_BUDGET_MS, SCRAPE_CORPUS, STACK_PROBE_BUDGET_MS,
 };
 use testkit::async_ready::{wait_for_ready_cached, wait_for_ready_js, ReadinessContract};
 
@@ -218,15 +218,10 @@ fn parse_args() -> Result<Config> {
 }
 
 fn ensure_port_free(port: u16) -> Result<()> {
-    match std::net::TcpListener::bind(("127.0.0.1", port)) {
-        Ok(_) => Ok(()),
-        Err(_) => anyhow::bail!(
-            "port {} is already bound — a stale engine is likely still running \
-             (find the PID with `ss -ltnp | grep :{}` and kill it)",
-            port,
-            port
-        ),
-    }
+    // KYVELIX-WKA62: shared port guard (reuse-aware + bounded wait + holder
+    // diagnosis) instead of a plain std bind that aborted on TIME_WAIT.
+    testkit::port_guard::ensure_listenable_blocking(port, "kyvelix-scrape")
+        .map_err(|e| anyhow::anyhow!(e))
 }
 
 fn resolve_binary(cfg: &Config) -> Result<String> {
@@ -426,7 +421,10 @@ async fn drive_run(
 
         // ---- KYVELIX-W711A/W715A: post-timing block/interstitial + content
         // classification. Sampled AFTER the clean time is recorded, so it can
-        // never inflate a measurement.
+        // never inflate a measurement. KYVELIX-WKA60: this is also the point
+        // where the evidence-free silent block is applied (`classify_final`) —
+        // a `200` shell with 0 text and a challenge/script-dominated DOM is
+        // reported as `silent-block:200-empty`, never as an empty success.
         let mut facts: Option<testkit::scrape::PageFacts> = None;
         let mut probe_exception: Option<String> = None;
         if extraction.timed_out {
@@ -455,7 +453,13 @@ async fn drive_run(
                 probe_exception = Some(err);
             }
         }
-        let verdict = facts.as_ref().map(classify_page).unwrap_or_default();
+        // KYVELIX-WKA60: the FINAL verdict — after the deadline the
+        // evidence-free silent block is applied too, so a 0-text 200 shell is
+        // a named failure instead of a successful empty scrape.
+        let verdict = facts
+            .as_ref()
+            .map(classify_final)
+            .unwrap_or_default();
         // KYVELIX-W715A: content-based verdict. The timed predicate is the
         // selector/marker match; a page that timed out but whose sampled DOM
         // has real content is still extracted (and flagged `timed_out`).
@@ -609,7 +613,7 @@ async fn run(cfg: Config) -> Result<bool> {
             match drive_run(&binary, &cfg, &site, url, marker, &expr, mode).await {
                 Ok(run) => {
                     println!(
-                        "[scrape] {:<20} run {}/{} | {} | nav {:>7.1} ms | DCL {:>7.1} | extract {:>7.1} ms (+{:.1} post-DCL, {} check{}, {}) | legacy total {:>7.1} | RSS {:.1} MB | txt {}{}{} | {}",
+                        "[scrape] {:<20} run {}/{} | {} | nav {:>7.1} ms | DCL {:>7.1} | extract {:>7.1} ms (+{:.1} post-DCL, {} check{}, {}) | legacy total {:>7.1} | RSS {:.1} MB | dom_txt {}{}{} | {}",
                         run.site,
                         i,
                         cfg.runs,
@@ -644,7 +648,7 @@ async fn run(cfg: Config) -> Result<bool> {
                         } else if let Some(err) = &run.probe_exception {
                             format!("NOT extracted (probe: {})", err)
                         } else if run.text_len_signal() < 0 {
-                            "NOT extracted (no DOM sample: txt=-1)".to_string()
+                            "NOT extracted (no DOM sample: dom_txt=-1)".to_string()
                         } else {
                             "NOT extracted (sampled text empty/short)".to_string()
                         },
@@ -672,7 +676,7 @@ async fn run(cfg: Config) -> Result<bool> {
     println!("===== SCRAPE TIME-TO-EXTRACTION ({}) — QuickJS vs JSC =====", cfg.label);
     print!("{}", render_scrape_table(&aggs));
     println!(
-        "[scrape] columns: n = runs | cnt = runs with a measured clean TTE | blk = blocked/interstitial | ext = extracted (content) | pm = predicate/marker matched | to = timed-out (counted, not timed) | ns = no DOM sample (txt=-1)"
+        "[scrape] columns: n = runs | cnt = runs with a measured clean TTE | blk = blocked/interstitial | ext = extracted (content) | pm = predicate/marker matched | to = timed-out (counted, not timed) | ns = no DOM sample (dom_txt=-1) | dom_txt = harness DOM probe: folded length of the visible-text walk over the page DOM at the sample point (live DOM, inline-style hiding only) - it can differ from the served payload and is NOT the extracted length; -1 = no sample and no payload length recorded"
     );
     if let Some(path) = &cfg.json_out {
         let doc = scrape_json(&cfg.label, &runs, &aggs);
@@ -699,7 +703,7 @@ async fn run(cfg: Config) -> Result<bool> {
     }
     let verdict = scrape_verdict(&runs);
     println!(
-        "[scrape] {} run(s), {} extracted (content) of which {} predicate-matched, {} blocked (excluded), {} timed-out (counted, not timed), {} no-sample (txt=-1), {} failed | verdict {}{}",
+        "[scrape] {} run(s), {} extracted (content) of which {} predicate-matched, {} blocked (excluded), {} timed-out (counted, not timed), {} no-sample (dom_txt=-1), {} failed | verdict {}{}",
         runs.len(),
         extracted,
         predicate_matched,

@@ -207,7 +207,28 @@ Subcommands:
                          engine-only) and frame-realm perf (20-iframe install
                          cost). See `verify --help`.
   probe-gates [options]  W763A regression gates only (fingerprint + frame
-                         realms) — the fast CI pre-check. Same options.";
+                         realms) — the fast CI pre-check. Same options.
+  w434 [options]         WKA15 extraction-resource-policy gate (W434/W442A),
+                         artifact-runnable: clean / external-resource page ×
+                         extraction / extraction+visual-block / render
+                         (negative control), per-type table + violations +
+                         exit code. Alias: `policy`. See `w434 --help`.
+  hydration [options]    WKA18 hydration gate + API-surface gate,
+                         artifact-runnable: React-19-shaped and Next-shaped
+                         fixtures on both DOM models, asserting page-complete,
+                         window.__fixtureResult === 'HYDRATED_OK', extracted
+                         text length, root-not-replaced-by-error-boundary and
+                         no missing-API page error, plus the curated Chrome-131
+                         API surface on the native and prelude models.
+                         Alias: `wka18`. See `hydration --help`.
+  durability [options]   WKA88 `kyvelix scrape` durability gate,
+                         artifact-runnable: eight WKA54 page shapes on an
+                         in-process loopback corpus, N URLs at a chosen
+                         concurrency, per-check table (exact block/redirect/
+                         payload classification, RSS plateau slope, fd/thread
+                         slope, orphan children, text-sha stability, wall
+                         budget, optional session reset-vs-persist arm).
+                         Alias: `wka88`. See `durability --help`.";
 
 fn parse_args() -> Result<GateRunnerConfig> {
     let mut cfg = GateRunnerConfig::default();
@@ -716,6 +737,29 @@ fn main() {
     // (fingerprint + frame realms) against the same prebuilt bins.
     if argv.get(1).map(|s| s.as_str()) == Some("probe-gates") {
         std::process::exit(testkit::verify::gates_main(&argv[2..]));
+    }
+    // KYVELIX-WKA15: `w434` / `policy` is the W434 extraction-resource-policy
+    // gate. It embeds its own fixture corpus and drives the shipped engine, so
+    // the "0 violations" claim is verifiable from a release artifact instead
+    // of only from the unshipped `kyvelix-w434` testkit binary.
+    if let Some(sub) = argv.get(1).map(|s| s.as_str()) {
+        if sub == "w434" || sub == "policy" {
+            std::process::exit(testkit::policy_gate::policy_main(&argv[2..]));
+        }
+        // KYVELIX-WKA18: `hydration` (alias `wka18`) is the hydration +
+        // API-surface gate. It embeds its corpus and drives the shipped engine,
+        // so a reviewer can re-derive the verdict from a release artifact.
+        if sub == "hydration" || sub == "wka18" {
+            std::process::exit(testkit::hydration_gate::hydration_main(&argv[2..]));
+        }
+        // KYVELIX-WKA88: `durability` (alias `wka88`) is the `kyvelix scrape`
+        // durability gate. It embeds the eight WKA54 page shapes, drives the
+        // shipped engine's own `scrape` subcommand and prints a per-check
+        // table, so the WKA54 durability claim can be re-derived from a
+        // release artifact instead of a hand-rolled measurement.
+        if sub == "durability" || sub == "wka88" {
+            std::process::exit(testkit::durability_gate::durability_main(&argv[2..]));
+        }
     }
     let cfg = match parse_args() {
         Ok(c) => c,

@@ -1,0 +1,10 @@
+/* CASE: escalating-shell (shape B) -- a same-origin sheet whose selectors match
+ * NOTHING on the page, so fetching it changes no extracted character. With
+ * --sheet-delay-ms it only adds fetch latency: the WKA163 "paid for nothing"
+ * defect (t_first_text and elapsed grow, text byte-identical). */
+.not-present { display: none; }
+.absent-a { display: none; }
+.absent-b { visibility: hidden; }
+.absent-c { content-visibility: hidden; }
+#absent-id { display: none; }
+@media screen and (min-width: 1px) { .absent-media { display: none; } }

@@ -1,0 +1,6 @@
+/* CASE: tier0-hides (shape A) -- tier-0 answers the page from its static text,
+ * and this fetched same-origin sheet hides exactly one block. With
+ * KYVELIX_VIS_FETCH_CSS=1 the applied plan drops TIER0HIDES_HIDDEN_TOKEN (the
+ * text shrinks and t_first_text is delayed by the sheet fetch); with the fetch
+ * off the hidden token stays. --sheet-delay-ms delays this sheet too. */
+.hide { display: none; }

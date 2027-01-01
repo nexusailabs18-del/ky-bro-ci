@@ -1,0 +1,5 @@
+/* CASE: same-origin
+ * One same-origin external sheet. `.hidden` removes its block from the
+ * rendered/extracted text. Applied only when the whole screen cascade is
+ * readable: KYVELIX_VIS_FETCH_CSS=1, page >= 16 KiB, sheet fetched. */
+.hidden { display: none; }

@@ -568,6 +568,17 @@ pub mod dl {
         }
     }
 
+    /// KYVELIX-C9: the cached load failure, if the system JavaScriptCore could
+    /// not be loaded on this host. `None` before the first attempt and after a
+    /// success — so this is a free read the selector can gate a decision on
+    /// without mapping the library (the W439A idle-RSS constraint).
+    pub fn load_error() -> Option<String> {
+        match HANDLE.get() {
+            Some(Err(e)) => Some(e.clone()),
+            _ => None,
+        }
+    }
+
     fn handle() -> *mut c_void {
         match HANDLE.get_or_init(load) {
             Ok(h) => h.0,
