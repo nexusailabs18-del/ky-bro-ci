@@ -66,7 +66,8 @@ async fn start_server() -> (Arc<CdpServer>, String) {
         kyvelix_fp::persona::PersonaProfile::Chrome131Win11,
     ));
     let ws_url = server.browser_ws_url();
-    let _task = server.start();
+    // `start` consumes the Arc; keep the handle the test inspects.
+    let _task = Arc::clone(&server).start();
     tokio::time::sleep(std::time::Duration::from_millis(50)).await;
     (server, ws_url)
 }
