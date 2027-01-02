@@ -66,7 +66,8 @@ async fn start_server() -> (Arc<CdpServer>, String) {
         kyvelix_fp::persona::PersonaProfile::Chrome131Win11,
     ));
     let ws_url = server.browser_ws_url();
-    let _task = server.start();
+    // `start` consumes the Arc; keep the handle the test inspects.
+    let _task = Arc::clone(&server).start();
     tokio::time::sleep(std::time::Duration::from_millis(50)).await;
     (server, ws_url)
 }
@@ -203,6 +204,22 @@ async fn p113_skip_page_builds_no_js_world() {
         dispatcher.js_world_count().await,
         baseline + 1,
         "the world is built on demand, not at navigation"
+    );
+    // The gates the shim reads must be installed with the materialized
+    // document: a skipped navigation never ran the world block, so without the
+    // bundle in `materialize_pending_js_document` the shim would take the slow
+    // geometry path and blow the script budget (w668a_geom_fast).
+    let flags = c
+        .eval(
+            "(() => { const I = globalThis[Symbol.for('kyvelix.internal')] || {}; \
+             return [I.__kyExtractMode === true, I.__kyScrapeStubFast !== false, \
+             I.__kyScrapeGeometry === true].join(','); })()",
+        )
+        .await;
+    assert_eq!(
+        flags,
+        json!("true,true,true"),
+        "materialized skip page must carry the scrape flags: {flags}"
     );
     let inner = c.eval("document.body.innerText").await;
     assert!(

@@ -8172,6 +8172,17 @@ impl Dispatcher {
             .nav
             .arm_aged(nav_deadline_budget_ms(), commit_elapsed_ms());
         let t0 = std::time::Instant::now();
+        // KYVELIX-P1-13: a skipped navigation never entered the world block, so
+        // the scrape flags the shim's geometry/CSS gates read (`__kyExtractMode`,
+        // `__kyScrapeStubFast`, …) were never installed. Bundle them with the
+        // deferred load so a materialized skip page answers exactly like an
+        // eagerly loaded one (idempotent for the W431A path, which set them at
+        // commit time).
+        let __scrape_js =
+            crate::scrape_wire::prelude_flags_js(&crate::scrape_wire::scrape_flags());
+        let _ = world
+            .context
+            .eval_and_run_jobs(&__scrape_js, "ky-extract-mode");
         let code = crate::native_fastpath::load_document_eval(&p);
         // KYVELIX-W733A: this is the same class of unit as the eager
         // `load-document` eval (it parses, builds the JS DOM and runs the
