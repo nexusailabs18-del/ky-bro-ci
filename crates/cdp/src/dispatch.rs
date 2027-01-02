@@ -4434,6 +4434,14 @@ impl Dispatcher {
         n
     }
 
+    /// KYVELIX-P1-13: live JS worlds. A tier-0 skip must leave this unchanged
+    /// until something actually observes the JS DOM (`Runtime.evaluate`
+    /// materializes the staged document and pays the world then).
+    #[doc(hidden)]
+    pub async fn js_world_count(&self) -> usize {
+        self.js_runtimes.read().await.len()
+    }
+
     /// KYVELIX-W62: drop every session owned by `conn` (WS disconnect).
     pub async fn drop_sessions_of_conn(&self, conn: u64) {
         let mut sessions = self.sessions.write().await;
@@ -8064,6 +8072,77 @@ impl Dispatcher {
             eprintln!("[perf] create_target url={} total={:.1}ms", url, __pt.elapsed().as_secs_f64() * 1000.0);
         }
         Ok(meta)
+    }
+
+    /// KYVELIX-P1-13: stage the navigation as a `PendingDoc` for on-demand
+    /// materialization. Mirrors the header bindings of the eager commit path
+    /// (`last_modified`/`referrer_policy`/`csp`/`link_header`/`doc_content_type`)
+    /// so a skipped page — which never enters that path — stages the same payload.
+    fn stage_native_pending(
+        &self,
+        target_id: &str,
+        html: &str,
+        url: &str,
+        mime: &str,
+        response_meta: Option<(serde_json::Value, i64)>,
+    ) {
+        let header = |name: &str| -> Option<String> {
+            response_meta
+                .as_ref()
+                .and_then(|(h, _)| h.as_object())
+                .and_then(|obj| {
+                    obj.iter()
+                        .find(|(k, _)| k.eq_ignore_ascii_case(name))
+                        .and_then(|(_, v)| v.as_str().map(String::from))
+                })
+        };
+        let referrer_policy = header("referrer-policy")
+            .map(|raw| {
+                let mut out = String::new();
+                for part in raw.split(',') {
+                    let p = part.trim();
+                    if [
+                        "no-referrer", "no-referrer-when-downgrade", "same-origin",
+                        "origin", "strict-origin", "origin-when-cross-origin",
+                        "strict-origin-when-cross-origin", "unsafe-url",
+                    ]
+                    .contains(&p)
+                    {
+                        out = p.to_string();
+                    }
+                }
+                out
+            })
+            .unwrap_or_default();
+        let link_header = response_meta
+            .as_ref()
+            .and_then(|(h, _)| h.as_object())
+            .and_then(|obj| {
+                obj.iter()
+                    .find(|(k, _)| *k == "link")
+                    .and_then(|(_, v)| v.as_str().map(String::from))
+            })
+            .unwrap_or_default();
+        let doc_content_type = response_meta
+            .as_ref()
+            .and_then(|(h, _)| h.get("content-type"))
+            .and_then(|v| v.as_str())
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| mime.to_string());
+        let pending = crate::native_fastpath::PendingDoc {
+            html: html.to_string(),
+            url: url.to_string(),
+            last_modified: header("last-modified"),
+            content_type: doc_content_type,
+            referrer_policy,
+            csp: header("content-security-policy").unwrap_or_default(),
+            link_header,
+        };
+        self.native_pending
+            .write()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(target_id.to_string(), Arc::new(pending));
     }
 
     /// KYVELIX-W431A: materialize a deferred JS DOM shim on demand.
@@ -12287,7 +12366,24 @@ impl Dispatcher {
         // the net stack and executed in place; defer scripts run after
         // parsing, before DOMContentLoaded. Shim-level execution — the real
         // dom↔JS binding bridge is M2/M7 scope (readme.md §5.0).
-        if let Some(mut shared) = self.get_or_create_js_runtime(target_id).await {
+        // KYVELIX-P1-13: a tier-0 skip serves the frozen extraction, so no page
+        // script can change what is returned; building the world is pure cost
+        // (1,360-1,703 ms of setup on four skipped pages, WKA107). The document
+        // is still staged for on-demand materialization (the W431A/W723A
+        // contract), exactly as the eager block below would. The two opt-in JS
+        // reveal passes are the one exemption: they exist to run the page's own
+        // scripts on a deferred/skipped document and answer `no-realm` without
+        // a world, so the ticket's "opt-in paths stay as they are" keeps them
+        // building it (default off; the product path never does).
+        let __p113_reveal = crate::native_fastpath::lazy_reveal_enabled()
+            || crate::native_fastpath::reveal_clicks_enabled();
+        let __wka27_world = if __wka27_skip && !__p113_reveal {
+            self.stage_native_pending(target_id, html, final_url, mime, response_meta.clone());
+            None
+        } else {
+            self.get_or_create_js_runtime(target_id).await
+        };
+        if let Some(mut shared) = __wka27_world {
             // KYVELIX-M4-NETREPORT: point the reporter at this commit so every
             // subresource the shim loads reports the document's loader/frame/url.
             let net_reporter = {
