@@ -275,13 +275,14 @@ convention, not an engine feature.
    **post-ready** extract serves the unchanged text (WKA59 §2/§4; magnitude
    corrected on the pin to 0.85 → 0.88 for +235 ms — WKA162). Make tier-0
    authoritative for skipped targets, or stop advertising the knob to post-ready
-   consumers. The read-before-verdict ordering that makes **verdicts hiding cannot
-   repair** pay for nothing is the WKA163 defect; the fix is to gate the fetch on
-   the verdict, **not** to reorder it past extraction (that would lose the
-   sheet-hidden text on a tier-0 page) — **revised gate: `empty-text`,
-   `text-thin:*`, `payload-dominant`, `unresolved:marker`, `unresolved:selector`
-   refuse the fetch; `block-shape` / `unresolved:placeholder` still fetch; not
-   landed**.
+   consumers. The read-before-verdict ordering that made **verdicts hiding cannot
+   repair** pay for nothing was the WKA163 defect; the fix gates the fetch on
+   the verdict, **not** reorders it past extraction (that would lose the
+   sheet-hidden text on a tier-0 page) — **landed** in `dispatch.rs`
+   (`__wka163_pre_fetch_worthwhile`, rev 3 `9739ef9`, merged in `03468ef`, CI run
+   `53120329741`): `empty-text`, `text-thin:*`, `payload-dominant`,
+   `unresolved:selector` refuse the fetch; `sufficient`, `sufficient:payload`,
+   `block-shape`, `unresolved:placeholder` and `unresolved:marker` still fetch.
 4. **Inline-boundary separation** — svelte 0.53 recall from fused words
    (`SvelteSvelteKitCLIAI`) with no stylesheet; insert a boundary at inline
    element transitions.
