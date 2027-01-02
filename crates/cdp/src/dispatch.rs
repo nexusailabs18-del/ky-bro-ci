@@ -8418,6 +8418,7 @@ impl Dispatcher {
                 std::time::Duration::from_millis(budget_ms.min(1200).max(1)),
                 max,
                 total_bytes,
+                nf::vis_partial_enabled(),
             )
         });
         let (texts, fetched, bytes) = match tokio::time::timeout(
@@ -8439,6 +8440,13 @@ impl Dispatcher {
     }
 
     /// KYVELIX-WKA36: the blocking sheet-fetch batch (one client, bounded).
+    ///
+    /// A sheet that cannot be included leaves the cascade incomplete, so with
+    /// partial application off (the default) the whole set is unusable: the
+    /// batch stops at the first such sheet instead of paying for the rest, the
+    /// same "never pay for a sheet you cannot use" rule as the WKA163 verdict
+    /// gate. `KYVELIX_VIS_CSS_PARTIAL=1` applies whatever arrived, so it keeps
+    /// going.
     fn fetch_css_many(
         specs: &[String],
         identity: &str,
@@ -8446,6 +8454,7 @@ impl Dispatcher {
         deadline: std::time::Duration,
         max: usize,
         total_bytes: usize,
+        partial_ok: bool,
     ) -> (Vec<Option<String>>, usize, usize) {
         let verbose = std::env::var_os("KYVELIX_VIS_DEBUG").is_some();
         let mut out: Vec<Option<String>> = vec![None; specs.len()];
@@ -8483,6 +8492,9 @@ impl Dispatcher {
                     if verbose {
                         eprintln!("[WKA36] vis bad-url url={spec} err={e}");
                     }
+                    if !partial_ok {
+                        break;
+                    }
                     continue;
                 }
             };
@@ -8496,12 +8508,18 @@ impl Dispatcher {
                     if verbose {
                         eprintln!("[WKA36] vis net-error url={spec} err={e}");
                     }
+                    if !partial_ok {
+                        break;
+                    }
                     continue;
                 }
             };
             if !(200..300).contains(&r.status) {
                 if verbose {
                     eprintln!("[WKA36] vis http-status url={spec} status={}", r.status);
+                }
+                if !partial_ok {
+                    break;
                 }
                 continue;
             }
@@ -8516,6 +8534,9 @@ impl Dispatcher {
                 if verbose {
                     eprintln!("[WKA36] vis not-css url={spec} ct={ct}");
                 }
+                if !partial_ok {
+                    break;
+                }
                 continue;
             }
             if bytes.saturating_add(r.body.len()) > total_bytes {
@@ -8525,6 +8546,9 @@ impl Dispatcher {
                         r.body.len()
                     );
                 }
+                if !partial_ok {
+                    break;
+                }
                 continue;
             }
             bytes = bytes.saturating_add(r.body.len());
@@ -8532,6 +8556,9 @@ impl Dispatcher {
             if css.trim().is_empty() {
                 if verbose {
                     eprintln!("[WKA36] vis empty-body url={spec}");
+                }
+                if !partial_ok {
+                    break;
                 }
                 continue;
             }
