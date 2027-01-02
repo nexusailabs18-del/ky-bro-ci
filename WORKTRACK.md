@@ -68,7 +68,8 @@ The same table reproduces on the `ec2ea31` artifact (run **52774873942**):
 
 So the fix is **not** a reorder of the fetch past the extraction (the plan feeds
 the tier-0 text). The fix is to gate the fetch on the verdict: fetch only when
-the reply will be served from the tier-0/frozen text.
+the reply will be served from the tier-0/frozen text. **Landed** — see §5; the
+rest of this section is the pre-landing measurement record.
 
 **That gate is written and CI-verified on `ci/wka163-gate` (commit `69c64a4`)**,
 not merged. It decides the sufficiency verdict on the *unplanned* DOM before the
@@ -114,7 +115,7 @@ question — the 13-site corpus still has not been re-run against either revisio
 
 | item | where | state |
 |---|---|---|
-| WKA163 fetch gating | `crates/cdp/src/dispatch.rs` ~11400 | **rev 3 written and CI-verified** on `ci/wka163-marker-skip` (commit `9739ef9`, run 52973659868: 22/22 test jobs + check green). rev 3 adds `UnresolvedMarker` to the fetch match (rev 2 missed it; hiding splices a straddling marker into contiguous text) and surfaces `skip` in the scrape JSON, which previously died in engine stderr. Not merged; corpus not re-run |
+| WKA163 fetch gating | `crates/cdp/src/dispatch.rs` ~11400 | **landed** — rev 3 merged with PR #1 (`03468ef`, run 53120329741 green). Docs said "not landed" and quoted the rev-2 fetch set until 2027-01-02; `docs/{text-scraper,scrape-cli,site-policy}.md` and the gate test header now match the code: fetch for `sufficient` / `sufficient:payload` / `block-shape` / `unresolved:placeholder` / `unresolved:marker`, refuse `empty-text` / `text-thin:chars` / `text-thin:ratio` / `payload-dominant` / `unresolved:selector`. Still open: the 13-site corpus has not been re-run against the landed gate |
 | github 219 hidden words | `docs/text-scraper.md` | open — sheets are same-org but exceed `KYVELIX_VIS_CSS_MAX` (2) |
 | usa.gov 34 words | `docs/text-scraper.md` | not a bug — `hidden` is set by JS, unreachable at tier-0 |
 | demo2-pipeline | `demos/README.md` | intentionally `PENDING` (scout/fanout frozen) |
@@ -176,3 +177,7 @@ tracking `main` so the hourly governor reads the same tree that was merged.
 Note on the first JSC attempt: run 53117486973 failed because the change
 re-routed a forced backend, which the documented W255A contract forbids. The
 tests were right; the change was narrowed to warn and fall back.
+
+## DONE log
+
+DONE WKA163 fetch gating (docs/status corrected to the landed rev-3 gate) - commit 5805ab4 - CI run 53245798492
