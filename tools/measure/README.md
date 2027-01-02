@@ -4,13 +4,16 @@ Repeatable, offline measurement of the claim in `docs/operator-cookbook.md` §7,
 `docs/text-scraper.md` §3.2/§7, `docs/site-policy.md` §4.4 and
 `docs/scrape-cli.md`:
 
-> `KYVELIX_VIS_FETCH_CSS=1` reads stylesheets **before** the tier-0 verdict. The
-> revised gate refuses the fetch when hiding cannot repair the verdict
-> (`empty-text`, `text-thin:*`, `payload-dominant`, `unresolved:marker`,
-> `unresolved:selector`); it still fetches for `block-shape` /
-> `unresolved:placeholder`, and on a page tier-0 answers it changes the frozen
-> reply and earns its keep. The fix is to gate the fetch on the verdict, **not**
-> to reorder it past extraction — not landed (WKA163; `WORKTRACK.md` §4).
+> `KYVELIX_VIS_FETCH_CSS=1` used to read stylesheets **before** the tier-0
+> verdict. The shipped WKA163 gate decides that verdict first and refuses the
+> fetch when hiding cannot repair it (`empty-text`, `text-thin:*`,
+> `payload-dominant`, `unresolved:selector`); it still fetches for `block-shape`
+> / `unresolved:placeholder` / `unresolved:marker`, and on a page tier-0 answers
+> it changes the frozen reply and earns its keep. The fix is to gate the fetch
+> on the verdict, **not** to reorder it past extraction (WKA163;
+> `WORKTRACK.md` §4). The pre-gate rows this harness reproduces are still the
+> evidence for the gate's *shape*, so a build with the gate now reports
+> `skip="tier0-escalate"` instead of paying.
 
 The harness runs a **shipped artifact** twice per page (`off` / `on`) and prints
 one row per arm. It does not modify the engine and does not reorder anything.

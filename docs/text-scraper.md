@@ -137,8 +137,10 @@ across runs (WKA38 §3).
 | `KYVELIX_1P_SCRIPTS_ONLY` | **off** | block external scripts whose registrable domain ≠ the document's |
 | `KYVELIX_ALLOW_3P_SCRIPTS` | — | suffix allow-list; **mandatory** before enabling 1p-only (`github.githubassets.com`, `bbci.co.uk`) or you strip a site's own CDN |
 | `KYVELIX_VIS_CSS` | **on** | free inline-`<style>` visibility plan (`display:none` / `visibility:hidden` / `content-visibility:hidden`) |
-| `KYVELIX_VIS_FETCH_CSS` | **off** — by decision (WKA162) | fetch same-origin stylesheets to learn hidden text. **Cost/precision figure corrected (WKA162):** the old "wiki 14,502→9,931 ch, precision 0.68→0.97 at +335 ms" **does not reproduce on candidate `80322eba…`** — today wiki `0.85→0.88` for **+235 ms**, and default-ON would cost **+387 ms summed / +29.8 ms per affected page** for a **4.1 %** payoff ceiling (HN pays **+152 ms for 0 characters**; only **4/13** sites fetch a sheet, **2/13** change text). Two traps: an **EMPTY `KYVELIX_VIS_FETCH_CSS=` reads as ON** (only `0/false/no/off` disable — use `env -u`), and the revised WKA163 gate (not landed) refuses the fetch when hiding cannot repair the verdict (`empty-text`, `text-thin:*`, `payload-dominant`, `unresolved:marker`, `unresolved:selector`) and still fetches for `block-shape` / `unresolved:placeholder` — the pre-gate measurement on `tools/vis-fixtures/escalating-shell.html` was **22 chars in both arms** and **+200.8 ms** — while a **tier-0-skipped** page is where it earns its keep (`tier0-hides.html`: 16,942 → **16,820** chars); gating the fetch on the verdict is **WKA163, not landed**. Inert on a post-ready extract (see §3.2) |
-| `KYVELIX_VIS_CSS_MAX` / `_BYTES` / `_TIMEOUT_MS` | `2` / `512 KiB` / `1500` | sheet budgets; complete-set-or-nothing by default |
+| `KYVELIX_VIS_FETCH_CSS` | **off** — by decision (WKA162) | fetch same-origin stylesheets to learn hidden text. **Cost/precision figure corrected (WKA162):** the old "wiki 14,502→9,931 ch, precision 0.68→0.97 at +335 ms" **does not reproduce on candidate `80322eba…`** — today wiki `0.85→0.88` for **+235 ms**, and default-ON would cost **+387 ms summed / +29.8 ms per affected page** for a **4.1 %** payoff ceiling (HN pays **+152 ms for 0 characters**; only **4/13** sites fetch a sheet, **2/13** change text). Two traps: an **EMPTY `KYVELIX_VIS_FETCH_CSS=` reads as ON** (only `0/false/no/off` disable — use `env -u`), and the **shipped WKA163 gate** decides the tier-0 verdict on the *unplanned* DOM **before** any fetch and refuses the fetch when hiding cannot repair that verdict — refused: `empty-text`, `text-thin:chars`, `text-thin:ratio`, `payload-dominant`, `unresolved:selector`; fetched: `sufficient`, `sufficient:payload`, `block-shape`, `unresolved:placeholder`, `unresolved:marker` (hiding splices a straddling marker into contiguous text, so it can repair that verdict) — because the plan only removes text, so an already-insufficient page cannot become sufficient by hiding more of itself. Pre-gate measurement on `tools/vis-fixtures/escalating-shell.html` (`text-thin:chars`, refused) was **22 chars in both arms** and **+200.8 ms**; a **tier-0-skipped** page is where it earns its keep (`tier0-hides.html`: 16,942 → **16,820** chars). When a fetch is refused the reason is published, not swallowed: the scrape reply carries a top-level `skip` field (see §3.2). Inert on a post-ready extract (see §3.2) |
+| `KYVELIX_VIS_CSS_MAX` / `_BYTES` / `_TIMEOUT_MS` | `2` / `512 KiB` / `1500` | sheet budgets; complete-set-or-nothing by default — a sheet set larger than the cap, or a phase that runs out of bytes/time, applies **no** external rules at all, so raising `_MAX` alone usually buys nothing |
+| `KYVELIX_VIS_CSS_PARTIAL` | **off** | apply a *partial* same-org cascade. Opt-in only: mdn (20 sheets, cap 2) lost **0.27** bigram recall because the unfetched sheets override the plan |
+| `KYVELIX_VIS_FORCE` | **off** | escape hatch (A13): implies `KYVELIX_VIS_FETCH_CSS` and overrides exactly two decisions — the `KYVELIX_NATIVE_FASTPATH_MIN` floor and the WKA163 verdict gate. It does **not** override a deliberate kill switch (`KYVELIX_VIS_CSS=0`, `KYVELIX_BLOCK_VISUAL_RESOURCES=1`, `_MAX=0`, `_TIMEOUT_MS=0`), the same-org policy, or the sheet cap. Unlike `VIS_FETCH_CSS`, an **empty** value reads as OFF |
 | `KYVELIX_LAZY_REVEAL` (+`_STEPS` `_MAX_MS` `_STEP_WAIT_MS`) | **off** / `6` `2500` `250` | bounded scroll-and-re-extract pass; measured to buy **nothing** on 18/18 real pages (WKA32 §3) |
 | `KYVELIX_REVEAL_CLICKS` (+`_MAX` `_BUDGET_MS` `_WAIT_MS` `_DEBUG`) | **off** / `5` `3000` `600` | bounded **click**-reveal pass on the first extract: ≤5 clicks (hard cap **12**), 3000 ms budget, 600 ms settle, never-loses-text `max()`. Costs the page-JS path; the one knob that reaches "show more" text (WKA77 — see below) |
 | `KYVELIX_NATIVE_DOM` | on in extraction | native DOM IDL path (arena-backed DOM for page JS) |
@@ -322,7 +324,8 @@ page that **escalates with a verdict hiding cannot repair** has the fetch refuse
 by the revised gate, while a `block-shape` / `unresolved:placeholder` escalation
 still pays it (pre-gate: 22 chars in both arms, **+200.8 ms**).
 Gating the fetch on the tier-0 verdict — **not** reordering it past extraction,
-which would lose that sheet-hidden text — is **WKA163, not landed**.
+which would lose that sheet-hidden text — is **WKA163, shipped** (rev 3; the
+fetch/refuse verdict sets are in the `KYVELIX_VIS_FETCH_CSS` row above).
 
 What survives from the older campaign is its *shape*: the fetched
 cascade moves `tier0_chars` and the **pre-ready** reply (wiki 14,502 → 9,931 ch)
@@ -330,8 +333,11 @@ and is **inert on any post-ready extract** — because the text freeze only pref
 tier-0 when it is *longer* (`dispatch.rs if live_chars < st.tier0_chars`); on the
 `2a7f19be` pin the feature is not in the build at all (flag a no-op).
 
-**`VisStats.skip` values** (the `skip=` field of the `[WKA36] vis` debug line,
-printed when `KYVELIX_VIS_DEBUG=1`; checked in this order):
+**`VisStats.skip` values.** Published twice from one value: the scrape reply
+carries a top-level `skip` string (always present — `null` when nothing was
+skipped, `VIS_DEBUG=1`-independent), and the `[WKA36] vis` debug line prints it
+as `skip=` when `KYVELIX_VIS_DEBUG=1`. An operator can therefore read *why* a
+page paid for no stylesheet out of the scrape JSON alone; checked in this order:
 
 | `skip=` | when |
 |---|---|
@@ -588,8 +594,12 @@ Details: `docs/scrape-cli.md` §"External challenge solvers",
    (repeats = 29 words over 7 sites, 0 on vercel, every one also shown by
    Chrome); the named residuals are **github 219 w** behind
    `github.githubassets.com` (same-org CDN admitted by **WKA163**, but more
-   sheets than the 2-sheet cap) and **usa.gov 34 w** behind a **JS-set `hidden`**
-   (tier-0-unreachable ⇒ limitation). `KYVELIX_VIS_FETCH_CSS=1` recovers the
+   sheets than the 2-sheet cap — 31 distinct screen sheets, and because the
+   cascade is complete-set-or-nothing, raising `KYVELIX_VIS_CSS_MAX` alone does
+   not reach them: `_BYTES`/`_TIMEOUT_MS` also have to cover 31 sheets of the
+   CDN, and the page reports `skip: "same-org-over-cap"` in the scrape JSON, so
+   the trade is visible before it is paid) and **usa.gov 34 w** behind a
+   **JS-set `hidden`** (tier-0-unreachable ⇒ limitation). `KYVELIX_VIS_FETCH_CSS=1` recovers the
    **pre-ready** reply only (wiki `tier0_chars` 14,502 → 9,931), is inert on any
    post-ready extract, and is a no-op on the `2a7f19be` pin; **its "+335 ms /
    0.68→0.97" figure does not reproduce on candidate `80322eba…` (0.85→0.88 for

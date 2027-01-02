@@ -348,11 +348,13 @@ disturb the tier-0 decision — lane, `stop_reason` and `text_source` are identi
 A-vs-B on **13/13** sites. On a tier-0-skipped page the fetch **changes** the
 frozen reply (it drops sheet-hidden text: `tools/vis-fixtures/tier0-hides.html`
 16,942 → **16,820** chars); on a page that **escalates with a verdict hiding
-cannot repair** the revised gate refuses the fetch, while a `block-shape` /
-`unresolved:placeholder` escalation still fetches (pre-gate: **22 chars in both
-arms**, **+200.8 ms**). Gating the fetch on the tier-0
-verdict — **not** reordering it past extraction — is **WKA163, not landed: do
-not assume it has landed**.
+cannot repair** the shipped gate refuses the fetch, while a `block-shape` /
+`unresolved:placeholder` / `unresolved:marker` escalation still fetches
+(pre-gate: **22 chars in both arms**, **+200.8 ms**). Gating the fetch on the
+tier-0 verdict — **not** reordering it past extraction — is **WKA163, landed**
+on `main`; the refusal is visible to the caller as the reply's top-level `skip`
+field (`same-org-over-cap`, `tier0-escalate`, … — see `docs/text-scraper.md`
+§3.2), so a page that paid nothing says why.
 
 **Trap: an empty value reads as ON.** `KYVELIX_VIS_FETCH_CSS=` (empty string)
 is parsed as **enabled** — only `0` / `false` / `no` / `off` disable it. To be
