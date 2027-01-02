@@ -81,8 +81,17 @@ fn w197a_deep_nesting_parse_is_not_quadratic() {
 
 /// Doubling the depth must not quadruple the time: 400k should cost roughly
 /// what 200k costs. A quadratic implementation gives a ratio near 4.
+///
+/// Each arm is the *minimum* of several interleaved samples. A single sample
+/// is not a measurement on a shared runner: the binary runs ~14 tests in
+/// parallel, so the arms must see the same contention, and one 4 ms scheduler
+/// or allocator hiccup on a 25 ms baseline reads as a 16% error — which is
+/// how a linear parser reported 2.64x here. Interleaving keeps both arms under
+/// the same load and the minimum rejects the spikes; the warm-up parses at the
+/// largest depth so arena growth is not charged to either arm.
 #[test]
 fn w197a_deep_nesting_scales_linearly() {
+    const REPS: usize = 7;
     let t = |depth: usize| {
         let html = deep_html(depth);
         let start = Instant::now();
@@ -90,12 +99,16 @@ fn w197a_deep_nesting_scales_linearly() {
         assert_eq!(body_kids(&doc).len(), 1);
         start.elapsed().as_secs_f64()
     };
-    // Warm up (the first parse pays for page faults / allocator growth).
-    let _ = t(50_000);
-    let small = t(100_000);
-    let large = t(200_000);
+    // Warm up at the largest depth: the first parse pays for page faults and
+    // arena growth, and growth at 200k must not land in the 200k sample.
+    let _ = t(200_000);
+    let (mut small, mut large) = (f64::INFINITY, f64::INFINITY);
+    for _ in 0..REPS {
+        small = small.min(t(100_000));
+        large = large.min(t(200_000));
+    }
     eprintln!(
-        "KYVELIX-W197A: 100k={:.3}s 200k={:.3}s ratio={:.2}",
+        "KYVELIX-W197A: 100k={:.4}s 200k={:.4}s ratio={:.2} (min of {REPS})",
         small,
         large,
         large / small
