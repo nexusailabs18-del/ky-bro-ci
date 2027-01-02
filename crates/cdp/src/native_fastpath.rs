@@ -455,6 +455,37 @@ pub fn vis_same_org(base_url: &str, resolved: &str) -> bool {
     )
 }
 
+/// Redirect hops followed for one stylesheet fetch (KYVELIX-WKA165).
+pub const VIS_CSS_REDIRECT_HOPS: usize = 2;
+
+/// Resolve one stylesheet redirect hop, or refuse to follow it.
+///
+/// Asset CDNs — including the same-org ones (`SAME_ORG_CDN_SUFFIXES`) — answer
+/// a sheet URL with a 3xx to a versioned path. `fetch_once` returns that 3xx
+/// itself, so the sheet used to be dropped, the cascade was declared incomplete
+/// and **every** hiding rule of the page was withheld (complete-set-or-nothing).
+/// Chrome follows such hops, so following them is what makes the cascade match
+/// the reference browser.
+///
+/// Fail-closed on anything that would widen the fetch policy: the target must
+/// resolve, must be `http(s)`, and must still be **same-org** with the document
+/// ([`vis_same_org`]) — a redirect to another operator is never followed.
+pub fn vis_redirect_target(base_url: &str, current: &str, location: &str) -> Option<String> {
+    let location = location.trim();
+    if location.is_empty() {
+        return None;
+    }
+    let next = url::Url::parse(current).ok()?.join(location).ok()?;
+    if !matches!(next.scheme(), "http" | "https") {
+        return None;
+    }
+    let next = next.as_str().to_string();
+    if !vis_same_org(base_url, &next) {
+        return None;
+    }
+    Some(next)
+}
+
 /// Every visibility-relevant sheet of `doc`, in document order.
 ///
 /// Inline `<style>` text is copied (bounded by [`vis_css_bytes`]); external
@@ -3982,5 +4013,60 @@ mod vis_force_tests {
     #[test]
     fn force_never_fetches_a_page_without_a_same_org_sheet() {
         assert!(!vis_fetch_allowed(true, true, true, false, true));
+    }
+}
+
+#[cfg(test)]
+mod vis_redirect_tests {
+    use super::vis_redirect_target;
+
+    const DOC: &str = "https://www.example.com/page";
+    const SHEET: &str = "https://www.example.com/assets/site.css";
+
+    #[test]
+    fn a_relative_hop_stays_on_the_sheet() {
+        assert_eq!(
+            vis_redirect_target(DOC, SHEET, "/assets/site-1.css").as_deref(),
+            Some("https://www.example.com/assets/site-1.css")
+        );
+    }
+
+    #[test]
+    fn a_same_org_cdn_hop_is_followed() {
+        // github serves every screen sheet from its own asset CDN; the hopped
+        // URL must still be admitted by the same-org table, not by exact origin.
+        let doc = "https://github.com/trending";
+        let sheet = "https://github.githubassets.com/assets/primer.css";
+        let hopped = "https://github.githubassets.com/assets/primer-2.css";
+        assert_eq!(
+            vis_redirect_target(doc, sheet, hopped).as_deref(),
+            Some(hopped)
+        );
+    }
+
+    #[test]
+    fn a_foreign_hop_is_refused() {
+        // Following this would fetch a third-party sheet the policy never reads.
+        assert!(vis_redirect_target(DOC, SHEET, "https://cdn.invalid.test/site.css").is_none());
+    }
+
+    #[test]
+    fn a_non_http_hop_is_refused() {
+        assert!(vis_redirect_target(DOC, SHEET, "data:text/css,body{}").is_none());
+        assert!(vis_redirect_target(DOC, SHEET, "file:///etc/passwd").is_none());
+    }
+
+    #[test]
+    fn a_downgrade_hop_is_refused() {
+        // Chrome never applies an `http:` sheet to an `https:` document.
+        assert!(
+            vis_redirect_target(DOC, SHEET, "http://www.example.com/assets/site.css").is_none()
+        );
+    }
+
+    #[test]
+    fn an_empty_location_is_refused() {
+        assert!(vis_redirect_target(DOC, SHEET, "").is_none());
+        assert!(vis_redirect_target(DOC, SHEET, "   ").is_none());
     }
 }

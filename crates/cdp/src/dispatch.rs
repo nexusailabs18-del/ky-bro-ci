@@ -8410,9 +8410,11 @@ impl Dispatcher {
         };
         let started = std::time::Instant::now();
         let specsv = specs.to_vec();
+        let base = base_url.to_string();
         let call = tokio::task::spawn_blocking(move || {
             Self::fetch_css_many(
                 &specsv,
+                &base,
                 &identity,
                 &headers,
                 std::time::Duration::from_millis(budget_ms.min(1200).max(1)),
@@ -8441,6 +8443,7 @@ impl Dispatcher {
     /// KYVELIX-WKA36: the blocking sheet-fetch batch (one client, bounded).
     fn fetch_css_many(
         specs: &[String],
+        base_url: &str,
         identity: &str,
         headers: &[(String, String)],
         deadline: std::time::Duration,
@@ -8473,11 +8476,11 @@ impl Dispatcher {
             }
         };
         let started = std::time::Instant::now();
-        for (idx, spec) in specs.iter().enumerate() {
+        'sheet: for (idx, spec) in specs.iter().enumerate() {
             if fetched >= max || started.elapsed() >= deadline {
                 break;
             }
-            let parsed = match url::Url::parse(spec) {
+            let mut current = match url::Url::parse(spec) {
                 Ok(u) => u,
                 Err(e) => {
                     if verbose {
@@ -8486,17 +8489,49 @@ impl Dispatcher {
                     continue;
                 }
             };
-            let mut req = kyvelix_net::h1::Request::get(parsed);
-            for (n, v) in headers {
-                req.headers.append(n.clone(), v.clone());
-            }
-            let r = match client.fetch_once(&req) {
-                Ok(r) => r,
-                Err(e) => {
-                    if verbose {
-                        eprintln!("[WKA36] vis net-error url={spec} err={e}");
+            // KYVELIX-WKA165: follow a bounded same-org redirect chain. A
+            // dropped 3xx sheet made the cascade incomplete, which withholds
+            // every hiding rule of the page (complete-set-or-nothing), so a CDN
+            // that redirects its sheets silently disabled the plan for a whole
+            // site.
+            let mut hops = 0usize;
+            let r = loop {
+                let mut req = kyvelix_net::h1::Request::get(current.clone());
+                for (n, v) in headers {
+                    req.headers.append(n.clone(), v.clone());
+                }
+                let r = match client.fetch_once(&req) {
+                    Ok(r) => r,
+                    Err(e) => {
+                        if verbose {
+                            eprintln!("[WKA36] vis net-error url={} err={e}", current.as_str());
+                        }
+                        continue 'sheet;
                     }
-                    continue;
+                };
+                if !r.is_redirect() || hops >= crate::native_fastpath::VIS_CSS_REDIRECT_HOPS {
+                    break r;
+                }
+                let next = r.header("Location").and_then(|loc| {
+                    crate::native_fastpath::vis_redirect_target(base_url, current.as_str(), loc)
+                });
+                let Some(next) = next else {
+                    if verbose {
+                        eprintln!(
+                            "[WKA36] vis redirect-refused url={} location={}",
+                            current.as_str(),
+                            r.header("Location").unwrap_or("-")
+                        );
+                    }
+                    break r;
+                };
+                match url::Url::parse(&next) {
+                    Ok(u) => current = u,
+                    Err(_) => break r,
+                }
+                hops += 1;
+                if started.elapsed() >= deadline {
+                    break r;
                 }
             };
             if !(200..300).contains(&r.status) {
