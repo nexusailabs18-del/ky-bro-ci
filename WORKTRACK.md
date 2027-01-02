@@ -176,3 +176,19 @@ tracking `main` so the hourly governor reads the same tree that was merged.
 Note on the first JSC attempt: run 53117486973 failed because the change
 re-routed a forced backend, which the documented W255A contract forbids. The
 tests were right; the change was narrowed to warn and fall back.
+
+## DONE log
+
+DONE vis: a print-only `<style>` block is not a screen sheet (text recall) - commit `bffa07c` - CI run 53266760087
+
+`vis_sheet_refs` copied **inline** `<style>` text unconditionally while it already
+filtered `<link media="print">`, so `<style media="print">.x{display:none}</style>`
+let a print-only rule delete text the screen copy shows. The inline branch now
+applies the same `vis_media_applies` test (absent / empty / `screen` / query media
+are kept). Unit test `wka36_inline_style_media_is_screen_filtered`.
+
+Run 53266760087 first reported `test / net` failed — `w497a_0rtt_saves_one_rtt_loopback`
+asserted a wall-clock save and measured cold=493.9ms vs 0-RTT=612.6ms for a 120ms
+RTT loopback: shared-runner noise, in a crate this change does not touch. `gh run
+rerun --failed` re-ran that job alone and the run is now **success**, `test / net`
+included. The timing assertion was left untouched.
