@@ -160,20 +160,21 @@ def held_areas(st, exclude_lane=None, bl=None):
     return areas
 
 
-def claim(lane):
-    """Claim the highest-priority blocker in an area no other lane holds."""
-    bl = load_blockers()
-    st = load_state()
-    blocked = held_areas(st, exclude_lane=lane, bl=bl)
-    write_blocked = {bid for bid, s in st.items()
-                     if not bid.startswith("_") and s.get("owner") and s["owner"] != lane
-                     and (bl.get(bid) or {}).get("mode", "write") == "write"}
-    # a second write item in an area someone is already writing to is the
-    # conflict this guard exists for; reads are exempt.
-    writes_in_flight = {(bl.get(bid) or {}).get("area") for bid in write_blocked}
-    # Rotation: a lane that just finished an area is shuffled to a different one,
-    # so all four agents take turns across the board instead of specialising.
-    last = (st.get("_meta") or {}).get("last_area", {}).get(lane)
+def claimable(bl, st, lane=None):
+    """Card ids `claim()` would accept right now, in claim()'s preference order.
+
+    The single definition behind `claim()`, the `coord.py status` counter and the
+    `checker.py` `board-claimable` check: an area held by another lane blocks only
+    `mode: write` cards, so a read-only card in a held area stays claimable.
+    `lane` only sets the rotation penalty (the area that lane just left sorts last).
+    """
+    writes_in_flight = {
+        (bl.get(bid) or {}).get("area")
+        for bid, s in st.items()
+        if not bid.startswith("_") and s.get("owner") and s["owner"] != lane
+        and (bl.get(bid) or {}).get("mode", "write") == "write"
+    }
+    last = ((st.get("_meta") or {}).get("last_area") or {}).get(lane)
     cands = []
     for bid, b in bl.items():
         s = st.get(bid, {})
@@ -184,10 +185,32 @@ def claim(lane):
         if b["mode"] == "write" and b["area"] in writes_in_flight:
             continue
         cands.append((0 if b["area"] != last else 1, b["priority"], bid))
-    if not cands:
-        return None
     cands.sort()
-    bid = cands[0][2]
+    return [bid for _, _, bid in cands]
+
+
+def stalled(bl, st):
+    """Cards that are open but can no longer be claimed: attempts are exhausted.
+
+    Without this they are indistinguishable from a finished board. That is how a
+    board can read "77/79 done, 0 claimable" while two real cards sit abandoned --
+    and how an empty claimable set silently turns the pool into an audit loop.
+    """
+    return [
+        bid for bid, b in bl.items()
+        if not st.get(bid, {}).get("done")
+        and st.get(bid, {}).get("attempts", 0) >= MAX_ATTEMPTS
+    ]
+
+
+def claim(lane):
+    """Claim the highest-priority blocker in an area no other lane holds."""
+    bl = load_blockers()
+    st = load_state()
+    ids = claimable(bl, st, lane)
+    if not ids:
+        return None
+    bid = ids[0]
     st[bid] = {
         "owner": lane,
         "area": bl[bid]["area"],
@@ -247,19 +270,30 @@ def board_drained():
 
 
 def recycle():
-    """Re-arm the whole board as the next wave.
+    """Re-arm only what is *meant* to repeat.
 
-    Prior reports are *moved*, never deleted, into reports/wave<N-1>/ so the
-    evidence for the previous wave survives while a fresh report path lets the
-    done-detection work again.
+    This used to wipe the done flag on every card and archive their reports, so
+    the same 79 items ran wave after wave: thirteen waves of re-verifying
+    finished work, and never a new question asked. A verified card is evidence,
+    and evidence is not discarded to make a counter look busy.
+
+    `repeat: head` cards are reopened by reopen_for_head() when HEAD moves --
+    that is the real "verify it again" trigger. Only `repeat: always` re-arms
+    here. Returns the new wave number, or None when there was nothing to re-arm:
+    the board is genuinely complete and the next work has to be generated.
     """
-    bl = load_blockers()
-    st = load_state()
+    bl, st = load_blockers(), load_state()
+    rearm = [
+        bid for bid, b in bl.items()
+        if st.get(bid, {}).get("done") and b.get("repeat") == "always"
+    ]
+    if not rearm:
+        return None
     n = st.get("_meta", {}).get("wave", 1) + 1
     arch = os.path.join(ROOT, "reports", "wave%d" % (n - 1))
     moved = 0
-    for bid, b in bl.items():
-        rep = b.get("report")
+    for bid in rearm:
+        rep = bl[bid].get("report")
         if rep:
             src = os.path.join(ROOT, rep)
             if os.path.exists(src):
@@ -269,8 +303,8 @@ def recycle():
                     shutil.move(src, dst)
                     moved += 1
         st[bid] = {}
-    st["_meta"] = {"wave": n}
+    st.setdefault("_meta", {})["wave"] = n
     save_state(st)
-    inbox("RECYCLE wave %d -- %d items re-armed, %d reports archived to reports/wave%d/"
-          % (n, len(bl), moved, n - 1))
+    inbox("RECYCLE wave %d -- %d item(s) re-armed, %d report(s) archived to reports/wave%d/"
+          % (n, len(rearm), moved, n - 1))
     return n

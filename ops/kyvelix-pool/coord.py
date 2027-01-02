@@ -137,14 +137,13 @@ def cmd_status(argv):
     try:
         import blockers
         bl = blockers.load_blockers(); bst = blockers.load_state()
-        blocked = blockers.held_areas(bst)
-        ready = [b for b, v in bl.items()
-                 if not bst.get(b, {}).get("done") and not bst.get(b, {}).get("owner")
-                 and bst.get(b, {}).get("attempts", 0) < blockers.MAX_ATTEMPTS
-                 and v["area"] not in blocked]
+        ready = blockers.claimable(bl, bst)
         done = sum(1 for b in bl if bst.get(b, {}).get("done"))
+        stall = blockers.stalled(bl, bst)
         print(f"\nwave {blockers.wave()} | board: {done}/{len(bl)} done, "
-              f"{len(ready)} claimable"
+              f"{len(ready)} claimable card(s)"
+              + (f", {len(stall)} STALLED ({', '.join(sorted(stall))})"
+                 if stall else "")
               + ("  (drained -> supervisor recycles the next wave)"
                  if not ready and done == len(bl) else ""))
     except Exception as e:
