@@ -115,7 +115,7 @@ question — the 13-site corpus still has not been re-run against either revisio
 | item | where | state |
 |---|---|---|
 | WKA163 fetch gating | `crates/cdp/src/dispatch.rs` ~11400 | **rev 3 written and CI-verified** on `ci/wka163-marker-skip` (commit `9739ef9`, run 52973659868: 22/22 test jobs + check green). rev 3 adds `UnresolvedMarker` to the fetch match (rev 2 missed it; hiding splices a straddling marker into contiguous text) and surfaces `skip` in the scrape JSON, which previously died in engine stderr. Not merged; corpus not re-run |
-| github 219 hidden words | `docs/text-scraper.md` | open — sheets are same-org but exceed `KYVELIX_VIS_CSS_MAX` (2) |
+| github 219 hidden words | `docs/text-scraper.md` | open — **blocked, and not by the cap *number***. github serves **31** distinct screen sheets from `github.githubassets.com` (`native_fastpath.rs:425-431`), so `skip=same-org-over-cap` (`dispatch.rs:11512`) is the *sound* refusal: `cascade_complete` (`:11542`) can never hold at 31 sheets. Raising `KYVELIX_VIS_CSS_MAX` alone does not help — the 512 KiB `_BYTES` default is ~16 KiB/sheet, so the plan becomes `incomplete-set` instead — and it would retire the `over-cap.html` negative control. Needs a sound partial-cascade rule for hide-only plans; see §7 |
 | usa.gov 34 words | `docs/text-scraper.md` | not a bug — `hidden` is set by JS, unreachable at tier-0 |
 | demo2-pipeline | `demos/README.md` | intentionally `PENDING` (scout/fanout frozen) |
 | branch sprawl | 539 `ci/**` branches | 118 provably prunable (same tree as a newer snapshot); nothing deleted |
@@ -157,6 +157,26 @@ tools/measure/vis-fetch-report.sh --artifact <dir with shipped kyvelix> \
   the first compiler, and the fix was corrected twice on its evidence.
 - Nothing was merged to `main`. No local Rust build was performed; every number
   above comes from a CI run.
+
+- **2027-01-02 — github 219-word row: premise corrected, no code change (this lane).**
+  The row said the sheets "exceed `KYVELIX_VIS_CSS_MAX` (2)", which reads as a
+  knob-tuning bug. It is not: `native_fastpath.rs:425-431` records **31 distinct
+  screen sheets** for github from `github.githubassets.com`. Consequences, all
+  checkable in the source with no build:
+  (1) `within_cap` (`dispatch.rs:11512`) is false at any sane cap, so the fetch is
+  refused and `skip=same-org-over-cap` — the *sound* outcome, since
+  `cascade_complete` (`:11542`, `fetched == external && foreign == 0`) can never
+  hold and a partial cascade is the measured mdn/nextjs recall failure;
+  (2) `KYVELIX_VIS_CSS_MAX=31` alone does not reach the text either — the default
+  512 KiB `_BYTES` is ~16 KiB/sheet, so the same page pays the requests and then
+  reports `skip=incomplete-set` with the plan still withheld;
+  (3) raising the *default* cap would make `tools/vis-fixtures/over-cap.html`
+  (5 sheets) no longer over-cap and silently delete that negative control, i.e.
+  weakening a verifier — hence the default was left at 2 and no test was touched.
+  What a real fix needs: a sound partial-cascade rule for hide-only plans, and
+  `external_sheets` + the effective cap surfaced in the tier-0 JSON, which today
+  publishes `skip` (`native_fastpath.rs:1712`) but not the counts an operator
+  needs to tell 31-vs-2 apart from any other refusal.
 
 ## Everything on main (2027-01-01)
 
