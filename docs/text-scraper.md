@@ -137,7 +137,7 @@ across runs (WKA38 §3).
 | `KYVELIX_1P_SCRIPTS_ONLY` | **off** | block external scripts whose registrable domain ≠ the document's |
 | `KYVELIX_ALLOW_3P_SCRIPTS` | — | suffix allow-list; **mandatory** before enabling 1p-only (`github.githubassets.com`, `bbci.co.uk`) or you strip a site's own CDN |
 | `KYVELIX_VIS_CSS` | **on** | free inline-`<style>` visibility plan (`display:none` / `visibility:hidden` / `content-visibility:hidden`) |
-| `KYVELIX_VIS_FETCH_CSS` | **off** — by decision (WKA162) | fetch same-origin stylesheets to learn hidden text. **Cost/precision figure corrected (WKA162):** the old "wiki 14,502→9,931 ch, precision 0.68→0.97 at +335 ms" **does not reproduce on candidate `80322eba…`** — today wiki `0.85→0.88` for **+235 ms**, and default-ON would cost **+387 ms summed / +29.8 ms per affected page** for a **4.1 %** payoff ceiling (HN pays **+152 ms for 0 characters**; only **4/13** sites fetch a sheet, **2/13** change text). Two traps: an **EMPTY `KYVELIX_VIS_FETCH_CSS=` reads as ON** (only `0/false/no/off` disable — use `env -u`), and the revised WKA163 gate (not landed) refuses the fetch when hiding cannot repair the verdict (`empty-text`, `text-thin:*`, `payload-dominant`, `unresolved:marker`, `unresolved:selector`) and still fetches for `block-shape` / `unresolved:placeholder` — the pre-gate measurement on `tools/vis-fixtures/escalating-shell.html` was **22 chars in both arms** and **+200.8 ms** — while a **tier-0-skipped** page is where it earns its keep (`tier0-hides.html`: 16,942 → **16,820** chars); gating the fetch on the verdict is **WKA163, not landed**. Inert on a post-ready extract (see §3.2) |
+| `KYVELIX_VIS_FETCH_CSS` | **off** — by decision (WKA162) | fetch same-origin stylesheets to learn hidden text. **Cost/precision figure corrected (WKA162):** the old "wiki 14,502→9,931 ch, precision 0.68→0.97 at +335 ms" **does not reproduce on candidate `80322eba…`** — today wiki `0.85→0.88` for **+235 ms**, and default-ON would cost **+387 ms summed / +29.8 ms per affected page** for a **4.1 %** payoff ceiling (HN pays **+152 ms for 0 characters**; only **4/13** sites fetch a sheet, **2/13** change text). Two traps: an **EMPTY `KYVELIX_VIS_FETCH_CSS=` reads as ON** (only `0/false/no/off` disable — use `env -u`), and the WKA163 gate (**landed**) refuses the fetch when hiding cannot repair the verdict (`empty-text`, `text-thin:*`, `payload-dominant`, `unresolved:selector`) and still fetches for `block-shape` / `unresolved:placeholder` / `unresolved:marker` (`KYVELIX_VIS_FORCE=1` overrides the gate) — the pre-gate measurement on `tools/vis-fixtures/escalating-shell.html` was **22 chars in both arms** and **+200.8 ms** — while a **tier-0-skipped** page is where it earns its keep (`tier0-hides.html`: 16,942 → **16,820** chars); gating the fetch on the verdict is **WKA163, landed** (`crates/cdp/src/dispatch.rs`, `GitHub #1`). Inert on a post-ready extract (see §3.2) |
 | `KYVELIX_VIS_CSS_MAX` / `_BYTES` / `_TIMEOUT_MS` | `2` / `512 KiB` / `1500` | sheet budgets; complete-set-or-nothing by default |
 | `KYVELIX_LAZY_REVEAL` (+`_STEPS` `_MAX_MS` `_STEP_WAIT_MS`) | **off** / `6` `2500` `250` | bounded scroll-and-re-extract pass; measured to buy **nothing** on 18/18 real pages (WKA32 §3) |
 | `KYVELIX_REVEAL_CLICKS` (+`_MAX` `_BUDGET_MS` `_WAIT_MS` `_DEBUG`) | **off** / `5` `3000` `600` | bounded **click**-reveal pass on the first extract: ≤5 clicks (hard cap **12**), 3000 ms budget, 600 ms settle, never-loses-text `max()`. Costs the page-JS path; the one knob that reaches "show more" text (WKA77 — see below) |
@@ -297,8 +297,12 @@ prototyped against the data and rejected for the same reason. There is no
 
 **Residuals, named (neither is fixed).** **github 219 words** are hidden by
 `github.githubassets.com` — a **same-org CDN**, admitted since **WKA163**
-(`SAME_ORG_CDN_SUFFIXES` classifies it), but it has more sheets than the 2-sheet
-cap ⇒ **not fetched by default: do not state it as fixed**. **usa.gov 34 words** sit
+(`SAME_ORG_CDN_SUFFIXES` classifies it), but its same-origin set is larger than
+the 2-sheet cap, so the pass refuses the fetch outright
+(`skip=same-org-over-cap`) ⇒ **not fetched by default: do not state it as
+fixed**. The lever is `KYVELIX_VIS_CSS_MAX` (plus `_BYTES` / `_TIMEOUT_MS`); the
+all-or-nothing gate still applies the plan only when every sheet arrived, so
+raising the cap cannot produce a partial cascade. **usa.gov 34 words** sit
 behind a **JS-set `hidden`** attribute (the HTML carries none) ⇒ **unreachable at
 tier-0 by definition: a limitation, not a bug**. vercel's excess is SSR/JS
 nav-boilerplate and does not move even with all 3 same-origin sheets applied —
@@ -318,11 +322,16 @@ disable it, so use `env -u KYVELIX_VIS_FETCH_CSS`; (b) sheets are currently read
 answer `stop_reason=tier0`, `text_source=frozen`, `live_chars=0` in both arms).
 On those pages the fetch **changes** the frozen reply — it drops sheet-hidden
 text (`tools/vis-fixtures/tier0-hides.html`: 16,942 → **16,820** chars) — while a
-page that **escalates with a verdict hiding cannot repair** has the fetch refused
-by the revised gate, while a `block-shape` / `unresolved:placeholder` escalation
-still pays it (pre-gate: 22 chars in both arms, **+200.8 ms**).
+page that **escalates with a verdict hiding cannot repair** now has the fetch
+refused by the landed WKA163 gate; a `block-shape` / `unresolved:placeholder` /
+`unresolved:marker` escalation still pays it (pre-gate: 22 chars in both arms,
+**+200.8 ms**).
 Gating the fetch on the tier-0 verdict — **not** reordering it past extraction,
-which would lose that sheet-hidden text — is **WKA163, not landed**.
+which would lose that sheet-hidden text — is **WKA163, landed**
+(`crates/cdp/src/dispatch.rs`: the verdict gate runs ahead of
+`collect_vis_sheets`; merged via `GitHub #1`, run 53120329741, rev 3 proved by
+run 52973659868). `KYVELIX_VIS_FORCE=1` overrides the gate only — the kill
+switches, the same-org policy and the sheet cap still apply.
 
 What survives from the older campaign is its *shape*: the fetched
 cascade moves `tier0_chars` and the **pre-ready** reply (wiki 14,502 → 9,931 ch)
@@ -341,7 +350,7 @@ printed when `KYVELIX_VIS_DEBUG=1`; checked in this order):
 | `small-doc` | The HTML is below `KYVELIX_NATIVE_FASTPATH_MIN` (16 KiB), where the tier-0 fast path does not run. |
 | `same-org-over-cap` | More same-org sheets than `KYVELIX_VIS_CSS_MAX`, with `KYVELIX_VIS_CSS_PARTIAL` off. |
 | `foreign-only` | Every screen sheet belongs to another operator; only same-org sheets are ever fetched. |
-| `tier0-escalate` | The WKA163 gate refused the fetch because the tier-0 verdict is an escalation and hiding cannot help: the plan only removes text, so an already-insufficient page cannot become sufficient. |
+| `tier0-escalate` | The WKA163 gate refused the fetch because the tier-0 verdict is one hiding cannot repair — `empty-text`, `text-thin:chars`, `text-thin:ratio`, `payload-dominant`, `unresolved:selector`: the plan only removes text, so an already-insufficient page cannot become sufficient. `block-shape`, `unresolved:placeholder` and `unresolved:marker` still fetch (rev 3: deleting a hidden inline node splices a straddling marker into contiguous text). `KYVELIX_VIS_FORCE=1` overrides the gate. |
 | `foreign-sheets` | No plan is applied because the cascade is incomplete and other-operator sheets are present (partial off). |
 | `incomplete-set` | No plan is applied because the fetched same-org set is short of the document's sheet set (partial off). |
 
@@ -617,10 +626,17 @@ Details: `docs/scrape-cli.md` §"External challenge solvers",
    subrequest merely to read text) ⇒ their text is always missing. Same-origin
    is included; `about:blank` frames filled by `document.write` exist only
    inside a JS realm and stay out (w3schools tryit).
-4. **Cross-origin CDN CSS defeats the visibility plan.** A document whose whole
-   screen cascade is not same-origin (github `githubassets.com`, bbc
-   `bbci.co.uk`) gets **no** external rules — complete-set-or-nothing, because a
-   partial plan hides text a later sheet re-shows (mdn cost 0.27 recall).
+4. **A sheet count over the cap defeats the visibility plan — a foreign CDN no
+   longer does.** Since **WKA163** the test is same-org, not exact-origin
+   (`SAME_ORG_CDN_SUFFIXES`): github's `github.githubassets.com` and bbc's
+   `bbci.co.uk` **are** readable. What withholds the plan on github is the
+   2-sheet cap — its same-origin set is far larger, so nothing is fetched
+   (`skip=same-org-over-cap`) — plus complete-set-or-nothing, because a partial
+   plan hides text a later sheet re-shows (mdn cost 0.27 recall). A genuinely
+   third-party sheet still disables the plan outright (`skip=foreign-only`).
+   Raising `KYVELIX_VIS_CSS_MAX` (with `_BYTES` / `_TIMEOUT_MS`) is the operator
+   lever; the all-or-nothing gate then applies the plan only if every sheet
+   arrived.
 5. **WAF challenges remain.** 403 / `challenge-dom` / `captcha-dom` /
    title-/text-keyword interstitials are classified (`blocked`, `reason`, exit
    3) rather than solved; Amazon `/s?k=` is a known soft block (ALPS codepoint
