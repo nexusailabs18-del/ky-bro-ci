@@ -1,0 +1,56 @@
+name: P113 DIAG2
+on:
+  push:
+    branches: ["diag/**"]
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      CARGO_BUILD_JOBS: 2
+      CARGO_PROFILE_TEST_DEBUG: 0
+      CARGO_PROFILE_DEV_DEBUG: 0
+      CARGO_INCREMENTAL: 0
+    steps:
+      - uses: actions/checkout@v6
+      - run: sudo apt-get update -qq && sudo apt-get install -y lld pkg-config libjavascriptcoregtk-4.1-dev cmake
+      - run: tar -xzf third_party/conformance-corpora.tar.gz -C third_party
+      - name: Cache cargo registry
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+          key: cargo-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: |
+            cargo-${{ runner.os }}-
+      - name: Restore compiled dependencies (shared)
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            target/x86_64-unknown-linux-gnu/debug/deps
+            target/x86_64-unknown-linux-gnu/debug/build
+            target/x86_64-unknown-linux-gnu/debug/.fingerprint
+          key: deps-debug-shared-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml', 'scripts/ci-rustflags.sh') }}
+          restore-keys: |
+            deps-debug-shared-${{ runner.os }}-
+            deps-debug-
+      - name: workspace check
+        run: |
+          set +e
+          cargo check --locked --workspace --all-targets > /tmp/ws.txt 2>&1
+          echo "rc=$?"
+          grep -E "^(error|warning: unused)" -A 6 /tmp/ws.txt | head -80
+          B64=$(tail -c 6000 /tmp/ws.txt | base64 -w0)
+          echo "::error::WSB64 ${B64}"
+          exit 0
+      - name: cdp tests
+        run: |
+          set +e
+          cargo test --locked -p cdp --tests --no-fail-fast -- --test-threads=1 > /tmp/cdp.txt 2>&1
+          echo "rc=$?"
+          grep -E "^(failures:|test result|---- )" -A 3 /tmp/cdp.txt | head -80
+          B64=$(tail -c 9000 /tmp/cdp.txt | base64 -w0)
+          echo "::error::CDPB64 ${B64}"
+          exit 0
