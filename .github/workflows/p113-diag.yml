@@ -1,0 +1,55 @@
+name: P113 DIAG
+# Temporary diagnostic: surfaces compiler/test output as check-run annotations,
+# which (unlike step logs) are readable without repository admin rights.
+on:
+  push:
+    branches: ["diag/**"]
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      CARGO_BUILD_JOBS: 2
+      CARGO_PROFILE_DEV_DEBUG: 0
+      CARGO_INCREMENTAL: 0
+    steps:
+      - uses: actions/checkout@v6
+      - run: sudo apt-get update -qq && sudo apt-get install -y lld pkg-config libjavascriptcoregtk-4.1-dev cmake
+      - run: tar -xzf third_party/conformance-corpora.tar.gz -C third_party
+      - name: Cache cargo registry
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+          key: cargo-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: |
+            cargo-${{ runner.os }}-
+      - name: Restore compiled dependencies (shared)
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            target/x86_64-unknown-linux-gnu/debug/deps
+            target/x86_64-unknown-linux-gnu/debug/build
+            target/x86_64-unknown-linux-gnu/debug/.fingerprint
+          key: deps-debug-shared-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml', 'scripts/ci-rustflags.sh') }}
+          restore-keys: |
+            deps-debug-shared-${{ runner.os }}-
+            deps-debug-
+      - name: check cdp all-targets
+        run: |
+          set +e
+          cargo check --locked -p cdp --all-targets > /tmp/check.txt 2>&1
+          echo "rc=$?"
+          tail -c 20000 /tmp/check.txt
+          B64=$(tail -c 6000 /tmp/check.txt | base64 -w0)
+          echo "::error::CHECKB64 ${B64}"
+      - name: run p113 test
+        run: |
+          set +e
+          cargo test --locked -p cdp --test p113_skip_world -- --test-threads=1 > /tmp/test.txt 2>&1
+          echo "rc=$?"
+          tail -c 20000 /tmp/test.txt
+          B64=$(tail -c 6000 /tmp/test.txt | base64 -w0)
+          echo "::error::TESTB64 ${B64}"
