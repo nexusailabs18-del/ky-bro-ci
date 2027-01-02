@@ -11403,7 +11403,8 @@ impl Dispatcher {
                     && max > 0
                     && nf::vis_css_timeout_ms() > 0
                     && (forced || html.len() >= nf::min_bytes());
-                let (refs, screen_sheets, foreign_hosts) = nf::vis_sheet_refs(&doc, final_url);
+                let (refs, screen_sheets, foreign_hosts, inline_truncated) =
+                    nf::vis_sheet_refs(&doc, final_url);
                 let mut external: Vec<String> = Vec::new();
                 for r in &refs {
                     match r {
@@ -11539,10 +11540,23 @@ impl Dispatcher {
                 // 0.27 bigram recall because the unfetched sheets override it.
                 // `KYVELIX_VIS_CSS_PARTIAL=1` opts into the measured partial
                 // variant (diagnostics/experiments only).
-                let cascade_complete = stats.fetched == external.len() && foreign == 0;
+                //
+                // WKA166: an inline sheet dropped by the inline-byte budget is
+                // a missing cascade entry too — `refs.external` cannot see it,
+                // and a dropped `<style>` can carry the rule that *re-shows*
+                // what another sheet hides, so applying the plan would prune
+                // text the page displays.
+                let cascade_complete =
+                    stats.fetched == external.len() && foreign == 0 && !inline_truncated;
                 let apply_any = cascade_complete || partial_ok;
                 if !apply_any && stats.skip.is_none() {
-                    stats.skip = Some(if foreign > 0 { "foreign-sheets" } else { "incomplete-set" });
+                    stats.skip = Some(if inline_truncated {
+                        "inline-byte-cap"
+                    } else if foreign > 0 {
+                        "foreign-sheets"
+                    } else {
+                        "incomplete-set"
+                    });
                 }
                 // Sheets in document order: an inline block between two links
                 // must keep its cascade position.

@@ -476,23 +476,39 @@ pub fn vis_same_org(base_url: &str, resolved: &str) -> bool {
 /// unreadable sheets. `css::visplan`'s decisions are only safe when the cascade
 /// is complete — a missing sheet may re-show what an inline or fetched rule
 /// hides.
+///
+/// The fourth value reports that the inline-`<style>` byte budget
+/// ([`vis_css_bytes`]) ran out, so at least one inline sheet is **missing**
+/// from `refs`. The caller must treat that as an incomplete cascade: a dropped
+/// inline sheet can carry a rule that re-shows text (`.d-none{display:block}`),
+/// which would make the plan over-prune visible text.
 pub fn vis_sheet_refs(
     doc: &dom::Document,
     base_url: &str,
-) -> (Vec<VisSheetRef>, usize, Vec<String>) {
+) -> (Vec<VisSheetRef>, usize, Vec<String>, bool) {
+    vis_sheet_refs_with_bytes(doc, base_url, vis_css_bytes())
+}
+
+/// [`vis_sheet_refs`] with an explicit inline-byte budget (pure, so a test can
+/// force the truncation without mutating process-global environment).
+pub fn vis_sheet_refs_with_bytes(
+    doc: &dom::Document,
+    base_url: &str,
+    max_bytes: usize,
+) -> (Vec<VisSheetRef>, usize, Vec<String>, bool) {
     let mut ids: Vec<dom::node::NodeId> = Vec::new();
     ids.extend(doc.query_selector_all("style").unwrap_or_default());
     ids.extend(doc.query_selector_all("link").unwrap_or_default());
     if ids.is_empty() {
-        return (Vec::new(), 0, Vec::new());
+        return (Vec::new(), 0, Vec::new(), false);
     }
     // Arena order == document order for a parsed document; sorting makes the
     // interleaving of `<style>` and `<link>` exact.
     ids.sort_unstable_by_key(|n| n.0);
     ids.dedup();
     let base = url::Url::parse(base_url).ok();
-    let max_bytes = vis_css_bytes();
     let mut used_bytes = 0usize;
+    let mut inline_truncated = false;
     let mut seen: Vec<String> = Vec::new();
     let mut out: Vec<VisSheetRef> = Vec::new();
     let mut foreign_hosts: Vec<String> = Vec::new();
@@ -501,12 +517,15 @@ pub fn vis_sheet_refs(
         let Some(node) = doc.node(id) else { continue };
         let Some(el) = node.data.as_element() else { continue };
         if el.tag_name.eq_ignore_ascii_case("style") {
-            if used_bytes >= max_bytes {
-                continue;
-            }
             let mut t = String::new();
             doc.text_content_into(id, &mut t);
+            // Content first: an empty `<style>` costs no bytes and its absence
+            // cannot lose a rule, so it is never a truncated budget.
             if t.trim().is_empty() {
+                continue;
+            }
+            if used_bytes >= max_bytes {
+                inline_truncated = true;
                 continue;
             }
             used_bytes = used_bytes.saturating_add(t.len());
@@ -579,7 +598,7 @@ pub fn vis_sheet_refs(
         }
         out.push(VisSheetRef::External(resolved));
     }
-    (out, screen_links, foreign_hosts)
+    (out, screen_links, foreign_hosts, inline_truncated)
 }
 
 /// Hoisted style attributes so a plan can be applied for the tier-0
@@ -2657,7 +2676,7 @@ pub fn vis_rebuild_sheets(
     } else {
         base_url
     };
-    let (refs, screen_links, _foreign_hosts) = vis_sheet_refs(doc, base);
+    let (refs, screen_links, _foreign_hosts, _trunc) = vis_sheet_refs(doc, base);
     if screen_links != cache.screen_links {
         return None;
     }
@@ -3410,7 +3429,7 @@ mod tests {
             <link rel="stylesheet" href="b.css">
         </head><body><p>hi</p></body></html>"##;
         let doc = dom::parse_html(html);
-        let (refs, screen_links, foreign) = vis_sheet_refs(&doc, "https://www.example.com/page");
+        let (refs, screen_links, foreign, _trunc) = vis_sheet_refs(&doc, "https://www.example.com/page");
         // `/a.css` (deduped), the alternate/print/cross-origin links are not
         // screen sheets, `b.css` is: two same-org + one foreign, counted per
         // distinct sheet (WKA163 — the duplicate `/a.css` is one sheet).
@@ -3484,7 +3503,8 @@ mod tests {
             <link rel="stylesheet" href="https://cdn.other.test/x.css">
         </head><body><p>hi</p></body></html>"##;
         let doc = dom::parse_html(html);
-        let (refs, screen_sheets, foreign) = vis_sheet_refs(&doc, "https://www.example.com/page");
+        let (refs, screen_sheets, foreign, _trunc) =
+            vis_sheet_refs(&doc, "https://www.example.com/page");
         let ext: Vec<String> = refs
             .iter()
             .filter_map(|r| match r {
@@ -3495,6 +3515,37 @@ mod tests {
         assert_eq!(ext, vec!["https://www.example.com/theme.css".to_string()]);
         assert_eq!(screen_sheets, 2, "one same-org + one foreign distinct sheet");
         assert_eq!(foreign, vec!["cdn.other.test".to_string()]);
+    }
+
+    /// WKA166: an inline `<style>` dropped for bytes is a *missing* cascade
+    /// entry, and the caller has to know. Before this the budget silently
+    /// shrank `refs` while `cascade_complete` compared only `external` sheets,
+    /// so the plan was applied over an incomplete cascade — and a dropped sheet
+    /// may carry the rule that re-shows text another sheet hides.
+    #[test]
+    fn wka166_inline_byte_cap_reports_truncation() {
+        let html = r##"<html><head>
+            <style>.a{display:none}</style>
+            <style>.b{display:none}</style>
+        </head><body><p>hi</p></body></html>"##;
+        let doc = dom::parse_html(html);
+        let page = "https://www.example.com/page";
+        // Generous budget: both inline sheets present, nothing truncated.
+        let (refs, _, _, truncated) = vis_sheet_refs_with_bytes(&doc, page, 1 << 20);
+        assert_eq!(refs.len(), 2);
+        assert!(!truncated, "a budget that fits every sheet must not report truncation");
+        // Budget that fits only the first block: the second is dropped AND
+        // reported, so the plan cannot be trusted as complete.
+        let (refs, _, _, truncated) = vis_sheet_refs_with_bytes(&doc, page, 20);
+        assert_eq!(refs.len(), 1, "the second <style> is over budget");
+        assert!(truncated, "dropping an inline sheet must be reported");
+        // An empty / whitespace-only `<style>` is skipped for content, not for
+        // bytes, and must not be mistaken for truncation.
+        let html = r##"<html><head><style>   </style></head><body><p>hi</p></body></html>"##;
+        let doc = dom::parse_html(html);
+        let (refs, _, _, truncated) = vis_sheet_refs_with_bytes(&doc, page, 0);
+        assert!(refs.is_empty());
+        assert!(!truncated, "an empty <style> is not a truncated budget");
     }
 
     #[test]
