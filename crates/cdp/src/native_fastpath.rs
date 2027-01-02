@@ -457,7 +457,8 @@ pub fn vis_same_org(base_url: &str, resolved: &str) -> bool {
 
 /// Every visibility-relevant sheet of `doc`, in document order.
 ///
-/// Inline `<style>` text is copied (bounded by [`vis_css_bytes`]); external
+/// Inline `<style>` text is copied (bounded by [`vis_css_bytes`]) unless its
+/// `media` attribute makes it screen-irrelevant; external
 /// references are included only when they can influence screen rendering:
 /// `rel` carries `stylesheet` without `alternate`, `media` is absent or
 /// applies to `screen`, the href resolves to an `http(s)` URL, and the URL is
@@ -502,6 +503,18 @@ pub fn vis_sheet_refs(
         let Some(el) = node.data.as_element() else { continue };
         if el.tag_name.eq_ignore_ascii_case("style") {
             if used_bytes >= max_bytes {
+                continue;
+            }
+            // `<style media="print">` is as screen-irrelevant as
+            // `<link media="print">` below; applying it would let a print-only
+            // rule hide text the screen copy shows.
+            let applies = el
+                .attrs
+                .iter()
+                .find(|a| a.name.eq_ignore_ascii_case("media"))
+                .map(|a| a.value.trim().is_empty() || vis_media_applies(&a.value))
+                .unwrap_or(true);
+            if !applies {
                 continue;
             }
             let mut t = String::new();
@@ -3431,6 +3444,37 @@ mod tests {
                 "https://www.example.com/b.css".to_string(),
             ],
             "cross-origin/alternate/print dropped, duplicate deduped, order kept"
+        );
+    }
+
+    /// A print-only *inline* block is as screen-irrelevant as a print-only
+    /// `<link>`: applying it deletes text the screen copy shows.
+    #[test]
+    fn wka36_inline_style_media_is_screen_filtered() {
+        let html = r##"<html><head>
+            <style media="print">.p{display:none}</style>
+            <style>.s{display:none}</style>
+            <style media="only print">.u{display:none}</style>
+            <style media="screen and (min-width:1px)">.t{display:none}</style>
+            <style media="">.v{display:none}</style>
+        </head><body><p>hi</p></body></html>"##;
+        let doc = dom::parse_html(html);
+        let (refs, _, _) = vis_sheet_refs(&doc, "https://www.example.com/page");
+        let got: Vec<String> = refs
+            .iter()
+            .map(|r| match r {
+                VisSheetRef::Inline(t) => format!("inline:{t}"),
+                VisSheetRef::External(u) => u.clone(),
+            })
+            .collect();
+        assert_eq!(
+            got,
+            vec![
+                "inline:.s{display:none}".to_string(),
+                "inline:.t{display:none}".to_string(),
+                "inline:.v{display:none}".to_string(),
+            ],
+            "print-only <style> dropped; absent/empty/screen/query media kept"
         );
     }
 
