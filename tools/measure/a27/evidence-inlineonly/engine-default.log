@@ -1,0 +1,12 @@
+[2m2027-01-02T09:11:05.290411Z[0m [32m INFO[0m [2mkyvelix::boot[0m[2m:[0m Starting KYVELIX boot sequence
+[2m2027-01-02T09:11:05.290469Z[0m [32m INFO[0m [2mkyvelix::boot[0m[2m:[0m Build: kyvelix 0.1.0 (commit fdf46541921d00fc64d4addda81a1e8114da3ddb, built for x86_64-unknown-linux-gnu [release], source_date_epoch 1798236893 = 2026-12-25T22:14:53Z from SOURCE_DATE_EPOCH)
+[2m2027-01-02T09:11:05.290646Z[0m [32m INFO[0m [2mkyvelix::boot[0m[2m:[0m Scheduler initialized (276.27µs)
+[2m2027-01-02T09:11:05.290653Z[0m [32m INFO[0m [2mkyvelix::boot[0m[2m:[0m Event bus initialized (283.28µs)
+[2m2027-01-02T09:11:05.290666Z[0m [32m INFO[0m [2mkyvelix::boot[0m[2m:[0m Browser core initialized (296.89µs)
+[2m2027-01-02T09:11:05.290731Z[0m [32m INFO[0m [2mkyvelix::boot[0m[2m:[0m JS engine selected: quickjs (reason: ExtractionMode)
+[2m2027-01-02T09:11:05.290743Z[0m [32m INFO[0m [2mkyvelix::boot[0m[2m:[0m Persona profile: chrome131-win11
+[2m2027-01-02T09:11:05.291370Z[0m [32m INFO[0m [2mkyvelix::boot[0m[2m:[0m CDP server started at 127.0.0.1:34241 (999.89µs)
+[2m2027-01-02T09:11:05.291388Z[0m [32m INFO[0m [2mkyvelix::boot[0m[2m:[0m Boot complete in 1.01796ms (target: <=500ms for M1)
+[2m2027-01-02T09:11:05.291466Z[0m [32m INFO[0m [2mcdp::server[0m[2m:[0m CDP listening on 127.0.0.1:34241
+DevTools listening on ws://127.0.0.1:34241/devtools/browser/01mbatneab638jh00x050ksz22
+[WKA36] vis url=http://127.0.0.1:47921/hidden-inline-only.html inline=1 external=0 fetched=0 bytes=0 fetch_ms=0.00 apply_ms=0.03 nodes=1 pruned=1 vis_hidden=0 fast=false capped=false nested=false partial=false skip=disabled

@@ -1,0 +1,22 @@
+[2m2027-01-02T09:17:23.193955Z[0m [32m INFO[0m [2mkyvelix::boot[0m[2m:[0m Starting KYVELIX boot sequence
+[2m2027-01-02T09:17:23.194004Z[0m [32m INFO[0m [2mkyvelix::boot[0m[2m:[0m Build: kyvelix 0.1.0 (commit 9c6d698c4b5806aeb55084b18b772224fb0cf590, built for x86_64-unknown-linux-gnu [release], source_date_epoch 1798874001 = 2027-01-02T07:13:21Z from SOURCE_DATE_EPOCH)
+[2m2027-01-02T09:17:23.194158Z[0m [32m INFO[0m [2mkyvelix::boot[0m[2m:[0m Scheduler initialized (279.04µs)
+[2m2027-01-02T09:17:23.194164Z[0m [32m INFO[0m [2mkyvelix::boot[0m[2m:[0m Event bus initialized (284.75µs)
+[2m2027-01-02T09:17:23.194175Z[0m [32m INFO[0m [2mkyvelix::boot[0m[2m:[0m Browser core initialized (296.1µs)
+[2m2027-01-02T09:17:23.194224Z[0m [32m INFO[0m [2mkyvelix::boot[0m[2m:[0m JS engine selected: quickjs (reason: ExtractionMode)
+[2m2027-01-02T09:17:23.194238Z[0m [32m INFO[0m [2mkyvelix::boot[0m[2m:[0m Persona profile: chrome131-win11
+[2m2027-01-02T09:17:23.194708Z[0m [32m INFO[0m [2mkyvelix::boot[0m[2m:[0m CDP server started at 127.0.0.1:9522 (829.03µs)
+[2m2027-01-02T09:17:23.194716Z[0m [32m INFO[0m [2mkyvelix::boot[0m[2m:[0m Boot complete in 837.21µs (target: <=500ms for M1)
+[2m2027-01-02T09:17:23.194822Z[0m [32m INFO[0m [2mcdp::server[0m[2m:[0m CDP listening on 127.0.0.1:9522
+DevTools listening on ws://127.0.0.1:9522/devtools/browser/01mbav0zbtae5wmnqfewnb6yre
+KY_PHASE nav=0 target=01mbav0zehv1nttbw1mr0hvbzs phase=world_stages t_ms=0.0 total_ms=106.69 runtime_new=0.06 context_new=5.03 api=0.01 console=0.26 dom=45.94 fp=2.96 vv=0.59 ua=0.03 host_main=0.35 w84c=0.00 build_set=0.04 gl_canvas=0.00 frame_fns=48.64 evals=0.18 gc=2.28 trim=0.08
+[perf] world target=01mbav0zehv1nttbw1mr0hvbzs total=106.85ms runtime_new=0.06 context_new=5.03 api=0.01 console=0.26 dom=45.94 fp=2.96 vv=0.59 ua=0.03 host_main=0.35 w84c=0.00 build_set=0.04 gl_canvas=0.00 frame_fns=48.64 evals=0.18 gc=2.28 trim=0.08
+KY_PHASE nav=1 target=01mbav0zehv1nttbw1mr0hvbzs phase=nav_start t_ms=0.0 dur_ms=0.0
+KY_PHASE nav=1 target=01mbav0zehv1nttbw1mr0hvbzs phase=net t_ms=0.9 dur_ms=0.5 dns_ms=0.0 connect_ms=0.0 ttfb_ms=0.3
+KY_PHASE nav=1 target=01mbav0zehv1nttbw1mr0hvbzs phase=html_done t_ms=1.0 dur_ms=1.0 bytes=18643 status=200
+KY_PHASE nav=1 target=01mbav0zehv1nttbw1mr0hvbzs phase=parse_done t_ms=1.4 dur_ms=0.0 bytes=18643 nodes=469
+KY_PHASE nav=1 target=01mbav0zehv1nttbw1mr0hvbzs phase=native_attach t_ms=1.8 dur_ms=0.0
+KY_PHASE nav=1 target=01mbav0zehv1nttbw1mr0hvbzs phase=load t_ms=1.9 dur_ms=0.0
+KY_PHASE nav=1 target=01mbav0zehv1nttbw1mr0hvbzs phase=commit_done t_ms=1.9 dur_ms=0.0
+KY_PHASE nav=1 target=01mbav0zehv1nttbw1mr0hvbzs phase=extract_done t_ms=255.4 dur_ms=0.3 chars=15941
+KY_PHASE nav=1 target=01mbav0zehv1nttbw1mr0hvbzs phase=close t_ms=256.6 dur_ms=0.0

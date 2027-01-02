@@ -1,0 +1,13 @@
+https://example.com
+https://kernel.org
+https://vercel.com
+https://nextjs.org
+https://react.dev
+https://svelte.dev
+https://news.ycombinator.com
+https://lite.cnn.com
+https://bbc.com/news
+https://en.wikipedia.org/wiki/Main_Page
+https://github.com
+https://go.dev
+https://usa.gov
