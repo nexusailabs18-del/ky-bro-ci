@@ -351,8 +351,14 @@ frozen reply (it drops sheet-hidden text: `tools/vis-fixtures/tier0-hides.html`
 cannot repair** the revised gate refuses the fetch, while a `block-shape` /
 `unresolved:placeholder` escalation still fetches (pre-gate: **22 chars in both
 arms**, **+200.8 ms**). Gating the fetch on the tier-0
-verdict — **not** reordering it past extraction — is **WKA163, not landed: do
-not assume it has landed**.
+verdict — **not** reordering it past extraction — is **WKA163, and it is landed**:
+the verdict is decided on the unplanned DOM before the fetch, the fetch is refused
+for the verdicts hiding cannot repair (`empty-text`, `text-thin:*`,
+`payload-dominant`, `unresolved:selector`) and kept for `sufficient` /
+`sufficient:payload` / `block-shape` / `unresolved:placeholder` /
+`unresolved:marker`. `KYVELIX_VIS_FORCE=1` restores the pre-gate behaviour for a
+single page the gate refused; it does not lift the sheet cap or the
+complete-set rule.
 
 **Trap: an empty value reads as ON.** `KYVELIX_VIS_FETCH_CSS=` (empty string)
 is parsed as **enabled** — only `0` / `false` / `no` / `off` disable it. To be
