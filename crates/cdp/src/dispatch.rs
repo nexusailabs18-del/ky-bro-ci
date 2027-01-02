@@ -4434,6 +4434,14 @@ impl Dispatcher {
         n
     }
 
+    /// KYVELIX-P1-13: live JS worlds — the observable the P1-13 test pins.
+    /// This control branch keeps the accessor and omits only the commit-time
+    /// gate, so the test must fail on its world-count ASSERTION, not compile.
+    #[doc(hidden)]
+    pub async fn js_world_count(&self) -> usize {
+        self.js_runtimes.read().await.len()
+    }
+
     /// KYVELIX-W62: drop every session owned by `conn` (WS disconnect).
     pub async fn drop_sessions_of_conn(&self, conn: u64) {
         let mut sessions = self.sessions.write().await;
