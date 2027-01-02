@@ -1,0 +1,389 @@
+name: P113 SPLIT
+on:
+  push:
+    branches: ["diag/**"]
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      CARGO_BUILD_JOBS: 2
+      CARGO_PROFILE_TEST_DEBUG: 0
+      CARGO_INCREMENTAL: 0
+    steps:
+      - uses: actions/checkout@v6
+      - run: sudo apt-get update -qq && sudo apt-get install -y lld pkg-config libjavascriptcoregtk-4.1-dev cmake
+      - run: tar -xzf third_party/conformance-corpora.tar.gz -C third_party
+      - name: Cache cargo registry
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+          key: cargo-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: |
+            cargo-${{ runner.os }}-
+      - name: Restore compiled dependencies (shared)
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            target/x86_64-unknown-linux-gnu/debug/deps
+            target/x86_64-unknown-linux-gnu/debug/build
+            target/x86_64-unknown-linux-gnu/debug/.fingerprint
+          key: deps-debug-shared-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml', 'scripts/ci-rustflags.sh') }}
+          restore-keys: |
+            deps-debug-shared-${{ runner.os }}-
+            deps-debug-
+      - name: build all cdp test binaries
+        run: cargo test --locked -p cdp --tests --no-run
+      - name: t-e2e
+        if: always()
+        run: |
+          cargo test --locked -p cdp --test e2e -- --test-threads=1 > /tmp/e2e.log 2>&1 || {
+            echo "FAILED BINARY e2e"
+            tail -c 3000 /tmp/e2e.log
+            B64=$(tail -c 2500 /tmp/e2e.log | base64 -w0)
+            echo "::error::e2e ${B64}"
+            exit 1
+          }
+      - name: t-p113_skip_world
+        if: always()
+        run: |
+          cargo test --locked -p cdp --test p113_skip_world -- --test-threads=1 > /tmp/p113_skip_world.log 2>&1 || {
+            echo "FAILED BINARY p113_skip_world"
+            tail -c 3000 /tmp/p113_skip_world.log
+            B64=$(tail -c 2500 /tmp/p113_skip_world.log | base64 -w0)
+            echo "::error::p113_skip_world ${B64}"
+            exit 1
+          }
+      - name: t-prelude_bc
+        if: always()
+        run: |
+          cargo test --locked -p cdp --test prelude_bc -- --test-threads=1 > /tmp/prelude_bc.log 2>&1 || {
+            echo "FAILED BINARY prelude_bc"
+            tail -c 3000 /tmp/prelude_bc.log
+            B64=$(tail -c 2500 /tmp/prelude_bc.log | base64 -w0)
+            echo "::error::prelude_bc ${B64}"
+            exit 1
+          }
+      - name: t-prelude_split_bc
+        if: always()
+        run: |
+          cargo test --locked -p cdp --test prelude_split_bc -- --test-threads=1 > /tmp/prelude_split_bc.log 2>&1 || {
+            echo "FAILED BINARY prelude_split_bc"
+            tail -c 3000 /tmp/prelude_split_bc.log
+            B64=$(tail -c 2500 /tmp/prelude_split_bc.log | base64 -w0)
+            echo "::error::prelude_split_bc ${B64}"
+            exit 1
+          }
+      - name: t-realm_diff
+        if: always()
+        run: |
+          cargo test --locked -p cdp --test realm_diff -- --test-threads=1 > /tmp/realm_diff.log 2>&1 || {
+            echo "FAILED BINARY realm_diff"
+            tail -c 3000 /tmp/realm_diff.log
+            B64=$(tail -c 2500 /tmp/realm_diff.log | base64 -w0)
+            echo "::error::realm_diff ${B64}"
+            exit 1
+          }
+      - name: t-virtual_viewport
+        if: always()
+        run: |
+          cargo test --locked -p cdp --test virtual_viewport -- --test-threads=1 > /tmp/virtual_viewport.log 2>&1 || {
+            echo "FAILED BINARY virtual_viewport"
+            tail -c 3000 /tmp/virtual_viewport.log
+            B64=$(tail -c 2500 /tmp/virtual_viewport.log | base64 -w0)
+            echo "::error::virtual_viewport ${B64}"
+            exit 1
+          }
+      - name: t-w431a_native_fastpath
+        if: always()
+        run: |
+          cargo test --locked -p cdp --test w431a_native_fastpath -- --test-threads=1 > /tmp/w431a_native_fastpath.log 2>&1 || {
+            echo "FAILED BINARY w431a_native_fastpath"
+            tail -c 3000 /tmp/w431a_native_fastpath.log
+            B64=$(tail -c 2500 /tmp/w431a_native_fastpath.log | base64 -w0)
+            echo "::error::w431a_native_fastpath ${B64}"
+            exit 1
+          }
+      - name: t-w455a_hidden_css
+        if: always()
+        run: |
+          cargo test --locked -p cdp --test w455a_hidden_css -- --test-threads=1 > /tmp/w455a_hidden_css.log 2>&1 || {
+            echo "FAILED BINARY w455a_hidden_css"
+            tail -c 3000 /tmp/w455a_hidden_css.log
+            B64=$(tail -c 2500 /tmp/w455a_hidden_css.log | base64 -w0)
+            echo "::error::w455a_hidden_css ${B64}"
+            exit 1
+          }
+      - name: t-w455a_lifecycle
+        if: always()
+        run: |
+          cargo test --locked -p cdp --test w455a_lifecycle -- --test-threads=1 > /tmp/w455a_lifecycle.log 2>&1 || {
+            echo "FAILED BINARY w455a_lifecycle"
+            tail -c 3000 /tmp/w455a_lifecycle.log
+            B64=$(tail -c 2500 /tmp/w455a_lifecycle.log | base64 -w0)
+            echo "::error::w455a_lifecycle ${B64}"
+            exit 1
+          }
+      - name: t-w468a
+        if: always()
+        run: |
+          cargo test --locked -p cdp --test w468a -- --test-threads=1 > /tmp/w468a.log 2>&1 || {
+            echo "FAILED BINARY w468a"
+            tail -c 3000 /tmp/w468a.log
+            B64=$(tail -c 2500 /tmp/w468a.log | base64 -w0)
+            echo "::error::w468a ${B64}"
+            exit 1
+          }
+      - name: t-w512a_fallback
+        if: always()
+        run: |
+          cargo test --locked -p cdp --test w512a_fallback -- --test-threads=1 > /tmp/w512a_fallback.log 2>&1 || {
+            echo "FAILED BINARY w512a_fallback"
+            tail -c 3000 /tmp/w512a_fallback.log
+            B64=$(tail -c 2500 /tmp/w512a_fallback.log | base64 -w0)
+            echo "::error::w512a_fallback ${B64}"
+            exit 1
+          }
+      - name: t-w537a_fixes
+        if: always()
+        run: |
+          cargo test --locked -p cdp --test w537a_fixes -- --test-threads=1 > /tmp/w537a_fixes.log 2>&1 || {
+            echo "FAILED BINARY w537a_fixes"
+            tail -c 3000 /tmp/w537a_fixes.log
+            B64=$(tail -c 2500 /tmp/w537a_fixes.log | base64 -w0)
+            echo "::error::w537a_fixes ${B64}"
+            exit 1
+          }
+      - name: t-w549a_fixes
+        if: always()
+        run: |
+          cargo test --locked -p cdp --test w549a_fixes -- --test-threads=1 > /tmp/w549a_fixes.log 2>&1 || {
+            echo "FAILED BINARY w549a_fixes"
+            tail -c 3000 /tmp/w549a_fixes.log
+            B64=$(tail -c 2500 /tmp/w549a_fixes.log | base64 -w0)
+            echo "::error::w549a_fixes ${B64}"
+            exit 1
+          }
+      - name: t-w668a_geom_fast
+        if: always()
+        run: |
+          cargo test --locked -p cdp --test w668a_geom_fast -- --test-threads=1 > /tmp/w668a_geom_fast.log 2>&1 || {
+            echo "FAILED BINARY w668a_geom_fast"
+            tail -c 3000 /tmp/w668a_geom_fast.log
+            B64=$(tail -c 2500 /tmp/w668a_geom_fast.log | base64 -w0)
+            echo "::error::w668a_geom_fast ${B64}"
+            exit 1
+          }
+      - name: t-w691a_geom_memo
+        if: always()
+        run: |
+          cargo test --locked -p cdp --test w691a_geom_memo -- --test-threads=1 > /tmp/w691a_geom_memo.log 2>&1 || {
+            echo "FAILED BINARY w691a_geom_memo"
+            tail -c 3000 /tmp/w691a_geom_memo.log
+            B64=$(tail -c 2500 /tmp/w691a_geom_memo.log | base64 -w0)
+            echo "::error::w691a_geom_memo ${B64}"
+            exit 1
+          }
+      - name: t-w691a_nav_retry_cookie
+        if: always()
+        run: |
+          cargo test --locked -p cdp --test w691a_nav_retry_cookie -- --test-threads=1 > /tmp/w691a_nav_retry_cookie.log 2>&1 || {
+            echo "FAILED BINARY w691a_nav_retry_cookie"
+            tail -c 3000 /tmp/w691a_nav_retry_cookie.log
+            B64=$(tail -c 2500 /tmp/w691a_nav_retry_cookie.log | base64 -w0)
+            echo "::error::w691a_nav_retry_cookie ${B64}"
+            exit 1
+          }
+      - name: t-w697a_retention
+        if: always()
+        run: |
+          cargo test --locked -p cdp --test w697a_retention -- --test-threads=1 > /tmp/w697a_retention.log 2>&1 || {
+            echo "FAILED BINARY w697a_retention"
+            tail -c 3000 /tmp/w697a_retention.log
+            B64=$(tail -c 2500 /tmp/w697a_retention.log | base64 -w0)
+            echo "::error::w697a_retention ${B64}"
+            exit 1
+          }
+      - name: t-w745a_scratch
+        if: always()
+        run: |
+          cargo test --locked -p cdp --test w745a_scratch -- --test-threads=1 > /tmp/w745a_scratch.log 2>&1 || {
+            echo "FAILED BINARY w745a_scratch"
+            tail -c 3000 /tmp/w745a_scratch.log
+            B64=$(tail -c 2500 /tmp/w745a_scratch.log | base64 -w0)
+            echo "::error::w745a_scratch ${B64}"
+            exit 1
+          }
+      - name: t-w751a_prelude
+        if: always()
+        run: |
+          cargo test --locked -p cdp --test w751a_prelude -- --test-threads=1 > /tmp/w751a_prelude.log 2>&1 || {
+            echo "FAILED BINARY w751a_prelude"
+            tail -c 3000 /tmp/w751a_prelude.log
+            B64=$(tail -c 2500 /tmp/w751a_prelude.log | base64 -w0)
+            echo "::error::w751a_prelude ${B64}"
+            exit 1
+          }
+      - name: t-w759a_prelude
+        if: always()
+        run: |
+          cargo test --locked -p cdp --test w759a_prelude -- --test-threads=1 > /tmp/w759a_prelude.log 2>&1 || {
+            echo "FAILED BINARY w759a_prelude"
+            tail -c 3000 /tmp/w759a_prelude.log
+            B64=$(tail -c 2500 /tmp/w759a_prelude.log | base64 -w0)
+            echo "::error::w759a_prelude ${B64}"
+            exit 1
+          }
+      - name: t-w760a_extract_text
+        if: always()
+        run: |
+          cargo test --locked -p cdp --test w760a_extract_text -- --test-threads=1 > /tmp/w760a_extract_text.log 2>&1 || {
+            echo "FAILED BINARY w760a_extract_text"
+            tail -c 3000 /tmp/w760a_extract_text.log
+            B64=$(tail -c 2500 /tmp/w760a_extract_text.log | base64 -w0)
+            echo "::error::w760a_extract_text ${B64}"
+            exit 1
+          }
+      - name: t-w760a_ready_deadline
+        if: always()
+        run: |
+          cargo test --locked -p cdp --test w760a_ready_deadline -- --test-threads=1 > /tmp/w760a_ready_deadline.log 2>&1 || {
+            echo "FAILED BINARY w760a_ready_deadline"
+            tail -c 3000 /tmp/w760a_ready_deadline.log
+            B64=$(tail -c 2500 /tmp/w760a_ready_deadline.log | base64 -w0)
+            echo "::error::w760a_ready_deadline ${B64}"
+            exit 1
+          }
+      - name: t-w762a_prelude_eager
+        if: always()
+        run: |
+          cargo test --locked -p cdp --test w762a_prelude_eager -- --test-threads=1 > /tmp/w762a_prelude_eager.log 2>&1 || {
+            echo "FAILED BINARY w762a_prelude_eager"
+            tail -c 3000 /tmp/w762a_prelude_eager.log
+            B64=$(tail -c 2500 /tmp/w762a_prelude_eager.log | base64 -w0)
+            echo "::error::w762a_prelude_eager ${B64}"
+            exit 1
+          }
+      - name: t-w766a_phase_timings
+        if: always()
+        run: |
+          cargo test --locked -p cdp --test w766a_phase_timings -- --test-threads=1 > /tmp/w766a_phase_timings.log 2>&1 || {
+            echo "FAILED BINARY w766a_phase_timings"
+            tail -c 3000 /tmp/w766a_phase_timings.log
+            B64=$(tail -c 2500 /tmp/w766a_phase_timings.log | base64 -w0)
+            echo "::error::w766a_phase_timings ${B64}"
+            exit 1
+          }
+      - name: t-w772a_tier2_table
+        if: always()
+        run: |
+          cargo test --locked -p cdp --test w772a_tier2_table -- --test-threads=1 > /tmp/w772a_tier2_table.log 2>&1 || {
+            echo "FAILED BINARY w772a_tier2_table"
+            tail -c 3000 /tmp/w772a_tier2_table.log
+            B64=$(tail -c 2500 /tmp/w772a_tier2_table.log | base64 -w0)
+            echo "::error::w772a_tier2_table ${B64}"
+            exit 1
+          }
+      - name: t-w776a_nav_head
+        if: always()
+        run: |
+          cargo test --locked -p cdp --test w776a_nav_head -- --test-threads=1 > /tmp/w776a_nav_head.log 2>&1 || {
+            echo "FAILED BINARY w776a_nav_head"
+            tail -c 3000 /tmp/w776a_nav_head.log
+            B64=$(tail -c 2500 /tmp/w776a_nav_head.log | base64 -w0)
+            echo "::error::w776a_nav_head ${B64}"
+            exit 1
+          }
+      - name: t-w84a_selectors
+        if: always()
+        run: |
+          cargo test --locked -p cdp --test w84a_selectors -- --test-threads=1 > /tmp/w84a_selectors.log 2>&1 || {
+            echo "FAILED BINARY w84a_selectors"
+            tail -c 3000 /tmp/w84a_selectors.log
+            B64=$(tail -c 2500 /tmp/w84a_selectors.log | base64 -w0)
+            echo "::error::w84a_selectors ${B64}"
+            exit 1
+          }
+      - name: t-w87c_probe
+        if: always()
+        run: |
+          cargo test --locked -p cdp --test w87c_probe -- --test-threads=1 > /tmp/w87c_probe.log 2>&1 || {
+            echo "FAILED BINARY w87c_probe"
+            tail -c 3000 /tmp/w87c_probe.log
+            B64=$(tail -c 2500 /tmp/w87c_probe.log | base64 -w0)
+            echo "::error::w87c_probe ${B64}"
+            exit 1
+          }
+      - name: t-wka117_content_integrity
+        if: always()
+        run: |
+          cargo test --locked -p cdp --test wka117_content_integrity -- --test-threads=1 > /tmp/wka117_content_integrity.log 2>&1 || {
+            echo "FAILED BINARY wka117_content_integrity"
+            tail -c 3000 /tmp/wka117_content_integrity.log
+            B64=$(tail -c 2500 /tmp/wka117_content_integrity.log | base64 -w0)
+            echo "::error::wka117_content_integrity ${B64}"
+            exit 1
+          }
+      - name: t-wka148_placeholder_slot
+        if: always()
+        run: |
+          cargo test --locked -p cdp --test wka148_placeholder_slot -- --test-threads=1 > /tmp/wka148_placeholder_slot.log 2>&1 || {
+            echo "FAILED BINARY wka148_placeholder_slot"
+            tail -c 3000 /tmp/wka148_placeholder_slot.log
+            B64=$(tail -c 2500 /tmp/wka148_placeholder_slot.log | base64 -w0)
+            echo "::error::wka148_placeholder_slot ${B64}"
+            exit 1
+          }
+      - name: t-wka163_fetch_gate
+        if: always()
+        run: |
+          cargo test --locked -p cdp --test wka163_fetch_gate -- --test-threads=1 > /tmp/wka163_fetch_gate.log 2>&1 || {
+            echo "FAILED BINARY wka163_fetch_gate"
+            tail -c 3000 /tmp/wka163_fetch_gate.log
+            B64=$(tail -c 2500 /tmp/wka163_fetch_gate.log | base64 -w0)
+            echo "::error::wka163_fetch_gate ${B64}"
+            exit 1
+          }
+      - name: t-wka4_model_degrade
+        if: always()
+        run: |
+          cargo test --locked -p cdp --test wka4_model_degrade -- --test-threads=1 > /tmp/wka4_model_degrade.log 2>&1 || {
+            echo "FAILED BINARY wka4_model_degrade"
+            tail -c 3000 /tmp/wka4_model_degrade.log
+            B64=$(tail -c 2500 /tmp/wka4_model_degrade.log | base64 -w0)
+            echo "::error::wka4_model_degrade ${B64}"
+            exit 1
+          }
+      - name: t-wka51_recall
+        if: always()
+        run: |
+          cargo test --locked -p cdp --test wka51_recall -- --test-threads=1 > /tmp/wka51_recall.log 2>&1 || {
+            echo "FAILED BINARY wka51_recall"
+            tail -c 3000 /tmp/wka51_recall.log
+            B64=$(tail -c 2500 /tmp/wka51_recall.log | base64 -w0)
+            echo "::error::wka51_recall ${B64}"
+            exit 1
+          }
+      - name: t-wka86_node_subtype
+        if: always()
+        run: |
+          cargo test --locked -p cdp --test wka86_node_subtype -- --test-threads=1 > /tmp/wka86_node_subtype.log 2>&1 || {
+            echo "FAILED BINARY wka86_node_subtype"
+            tail -c 3000 /tmp/wka86_node_subtype.log
+            B64=$(tail -c 2500 /tmp/wka86_node_subtype.log | base64 -w0)
+            echo "::error::wka86_node_subtype ${B64}"
+            exit 1
+          }
+      - name: t-wka94_getproperties
+        if: always()
+        run: |
+          cargo test --locked -p cdp --test wka94_getproperties -- --test-threads=1 > /tmp/wka94_getproperties.log 2>&1 || {
+            echo "FAILED BINARY wka94_getproperties"
+            tail -c 3000 /tmp/wka94_getproperties.log
+            B64=$(tail -c 2500 /tmp/wka94_getproperties.log | base64 -w0)
+            echo "::error::wka94_getproperties ${B64}"
+            exit 1
+          }
