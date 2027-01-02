@@ -278,10 +278,10 @@ convention, not an engine feature.
    consumers. The read-before-verdict ordering that makes **verdicts hiding cannot
    repair** pay for nothing is the WKA163 defect; the fix is to gate the fetch on
    the verdict, **not** to reorder it past extraction (that would lose the
-   sheet-hidden text on a tier-0 page) — **revised gate: `empty-text`,
-   `text-thin:*`, `payload-dominant`, `unresolved:marker`, `unresolved:selector`
-   refuse the fetch; `block-shape` / `unresolved:placeholder` still fetch; not
-   landed**.
+   sheet-hidden text on a tier-0 page). **Landed** (merge `03468ef`, run
+   53120329741): `empty-text`, `text-thin:*`, `payload-dominant`,
+   `unresolved:selector` refuse the fetch; `block-shape` /
+   `unresolved:placeholder` / `unresolved:marker` still fetch.
 4. **Inline-boundary separation** — svelte 0.53 recall from fused words
    (`SvelteSvelteKitCLIAI`) with no stylesheet; insert a boundary at inline
    element transitions.
