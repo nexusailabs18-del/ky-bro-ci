@@ -70,8 +70,8 @@ So the fix is **not** a reorder of the fetch past the extraction (the plan feeds
 the tier-0 text). The fix is to gate the fetch on the verdict: fetch only when
 the reply will be served from the tier-0/frozen text.
 
-**That gate is written and CI-verified on `ci/wka163-gate` (commit `69c64a4`)**,
-not merged. It decides the sufficiency verdict on the *unplanned* DOM before the
+**That gate is landed on `main` (`03468ef`, PR #1; rev 3 is `9739ef9`)**. It
+decides the sufficiency verdict on the *unplanned* DOM before the
 fetch and refuses the fetch when the page will escalate — sound because the plan
 only removes text, so a document already insufficient cannot become sufficient by
 hiding more of itself. Evidence:
@@ -114,7 +114,7 @@ question — the 13-site corpus still has not been re-run against either revisio
 
 | item | where | state |
 |---|---|---|
-| WKA163 fetch gating | `crates/cdp/src/dispatch.rs` ~11400 | **rev 3 written and CI-verified** on `ci/wka163-marker-skip` (commit `9739ef9`, run 52973659868: 22/22 test jobs + check green). rev 3 adds `UnresolvedMarker` to the fetch match (rev 2 missed it; hiding splices a straddling marker into contiguous text) and surfaces `skip` in the scrape JSON, which previously died in engine stderr. Not merged; corpus not re-run |
+| WKA163 fetch gating | `crates/cdp/src/dispatch.rs` ~11400 | **landed on `main`** — `03468ef` (PR #1), rev 3 `9739ef9`, run 52973659868 (22/22 test jobs + check green); re-verified by run 53120329741 on the merge. rev 3 adds `UnresolvedMarker` to the fetch match (rev 2 missed it; hiding splices a straddling marker into contiguous text) and surfaces `skip` in the scrape JSON. Remaining: the 13-site corpus has not been re-run against the gated tree |
 | github 219 hidden words | `docs/text-scraper.md` | open — sheets are same-org but exceed `KYVELIX_VIS_CSS_MAX` (2) |
 | usa.gov 34 words | `docs/text-scraper.md` | not a bug — `hidden` is set by JS, unreachable at tier-0 |
 | demo2-pipeline | `demos/README.md` | intentionally `PENDING` (scout/fanout frozen) |
@@ -132,6 +132,26 @@ tools/measure/vis-fetch-report.sh --artifact <dir with shipped kyvelix> \
 
 ## 7. Round notes
 
+- **2027-01-02 — docs tell the truth about the landed gate.** Five files still
+  told operators the WKA163 gate had *not* landed and to expect the pre-gate
+  waste (`docs/text-scraper.md` ×2, `docs/scrape-cli.md`, `docs/site-policy.md`,
+  `docs/operator-cookbook.md`, `tools/measure/README.md`). The gate is on `main`
+  since `03468ef`. The correction also moves `unresolved:marker` into the fetch
+  set, which is what `dispatch.rs` matches since rev 3 (`9739ef9`), documents the
+  undocumented `KYVELIX_VIS_FORCE` escape hatch and adds `KYVELIX_VIS_CSS_PARTIAL`
+  to the knobs table. Source of truth for the sets, read from
+  `crates/cdp/src/native_fastpath.rs:1391` + the `matches!` in `dispatch.rs`:
+  fetch on `sufficient` / `sufficient:payload` / `block-shape` /
+  `unresolved:placeholder` / `unresolved:marker`; refuse on `empty-text` /
+  `text-thin:chars` / `text-thin:ratio` / `payload-dominant` /
+  `unresolved:selector`.
+- **2027-01-02 — `test / dom` was red on `main` since run 53167060007.** The
+  W197A scaling test compared 100k against 200k and read 2.64 against a 2.5
+  bound on a parser that is linear: the arms are 25 ms and 65 ms, and the 2x
+  step straddles the cache-residency change. The step is now 4x (100k vs 400k)
+  with the minimum of three timed parses per arm and a `< 8` bound — a factor of
+  two from linear (~4) and from quadratic (~16). Green on `cbc0c94`, run
+  53233272801.
 - **2026-12-31 — WKA163 rev 3 (`9739ef9`, run 52973659868, green).** Two defects
   the lane audits found and verified against the source: (1) `UnresolvedMarker`
   was still refused a fetch — same bug class as rev 1 — because deleting a hidden

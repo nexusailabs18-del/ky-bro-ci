@@ -10,7 +10,9 @@ Repeatable, offline measurement of the claim in `docs/operator-cookbook.md` §7,
 > `unresolved:selector`); it still fetches for `block-shape` /
 > `unresolved:placeholder`, and on a page tier-0 answers it changes the frozen
 > reply and earns its keep. The fix is to gate the fetch on the verdict, **not**
-> to reorder it past extraction — not landed (WKA163; `WORKTRACK.md` §4).
+> to reorder it past extraction — **landed** (WKA163; `WORKTRACK.md` §4), so
+> both arms here run against the gated engine and a refused page reports
+> `skip=tier0-escalate` instead of paying for a sheet.
 
 The harness runs a **shipped artifact** twice per page (`off` / `on`) and prints
 one row per arm. It does not modify the engine and does not reorder anything.
