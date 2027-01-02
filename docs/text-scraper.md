@@ -297,8 +297,19 @@ prototyped against the data and rejected for the same reason. There is no
 
 **Residuals, named (neither is fixed).** **github 219 words** are hidden by
 `github.githubassets.com` — a **same-org CDN**, admitted since **WKA163**
-(`SAME_ORG_CDN_SUFFIXES` classifies it), but it has more sheets than the 2-sheet
-cap ⇒ **not fetched by default: do not state it as fixed**. **usa.gov 34 words** sit
+(`SAME_ORG_CDN_SUFFIXES` classifies it) — and they are **out of reach at any
+sheet cap: do not state them as fixed**. Measured on `https://github.com/`
+(2027-01-02): **31 distinct same-org sheets, 3,578,489 bytes**; the largest is
+`primer-react-brand-css…module.css` at **838,890 B** and
+`primer-tailwind-compatible…css` at **370,194 B**. The shipped budgets are
+`KYVELIX_VIS_CSS_MAX=2` and `KYVELIX_VIS_CSS_BYTES=512 KiB`, so the set is
+**15.5× over the sheet cap and 6.8× over the byte cap, and one sheet alone
+exceeds the byte cap**. The 2-sheet cap is therefore *not* the whole blocker:
+raising it to 31 still ends at `incomplete-set`, because the plan is applied
+only when the cascade is complete (`cascade_complete` in `dispatch.rs`) and the
+byte budget cannot hold the set either. `KYVELIX_VIS_CSS_PARTIAL=1` is not the
+answer — the partial cascade is the measured mdn/nextjs recall loss (**0.27
+bigram**). This is a **documented limitation, not an open bug**. **usa.gov 34 words** sit
 behind a **JS-set `hidden`** attribute (the HTML carries none) ⇒ **unreachable at
 tier-0 by definition: a limitation, not a bug**. vercel's excess is SSR/JS
 nav-boilerplate and does not move even with all 3 same-origin sheets applied —
