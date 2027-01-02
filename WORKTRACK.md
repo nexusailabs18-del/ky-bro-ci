@@ -114,7 +114,7 @@ question — the 13-site corpus still has not been re-run against either revisio
 
 | item | where | state |
 |---|---|---|
-| WKA163 fetch gating | `crates/cdp/src/dispatch.rs` ~11400 | **rev 3 written and CI-verified** on `ci/wka163-marker-skip` (commit `9739ef9`, run 52973659868: 22/22 test jobs + check green). rev 3 adds `UnresolvedMarker` to the fetch match (rev 2 missed it; hiding splices a straddling marker into contiguous text) and surfaces `skip` in the scrape JSON, which previously died in engine stderr. Not merged; corpus not re-run |
+| WKA163 fetch gating | `crates/cdp/src/dispatch.rs` ~11400 | **landed on `main`** via PR #1 (`03468ef`, run 53120329741); rev 3 is the merged rule, so the gate fetches for `Sufficient`/`SufficientPayload`/`Interstitial`/`UnresolvedPlaceholder`/`UnresolvedMarker` and refuses the rest. Open sub-item: the **13-site corpus has not been re-run** against the landed gate. Docs that still called the gate "not landed" (and listed `unresolved:marker` on the refuse side) are corrected in this round; `KYVELIX_VIS_FORCE` is now in the knob table |
 | github 219 hidden words | `docs/text-scraper.md` | open — sheets are same-org but exceed `KYVELIX_VIS_CSS_MAX` (2) |
 | usa.gov 34 words | `docs/text-scraper.md` | not a bug — `hidden` is set by JS, unreachable at tier-0 |
 | demo2-pipeline | `demos/README.md` | intentionally `PENDING` (scout/fanout frozen) |
