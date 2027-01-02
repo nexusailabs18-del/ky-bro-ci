@@ -115,7 +115,7 @@ question — the 13-site corpus still has not been re-run against either revisio
 | item | where | state |
 |---|---|---|
 | WKA163 fetch gating | `crates/cdp/src/dispatch.rs` ~11400 | **rev 3 written and CI-verified** on `ci/wka163-marker-skip` (commit `9739ef9`, run 52973659868: 22/22 test jobs + check green). rev 3 adds `UnresolvedMarker` to the fetch match (rev 2 missed it; hiding splices a straddling marker into contiguous text) and surfaces `skip` in the scrape JSON, which previously died in engine stderr. Not merged; corpus not re-run |
-| github 219 hidden words | `docs/text-scraper.md` | open — sheets are same-org but exceed `KYVELIX_VIS_CSS_MAX` (2) |
+| github 219 hidden words | `docs/text-scraper.md` | **blocked by policy, not by a defect** — sheets are same-org but exceed `KYVELIX_VIS_CSS_MAX` (2); see §7 round note 2027-01-02 for why no small change can close it |
 | usa.gov 34 words | `docs/text-scraper.md` | not a bug — `hidden` is set by JS, unreachable at tier-0 |
 | demo2-pipeline | `demos/README.md` | intentionally `PENDING` (scout/fanout frozen) |
 | branch sprawl | 539 `ci/**` branches | 118 provably prunable (same tree as a newer snapshot); nothing deleted |
@@ -132,6 +132,35 @@ tools/measure/vis-fetch-report.sh --artifact <dir with shipped kyvelix> \
 
 ## 7. Round notes
 
+- **2027-01-02 — github 219 hidden words: why it cannot be closed by a small
+  change, and one suspected defect ruled out.** Audited the sheet path end to
+  end instead of changing it. (a) The over-cap refusal is
+  `dispatch.rs:11496` — `within_cap = external.len() <= max`, and `do_fetch`
+  needs `within_cap || partial_ok` — so at github's 31 distinct
+  `githubassets.com` sheets and the default cap 2 nothing is fetched at all;
+  `fetch_css_many` (`dispatch.rs:8442`) then also stops at `max` sheets, so
+  `KYVELIX_VIS_CSS_PARTIAL=1` cannot bypass the cap either. (b) The cap is a
+  *measured* decision, not an oversight: the `VIS_CSS_MAX_ENV` doc above
+  `DEFAULT_VIS_CSS_MAX` (`native_fastpath.rs:224`, `:239`) records why WKA163
+  kept 2 sheets / 512 KiB / 1500 ms. Raising the cap is not sufficient either:
+  the same run must fit 31 sheets under the 512 KiB
+  `DEFAULT_VIS_CSS_BYTES` ceiling and inside the 1500 ms phase budget, or the
+  fetch comes up short, `stats.fetched != external.len()`, and the plan is
+  withheld as `incomplete-set` — the 219 words stay hidden either way. Whether
+  github's 31 sheets fit those budgets is **unmeasured**; the corpus has not
+  been re-run against a raised cap. (c) The complete-or-nothing rule itself must not be
+  relaxed: the mdn evidence in `native_fastpath.rs:179` is 0.27 bigram recall
+  lost from an unfetched sheet overriding the plan. Closing this item is
+  therefore an operator decision (raise `KYVELIX_VIS_CSS_MAX` **and**
+  `KYVELIX_VIS_CSS_BYTES`, accept the fetch latency, re-run the 13-site
+  corpus), not a code fix — the row above is re-worded accordingly.
+  **Ruled out:** the suspicion that `<link rel=stylesheet>` / `<style>` inside
+  `<template>` inflated the count. Template content is a detached fragment
+  (`document.rs:177`, `template_contents`), `query_selector_all` builds its
+  tag index with `walk_elements_preorder` (`document.rs:1985`), and that walk
+  follows `children()` only — inert sheets are never enumerated, so no
+  filtering is needed in `vis_sheet_refs` (`native_fastpath.rs:479`). No code
+  changed this round; nothing was compiled locally.
 - **2026-12-31 — WKA163 rev 3 (`9739ef9`, run 52973659868, green).** Two defects
   the lane audits found and verified against the source: (1) `UnresolvedMarker`
   was still refused a fetch — same bug class as rev 1 — because deleting a hidden
