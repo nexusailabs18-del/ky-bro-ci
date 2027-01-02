@@ -29,6 +29,7 @@ STANDING = os.path.join(ROOT, "standing")
 ROTATION = os.path.join(ROOT, "rotation.json")
 LANES = ["L1", "L2", "L3", "L4"]
 STANDING_COOLDOWN = 15  # seconds between auto-issued standing tasks per lane
+STANDING_MIN_GAP = 600  # hard floor between audits per lane, even when forced
 
 
 def log(msg: str) -> None:
@@ -77,7 +78,11 @@ def pull_standing(lane: str, force: bool = False):
     except Exception:
         rot = {}
     st = rot.get(lane, {"next": 0, "issued": 0, "last": 0})
-    if not force and time.time() - st.get("last", 0) < STANDING_COOLDOWN:
+    # A floor that `force` cannot bypass. With no cooldown here, an exhausted
+    # board turns every lane into a hot loop: 5,164 audits were issued this way,
+    # each a full agent turn spent re-confirming that nothing had drifted.
+    gap = STANDING_MIN_GAP if force else STANDING_COOLDOWN
+    if time.time() - st.get("last", 0) < gap:
         return None
     src = files[st["next"] % len(files)]
     st["next"] += 1
@@ -150,9 +155,15 @@ def main() -> None:
             if reopened:
                 log(f"reopened {len(reopened)} head-validated item(s): {', '.join(reopened)}")
             elif blockers.board_drained():
-                # Never park on a drained board: start the next wave instead.
+                # A drained board means the work is done, not that it should be
+                # repeated. Only repeat:always cards re-arm; otherwise wait for
+                # generated work instead of re-running the same board.
                 n = blockers.recycle()
-                log(f"RECYCLE wave {n} (auto-refill, never stuck)")
+                if n:
+                    log(f"RECYCLE wave {n} (repeat:always cards re-armed)")
+                elif time.time() - STATE.get("_last_dry_log", 0) > 1800:
+                    log("board complete -- nothing to re-arm; waiting for new work")
+                    STATE["_last_dry_log"] = time.time()
 
             for lane in LANES:
                 st = state_of(lane)
