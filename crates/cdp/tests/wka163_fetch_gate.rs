@@ -1,13 +1,15 @@
-//! KYVELIX-WKA163 (rev 2) — gate the fetch on the *reason*, not "insufficient".
+//! KYVELIX-WKA163 (rev 3) — gate the fetch on the *reason*, not "insufficient".
 //!
 //! The first gate refused the fetch whenever the unplanned verdict was not
 //! `Sufficient`. That is wrong for the shape gates: hiding can remove an
 //! interstitial phrase (`block-shape`) or a bare placeholder slot
 //! (`unresolved:placeholder`), so the fetch could have turned an escalating
-//! page into a skipping one (the demo1 SPA case). The revised gate fetches when
-//! the unplanned verdict is one hiding can repair, plus `sufficient` itself
-//! (the tier0-hides case the fetch is meant to prune), and refuses only for the
-//! reasons hiding provably cannot change.
+//! page into a skipping one (the demo1 SPA case). The gate fetches when the
+//! unplanned verdict is one hiding can repair, plus `sufficient` itself
+//! (the tier0-hides case the fetch is meant to prune) and `unresolved:marker`
+//! (rev 3: hiding an inline node splices its neighbours, so a straddling marker
+//! becomes contiguous), and refuses only for the reasons hiding provably cannot
+//! change.
 //!
 //! Five cases:
 //!   1. thin `text-thin:chars` page        -> 0 fetches (the measured defect)
@@ -16,7 +18,8 @@
 //!   4. thin page with no sheet            -> 0 fetches, still escalates
 //!   5. marker split by a hidden inline node -> 1 fetch, skipped:true (A8)
 //!
-//! NOT RUN in the lane (no compiler); this file is the measurement.
+//! CI compiles and runs this file in `test / cdp` (green on run 52973659868 on
+//! the gate branch and 53120329741 on the PR #1 merge).
 
 use std::io::{Read, Write};
 use std::net::TcpListener;

@@ -137,7 +137,7 @@ across runs (WKA38 §3).
 | `KYVELIX_1P_SCRIPTS_ONLY` | **off** | block external scripts whose registrable domain ≠ the document's |
 | `KYVELIX_ALLOW_3P_SCRIPTS` | — | suffix allow-list; **mandatory** before enabling 1p-only (`github.githubassets.com`, `bbci.co.uk`) or you strip a site's own CDN |
 | `KYVELIX_VIS_CSS` | **on** | free inline-`<style>` visibility plan (`display:none` / `visibility:hidden` / `content-visibility:hidden`) |
-| `KYVELIX_VIS_FETCH_CSS` | **off** — by decision (WKA162) | fetch same-origin stylesheets to learn hidden text. **Cost/precision figure corrected (WKA162):** the old "wiki 14,502→9,931 ch, precision 0.68→0.97 at +335 ms" **does not reproduce on candidate `80322eba…`** — today wiki `0.85→0.88` for **+235 ms**, and default-ON would cost **+387 ms summed / +29.8 ms per affected page** for a **4.1 %** payoff ceiling (HN pays **+152 ms for 0 characters**; only **4/13** sites fetch a sheet, **2/13** change text). Two traps: an **EMPTY `KYVELIX_VIS_FETCH_CSS=` reads as ON** (only `0/false/no/off` disable — use `env -u`), and the revised WKA163 gate (not landed) refuses the fetch when hiding cannot repair the verdict (`empty-text`, `text-thin:*`, `payload-dominant`, `unresolved:marker`, `unresolved:selector`) and still fetches for `block-shape` / `unresolved:placeholder` — the pre-gate measurement on `tools/vis-fixtures/escalating-shell.html` was **22 chars in both arms** and **+200.8 ms** — while a **tier-0-skipped** page is where it earns its keep (`tier0-hides.html`: 16,942 → **16,820** chars); gating the fetch on the verdict is **WKA163, not landed**. Inert on a post-ready extract (see §3.2) |
+| `KYVELIX_VIS_FETCH_CSS` | **off** — by decision (WKA162) | fetch same-origin stylesheets to learn hidden text. **Cost/precision figure corrected (WKA162):** the old "wiki 14,502→9,931 ch, precision 0.68→0.97 at +335 ms" **does not reproduce on candidate `80322eba…`** — today wiki `0.85→0.88` for **+235 ms**, and default-ON would cost **+387 ms summed / +29.8 ms per affected page** for a **4.1 %** payoff ceiling (HN pays **+152 ms for 0 characters**; only **4/13** sites fetch a sheet, **2/13** change text). Two traps: an **EMPTY `KYVELIX_VIS_FETCH_CSS=` reads as ON** (only `0/false/no/off` disable — use `env -u`), and the WKA163 gate — **landed** on `main` via the PR #1 merge `03468ef` (run 53120329741 green) — decides the tier-0 verdict on the *unplanned* DOM **before** the fetch and refuses it when hiding cannot repair the verdict (`empty-text`, `text-thin:chars`, `text-thin:ratio`, `payload-dominant`, `unresolved:selector`), while it still fetches for `sufficient` / `sufficient:payload` / `block-shape` / `unresolved:placeholder` and, since rev 3, `unresolved:marker` — the pre-gate measurement on `tools/vis-fixtures/escalating-shell.html` was **22 chars in both arms** and **+200.8 ms**, and the gate now refuses that `text-thin:chars` fetch (`crates/cdp/tests/wka163_fetch_gate.rs` case 1 asserts 0 sheet requests) — while a **tier-0-skipped** page is where it earns its keep (`tier0-hides.html`: 16,942 → **16,820** chars); gating the fetch on the verdict is **WKA163, landed** (`crates/cdp/src/dispatch.rs`, the `KYVELIX-WKA163` block). `KYVELIX_VIS_FORCE=1` bypasses the verdict gate and the 16 KiB floor, never a kill switch or the sheet cap. Inert on a post-ready extract (see §3.2) |
 | `KYVELIX_VIS_CSS_MAX` / `_BYTES` / `_TIMEOUT_MS` | `2` / `512 KiB` / `1500` | sheet budgets; complete-set-or-nothing by default |
 | `KYVELIX_LAZY_REVEAL` (+`_STEPS` `_MAX_MS` `_STEP_WAIT_MS`) | **off** / `6` `2500` `250` | bounded scroll-and-re-extract pass; measured to buy **nothing** on 18/18 real pages (WKA32 §3) |
 | `KYVELIX_REVEAL_CLICKS` (+`_MAX` `_BUDGET_MS` `_WAIT_MS` `_DEBUG`) | **off** / `5` `3000` `600` | bounded **click**-reveal pass on the first extract: ≤5 clicks (hard cap **12**), 3000 ms budget, 600 ms settle, never-loses-text `max()`. Costs the page-JS path; the one knob that reaches "show more" text (WKA77 — see below) |
@@ -319,10 +319,16 @@ answer `stop_reason=tier0`, `text_source=frozen`, `live_chars=0` in both arms).
 On those pages the fetch **changes** the frozen reply — it drops sheet-hidden
 text (`tools/vis-fixtures/tier0-hides.html`: 16,942 → **16,820** chars) — while a
 page that **escalates with a verdict hiding cannot repair** has the fetch refused
-by the revised gate, while a `block-shape` / `unresolved:placeholder` escalation
-still pays it (pre-gate: 22 chars in both arms, **+200.8 ms**).
+by the landed gate, while a `block-shape` / `unresolved:placeholder` /
+`unresolved:marker` escalation still pays it (pre-gate: 22 chars in both arms,
+**+200.8 ms**).
 Gating the fetch on the tier-0 verdict — **not** reordering it past extraction,
-which would lose that sheet-hidden text — is **WKA163, not landed**.
+which would lose that sheet-hidden text — is **WKA163, landed** (PR #1 merge
+`03468ef`; `dispatch.rs` `__wka163_pre_fetch_worthwhile`). The fetch set is
+enum-matched and is exactly `sufficient`, `sufficient:payload`, `block-shape`,
+`unresolved:placeholder`, `unresolved:marker`; refused: `empty-text`,
+`text-thin:chars`, `text-thin:ratio`, `payload-dominant`, `unresolved:selector`.
+`KYVELIX_VIS_FORCE=1` bypasses the verdict test.
 
 What survives from the older campaign is its *shape*: the fetched
 cascade moves `tier0_chars` and the **pre-ready** reply (wiki 14,502 → 9,931 ch)
